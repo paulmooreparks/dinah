@@ -46,3 +46,11 @@ Focused tests run first in the touched packages, followed by the required Go gat
 ## Current status
 
 The accepted contract and relevant reuse points have been read. This commit records sizing only. No wizard host call, journal, registration or product screen has been implemented or tested yet. The next implementation step is the template parser and a failing journal/restart test for Stage A.
+
+## Conditional reorder assessed on 28 November
+
+The following order is feasible if the person chooses it: Stage A on 1 December at 18:00 Singapore time, the two preparation calls on 2 December at 18:00, and Stage B on 4 December at 18:00. This is an alternative estimate only. The active dates above remain unchanged until that choice is recorded.
+
+Preparation fits the twenty-four-hour slot after A at its estimated 10 to 14 focused working hours, including its tests. Target-free validation reuses A's parser and validator. Inventory reads existing team relations and saved settings; it does not depend on B's CreateTeam, group creation or settlement. Its work therefore need not wait for B.
+
+Stage B retains the same forty-eight-hour interval and its estimated 17 to 22 focused working hours. The reorder adds no implementation scope. An overrun in A or in preparation would consume B's reserve, so the preparation boundary must include the forbidden-field, identity and no-write checks before handoff. The 29 November parser/journal checkpoint is unchanged. No gate or recovery test is removed to fit these dates.
