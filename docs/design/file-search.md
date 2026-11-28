@@ -2,7 +2,7 @@
 
 This design extends Find and Open so a person can find a file without remembering its workspace or opening its chat. It is a proposal for review, dated 28 November 2026. The stages are ordered: names and paths first, text contents second, declared deliverables third. This document authorizes no product implementation. The clickable review is [the file-search mockup](../mockups/file-search/index.html); its simulated behaviour is described in its [README](../mockups/file-search/README.md).
 
-The cross-project architectural reference is `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`. The existing transient Find and Open chooser remains the quick entry point. Persistent search results and the Deliverables view get addressable resources and filter state when implemented. No new UI framework is proposed.
+The design follows the project's architectural principles. The existing transient Find and Open chooser remains the quick entry point. Persistent search results and the Deliverables view get addressable resources and filter state when implemented. No new UI framework is proposed.
 
 ## Current source and the gap
 
