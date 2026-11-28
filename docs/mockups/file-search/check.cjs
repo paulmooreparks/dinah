@@ -14,6 +14,7 @@ const out = path.join(require('os').tmpdir(), 'file-search-mockup'); fs.mkdirSyn
  await p.goto(pathToFileURL(path.join(__dirname, 'index.html')).href);
  await p.locator('#go-to[open]').waitFor();
  ok('all workspaces shows clashing plan names',await p.locator('#go-to-list .result-title').filter({hasText:'plan.md'}).count()===3);
+ ok('result rows do not expose absolute roots',!(await p.locator('#go-to-list').innerText()).includes('C:/Examples'));
  ok('source folders distinguish equal workspace names',(await p.locator('#go-to-list').innerText()).includes('Archive folder'));
  await p.screenshot({path:out+'/names-light.png',fullPage:true});
  await p.locator('#go-to-filter').fill('release/plan');
@@ -23,6 +24,7 @@ const out = path.join(require('os').tmpdir(), 'file-search-mockup'); fs.mkdirSyn
  await p.locator('#return').click();await p.locator('#go-to-filter').fill('');
  await p.locator('#scope').selectOption('current');ok('current workspace excludes other workspaces',await p.locator('#go-to-list tr').count()===2);
  await p.locator('#scope').selectOption('all');await p.locator('#scenario').selectOption('contents');await p.locator('#go-to-filter').fill('handover');
+ ok('contents mode excludes unsupported PDF filter',await p.locator('#type option[value="pdf"]').evaluate(el=>el.hidden&&el.disabled));
  ok('inside files matches text',await p.locator('#go-to-list tr').count()===4);
  await p.locator('#workspace').selectOption('beacon');ok('workspace filter',await p.locator('#go-to-list tr').count()===1);
  await p.locator('#workspace').selectOption('');await p.locator('#type').selectOption('txt');ok('type filter',await p.locator('#go-to-list tr').count()===1);

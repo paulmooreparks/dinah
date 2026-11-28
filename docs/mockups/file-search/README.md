@@ -6,7 +6,7 @@ The review controls above the search window select a proposed stage and an index
 
 ## Review journey
 
-1. Start in Names everywhere with All workspaces selected. Three files share the name `plan.md`. Their workspace, source folder and relative path distinguish them. Two workspaces also share the name Atlas, so the source folder and root path remain visible.
+1. Start in Names everywhere with All workspaces selected. Three files share the name `plan.md`. Their workspace, source folder and relative path distinguish them. Two workspaces also share the name Atlas, so the distinct source-folder labels remain visible. Absolute roots appear only in details and the simulated opened workspace.
 2. Search for `release/plan`. Open the Beacon result with Open in Workspace. The preview shows the workspace and file opening together, without starting a chat. Return with Find and Open.
 3. Choose Inside files and search for `handover`. Change workspace, type and modified-date filters. The Contents mode searches excerpts, while Names and paths searches file names and relative paths. An empty ordinary name search retains the recent document first.
 4. Choose Indexing or Folder offline in the review controls. Details explains coverage and distinguishes a watched folder from one maintained by rescans. An empty result set with incomplete coverage does not claim that the files do not exist.
@@ -22,6 +22,6 @@ Availability distinguishes available, confirmed missing and offline. The source 
 
 ## Verification
 
-Run `node docs/mockups/file-search/check.cjs` from the repository with the frontend browser dependencies available. The driver uses the shared browser-test lock and hidden headless Edge. Its 17 checks cover scope, path search, duplicate names, a closed workspace, content search and filters, incomplete coverage, source maintenance mode, deliverable availability, originating-chat details and narrow layout. It also rejects page errors.
+Run `node docs/mockups/file-search/check.cjs` from the repository with the frontend browser dependencies available. The driver uses the shared browser-test lock and hidden headless Edge. Its 19 checks cover scope, path search, duplicate names, a closed workspace, content search and filters, incomplete coverage, source maintenance mode, deliverable availability, originating-chat details and narrow layout. It also rejects page errors.
 
 The driver writes screenshots and `results.json` under the temporary directory's `file-search-mockup` folder. Light and dark desktop captures and a 390-pixel-wide capture were visually reviewed. The mockup uses stock PUDL controls and local layout CSS. It provides no production index, registration API, filesystem watcher or installed-program acceptance.

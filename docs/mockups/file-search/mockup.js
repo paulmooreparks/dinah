@@ -17,7 +17,7 @@
     { id: 'offline', kind: 'deliverable', deliverableId: 'delivery-3', revisionId: 'revision-1', title: 'Archive summary', workspaceId: 'atlas-archive', sourceId: 'archive', relativePath: 'output/summary.md', fileType: 'md', modifiedAt: '2026-10-10T07:00:00Z', markedAt: '2026-10-10T07:10:00Z', availability: 'offline', originatingChat: null }
   ].map(row => Object.assign({}, sources[row.workspaceId], row));
   const fields = ['scenario', 'coverage', 'scope', 'match', 'workspace', 'type', 'date'];
-  function locationText(row) { return row.workspaceName + ' · ' + row.sourceName + ' · ' + row.folder; }
+  function locationText(row, detail = false) { return row.workspaceName + ' · ' + row.sourceName + (detail ? ' · ' + row.folder : ''); }
   function dateText(value) { return new Date(value).toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' }); }
   function node(tag, text, className) { const el = document.createElement(tag); el.textContent = text; if (className) el.className = className; return el; }
   function available(row) { return row.availability !== 'available' ? row.availability : $('coverage').value === 'offline' && row.workspaceId === 'atlas-archive' ? 'offline' : 'available'; }
@@ -33,7 +33,7 @@
     const wasClosed = !sources[row.workspaceId].workspaceOpen;
     sources[row.workspaceId].workspaceOpen = true;
     $('go-to').close(); $('preview').hidden = false;
-    $('preview-workspace').textContent = locationText(row);
+    $('preview-workspace').textContent = locationText(row, true);
     $('preview-title').textContent = row.title;
     $('preview-path').textContent = row.relativePath;
     $('preview-copy').textContent = row.excerpt || 'This is the saved deliverable. The original file stays in its workspace folder.';
@@ -43,11 +43,11 @@
   function details(row) {
     $('deliverable-title').textContent = row.title;
     $('deliverable-detail').replaceChildren();
-    const values = { Workspace: locationText(row), File: row.relativePath, Status: available(row) === 'missing' ? 'Missing file' : available(row) === 'offline' ? 'Folder offline. File status is unknown.' : 'Available', Marked: dateText(row.markedAt), Revision: row.revisionId, 'Originating chat': row.originatingChat?.title || 'Unavailable' };
+    const values = { Workspace: locationText(row, true), File: row.relativePath, Status: available(row) === 'missing' ? 'Missing file' : available(row) === 'offline' ? 'Folder offline. File status is unknown.' : 'Available', Marked: dateText(row.markedAt), Revision: row.revisionId, 'Originating chat': row.originatingChat?.title || 'Unavailable' };
     Object.entries(values).forEach(([key, value]) => $('deliverable-detail').append(node('dt', key), node('dd', value)));
     if (row.originatingChat?.available) {
       const dt = node('dt', 'Chat'), dd = document.createElement('dd'), button = node('button', 'Open Chat', 'btn btn-sm');
-      button.type = 'button'; button.onclick = () => { $('deliverable-dialog').close(); $('go-to').close(); $('preview').hidden = false; $('preview-workspace').textContent = locationText(row); $('preview-title').textContent = row.originatingChat.title; $('preview-path').textContent = 'Originating chat'; $('preview-copy').textContent = 'This invented conversation records how the deliverable was prepared.'; $('preview-status').textContent = 'Existing chat opened. No agent request was sent.'; saveURL({ chat: row.originatingChat.busId }); };
+      button.type = 'button'; button.onclick = () => { $('deliverable-dialog').close(); $('go-to').close(); $('preview').hidden = false; $('preview-workspace').textContent = locationText(row, true); $('preview-title').textContent = row.originatingChat.title; $('preview-path').textContent = 'Originating chat'; $('preview-copy').textContent = 'This invented conversation records how the deliverable was prepared.'; $('preview-status').textContent = 'Existing chat opened. No agent request was sent.'; saveURL({ chat: row.originatingChat.busId }); };
       dd.append(button); $('deliverable-detail').append(dt, dd);
     }
     $('deliverable-dialog').showModal();
@@ -57,6 +57,9 @@
     $('go-to-title').textContent = stage === 'deliverables' ? 'Deliverables' : 'Find and Open';
     $('match-label').hidden = $('match-wrap').hidden = stage !== 'contents';
     $('filters').hidden = stage === 'names';
+    const pdf = $('type').querySelector('[value="pdf"]');
+    pdf.hidden = pdf.disabled = contentMode;
+    if (contentMode && $('type').value === 'pdf') $('type').value = '';
     $('go-to-filter').placeholder = stage === 'deliverables' ? 'Find a deliverable' : contentMode ? 'Find words inside text files' : 'Find a file by name or path';
     let found = rows.filter(row => (stage === 'deliverables') === (row.kind === 'deliverable'));
     found = found.filter(row => $('scope').value === 'all' || ($('scope').value === 'current' ? row.workspaceId === 'atlas' : sources[row.workspaceId].workspaceOpen));
