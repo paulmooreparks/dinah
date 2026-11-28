@@ -41,7 +41,7 @@ const { settled, settledCount } = require('./lib/settled');
         PickAttachments: async () => { __calls.push(['pick']); return [{ kind: 'file', name: 'picked.csv', mimeType: 'text/csv', data: btoa('a,b\n1,2\n'), size: 8 }]; },
         // Go turns a file address into its path and says where it opens
         // (document_links.go); here, the system's program.
-        ResolveDocumentLink: async (cwd, ref) => ({ ref, found: true, opens: 'system', path: decodeURIComponent(ref.replace(/^file:\/\/\//i, '')).replace(/\//g, '\\') }),
+        ResolveDocumentLink: async (cwd, ref) => { __calls.push(['resolve', cwd, ref]); return { ref, found: true, opens: 'system', path: decodeURIComponent(ref.replace(/^file:\/\/\//i, '')).replace(/\//g, '\\') }; },
         OpenPath: async p => { __calls.push(['open', p]); return 'opened'; },
         BusSendToGroup: async (key, text, mentions, files) => {
           __calls.push(['group-send', key, text, mentions, files]);
@@ -202,8 +202,30 @@ const { settled, settledCount } = require('./lib/settled');
     await p.locator('#media-viewer').waitFor({ state: 'hidden' });
     const link = shown.locator('a.smart-chip', { hasText: 'notes.txt' });
     ok('another file is a link with its size', await link.count() === 1 && (await shown.locator('.msg-file').first().innerText()).includes('2 KB'));
-    await link.click();
-    await p.waitForFunction(() => __calls.some(c => c[0] === 'open'));
+    // Retain the input path only for diagnosing a failed open, without retrying it.
+    await p.evaluate(() => {
+      window.__attachmentInput = [];
+      window.__attachmentInputObserver = event => {
+        const target = event.target.closest && event.target.closest('[data-bus-message="2"] a.smart-chip');
+        __attachmentInput.push({ type: event.type, phase: 'capture', at: performance.now(), target: event.target.outerHTML?.slice(0, 600), link: target?.outerHTML, defaultPrevented: event.defaultPrevented });
+      };
+      for (const type of ['pointerdown', 'pointerup', 'click']) document.addEventListener(type, __attachmentInputObserver, true);
+    });
+    try {
+      await link.click();
+      await p.waitForFunction(() => __calls.some(c => c[0] === 'open'));
+    } catch (error) {
+      const detail = await p.evaluate(() => ({ calls: __calls, input: __attachmentInput, toasts: __toasts, address: location.href,
+        viewerOpen: document.querySelector('#media-viewer')?.open,
+        link: document.querySelector('[data-bus-message="2"] .msg-file a.smart-chip')?.outerHTML }));
+      console.log('FAIL attachment open diagnostics :: ' + JSON.stringify(detail));
+      throw error;
+    } finally {
+      await p.evaluate(() => {
+        for (const type of ['pointerdown', 'pointerup', 'click']) document.removeEventListener(type, __attachmentInputObserver, true);
+        delete window.__attachmentInputObserver;
+      });
+    }
     ok('the link opens the file as a single chat\'s files open', (await calls('open'))[0][1] === 'C:\\Users\\paul\\.dinah\\attachments\\2026-10-28\\notes.txt', JSON.stringify(await calls('open')));
     const removed = shown.locator('.msg-file-removed');
     ok('a removed file keeps its name, marked removed, and opens nothing', await removed.count() === 1 && (await removed.innerText()).includes('old.pdf') &&
