@@ -1,0 +1,35 @@
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--font); font-size: var(--text-base); }
+.review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+.review-bar h1 { font-size: var(--text-md); margin: 0; }
+.review-bar > .form-help { margin-right: auto; }
+.review-bar select { width: auto; }
+.desk { min-height: 690px; padding: var(--space-5); background: var(--surface-alt); }
+#go-to { position: relative; margin: 0 auto; width: min(48rem, calc(100vw - 2rem)); max-width: 48rem; }
+.search-controls, .index-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+.search-controls { margin-bottom: var(--space-3); }
+.search-controls select { width: auto; }
+.filters { display: flex; gap: var(--space-3); margin-top: var(--space-3); }
+.filters > label { flex: 1; min-width: 0; font-size: var(--text-sm); }
+.filters .form-select-wrap { display: block; margin-top: var(--space-1); }
+.index-line { margin-top: var(--space-2); color: var(--text-muted); font-size: var(--text-sm); }
+.index-line button { margin-left: auto; }
+.go-to-list { height: min(42vh, 22rem); }
+.go-to-list td { vertical-align: top; }
+.row-note { display: block; font-size: var(--text-sm); color: var(--text-muted); margin-top: var(--space-1); }
+.result-title { font-weight: 600; }
+.row-note .badge { margin-left: var(--space-1); }
+.excerpt { margin-top: var(--space-1); font-size: var(--text-sm); }
+#go-to-empty { padding: var(--space-3); }
+.dialog-actions #result-count { margin-right: auto; }
+#selection { min-height: 1.4em; }
+.preview { max-width: 64rem; margin: auto; border: 1px solid var(--border); background: var(--surface); }
+.preview-bar { display: flex; align-items: center; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+.preview-bar button { margin-left: auto; }
+.preview-body { padding: var(--space-5); }
+.review-note { margin: var(--space-3) var(--space-5); color: var(--text-muted); font-size: var(--text-sm); max-width: 65rem; }
+#reopen { margin-top: var(--space-3); }
+dl { display: grid; grid-template-columns: max-content 1fr; gap: var(--space-2) var(--space-4); }
+dd { margin: 0; overflow-wrap: anywhere; }
+[hidden] { display: none !important; }
+@media (max-width: 600px) { .filters { flex-wrap: wrap; } .filters > label { flex-basis: 45%; } .review-bar > .form-help { width: 100%; } .desk { padding: var(--space-3); } }
