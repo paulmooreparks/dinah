@@ -4,11 +4,12 @@ The accepted contract is `docs/design/wizard-host-contract.md`, received on mast
 
 ## Delivery dates
 
-Both proposed handoff dates are feasible on the reviewed source. Stage A targets 1 December 2026 at 18:00 Singapore time. Stage B targets 3 December 2026 at 18:00 Singapore time. These are handoffs with calls and verification evidence; integration and installation follow the receiving procedure. The schedule reserves time for restart/recovery testing and correction before each handoff.
+Paul approved the reordered plan on 28 November 2026 with the words, "Yes, approved. Go with the reordered plan." Implementation now proceeds in this order: Stage A handed over by 1 December 2026 at 18:00 Singapore time, the two preparation calls by 2 December at 18:00, and Stage B by 4 December at 18:00. Each is due to be installed by 21:00 on the same day through the integration procedure. The 29 November parser/journal checkpoint stands. The schedule reserves time for restart/recovery testing and correction before each handoff.
 
 | Stage | Deliverable | Estimated implementation and verification effort |
 |---|---|---|
 | A | Template/package validation, durable operation record, Plan, Begin, Read, List, Stop and Resume for workspace, folder, stock-file and source items; trusted personal confirmation; revision-bound actions; conflict and update guards. | 20 to 26 focused working hours, including host integration and interruption tests. |
+| Preparation | Person-authorised inventory and target-free package validation, including template-safe source/file/team projection and shared findings. | 10 to 14 focused working hours, including no-write, forbidden-field and identity tests. |
 | B | Setup window-service binding, CreateTeam with idle role allocation and receipts, keyed group creation, budgets, Settle and the confirmed-plan task-host bridge. | 17 to 22 focused working hours, including allocation uncertainty, restart and no-turn tests. |
 
 The estimate assumes these host calls remain the next implementation priority after file-search design review. It includes no wizard screen, template-authoring UI, automatic research turn or product-specific workflow.
@@ -23,6 +24,12 @@ The estimate assumes these host calls remain the next implementation priority af
 
 The first checkpoint is the parser/plan and journal boundary on 29 November. The second checkpoint is a real-host workspace/file/source create and resumed update on 30 November. The final Stage A gate and handoff are due on 1 December.
 
+## Preparation sequence
+
+1. Reuse Stage A's package decoder and validator for target-free ValidateWorkspaceTemplate, proving matching item IDs and package-level findings without target or access-check callbacks.
+2. Add InventoryWorkspaceTemplate through the trusted person path, with source selection, bounded relative file choices and existing-team projection. Omit forbidden content, runtime identities and permission modes; read no conversations or legacy remits recovered from messages.
+3. Verify stale inventory, stable IDs, multiple teams, paging, cancellation and no writes before handoff on 2 December. This work does not wait for CreateTeam or Settle.
+
 ## Stage B sequence
 
 1. Register the setup window service and bind its task review to the already confirmed plan permits. Reuse `OpenChat` through `SessionLifecycle.NewRecorded`, with `role:<roleID>` keys and the existing provider-default hook. No brief or turn is dispatched.
@@ -31,7 +38,7 @@ The first checkpoint is the parser/plan and journal boundary on 29 November. The
 4. Implement Settle's first-wins revision check and its offered `use-chat`, `not-made` and `leave-out` choices. Reconcile task-host receipts before any allocation retry. Only a proven not-created receipt permits another allocation.
 5. Verify unknown allocation, provider refusal, reconnect, shutdown between each receipt boundary, expiration of a review, deadline renewal, nested teams, equal-title groups, optional-item finish and a settled operation after restart. Prove no created chat takes a turn.
 
-The first Stage B checkpoint is the role-receipt and keyed-group path on 2 December. Settlement/restart verification and the final gate run on 3 December.
+The first Stage B checkpoint is the role-receipt and keyed-group path on 3 December. Settlement/restart verification and the final gate run on 4 December.
 
 ## Reuse and schedule risks
 
@@ -47,9 +54,9 @@ Focused tests run first in the touched packages, followed by the required Go gat
 
 The accepted contract and relevant reuse points have been read. This commit records sizing only. No wizard host call, journal, registration or product screen has been implemented or tested yet. The next implementation step is the template parser and a failing journal/restart test for Stage A.
 
-## Conditional reorder assessed on 28 November
+## Reorder assessment and approval on 28 November
 
-The following order is feasible if the person chooses it: Stage A on 1 December at 18:00 Singapore time, the two preparation calls on 2 December at 18:00, and Stage B on 4 December at 18:00. This is an alternative estimate only. The active dates above remain unchanged until that choice is recorded.
+The reorder was first assessed as a conditional alternative on 28 November. The approval quoted under Delivery dates makes it the active implementation order and supersedes the previous Stage B handoff on 3 December and preparation handoff on 4 December.
 
 Preparation fits the twenty-four-hour slot after A at its estimated 10 to 14 focused working hours, including its tests. Target-free validation reuses A's parser and validator. Inventory reads existing team relations and saved settings; it does not depend on B's CreateTeam, group creation or settlement. Its work therefore need not wait for B.
 
