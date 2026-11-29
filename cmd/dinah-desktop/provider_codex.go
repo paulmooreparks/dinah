@@ -240,8 +240,12 @@ var codexAdapter = &providerAdapter{
 		if err != nil {
 			return providerStart{}, err
 		}
+		args, err := codexagent.WindowArgs()
+		if err != nil {
+			return providerStart{}, err
+		}
 		return providerStart{launch: func(handler acp.Handler) (agentConnection, error) {
-			conn, err := codexagent.Start(executable, []string{"app-server"}, neutral, handler, nil)
+			conn, err := codexagent.Start(executable, args, neutral, handler, nil)
 			if err == nil {
 				conn.SetDeletionGuard(a.codexDeletionGuard)
 			}
