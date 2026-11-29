@@ -51,7 +51,7 @@ $suites = Get-ChildItem $here -Filter *.js | ForEach-Object BaseName
 # a run of nothing that reports success.
 if ($Set -and ($Only -or $Shard)) { throw '-Set runs the complete smoke list; use -AdditionalSuites for changelog coverage.' }
 if ($AdditionalSuites -and -not $Set) { throw '-AdditionalSuites requires -Set.' }
-$selected = @($Only)
+$selected = @($Only | Where-Object { $_ })
 if ($Set) {
   $sets = Get-Content (Join-Path $here 'suite-sets.json') -Raw | ConvertFrom-Json
   if (-not @($sets.$Set).Count) { throw "The $Set suite set is empty." }
