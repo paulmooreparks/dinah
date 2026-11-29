@@ -9,10 +9,10 @@
 // is never started; the shared helper asks for it.
 'use strict';
 const { hiddenDesktop } = require('./lib/hidden-desktop.cjs');
-const [desktop, agent, out] = process.argv.slice(2);
+const [desktop, agent, out, profile = '{}'] = process.argv.slice(2);
 
 (async () => {
-  const t = await hiddenDesktop({ desktop, agent, out });
+  const t = await hiddenDesktop({ ...JSON.parse(profile), desktop, agent, out });
   const { check, keep } = t;
   let failure = null;
   try {

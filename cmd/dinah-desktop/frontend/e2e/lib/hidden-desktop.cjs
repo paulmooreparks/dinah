@@ -18,29 +18,39 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // Other test runs may be using the machine, so a wait is given far longer than the program needs when it is alone.
 const WAIT = 180000;
 
-async function hiddenDesktop({ desktop, agent, out, setupShown = false }) {
+async function hiddenDesktop({ desktop, agent, out, setupShown = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
   if (!desktop || !agent || !out || fs.existsSync(out)) throw Error('Supply the desktop program, the stand-in agent and a fresh output folder.');
   fs.mkdirSync(out, { recursive: true });
   for (const name of ['home', 'profile', 'appdata', 'local', 'tmp']) fs.mkdirSync(path.join(out, name));
   // A copy of the program that is not the installed one registers its helper only for a workspace in its temporary folder.
   const workspace = path.join(out, 'tmp', 'workspace');
   fs.mkdirSync(workspace);
-  const home = path.join(out, 'home'), exe = path.join(out, 'dinah-desktop.exe'), entry = path.join(out, 'entry.txt');
+  const home = path.join(out, 'home'), exe = path.join(out, windowName), entry = path.join(out, 'entry.txt');
   fs.copyFileSync(desktop, exe);
   // A Devin chat is started only when the command program is beside the window program or on PATH (devin_steering.go).
   // The program is given no PATH of the person's, so the command program built from the same source is put beside it.
-  const command = path.join(path.dirname(path.resolve(desktop)), 'dinah.exe');
+  command = command || path.join(path.dirname(path.resolve(desktop)), 'dinah.exe');
   if (!fs.existsSync(command)) throw Error('Build ./cmd/dinah as dinah.exe beside the desktop program: ' + command);
-  fs.copyFileSync(command, path.join(out, 'dinah.exe'));
+  fs.copyFileSync(command, path.join(out, commandName));
+  if (process.platform !== 'win32') {
+    fs.chmodSync(exe, 0o700);
+    fs.chmodSync(path.join(out, commandName), 0o700);
+  }
   // The operating system's notifications are off from the first start, so a request shows nothing on the screen.
   fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ hostNotificationsOff: true, setupShown }));
   // The program is given none of the person's own folders. Everything it reads or writes is under the output folder.
   const env = {
-    SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, COMSPEC: process.env.COMSPEC, PATH: path.join(process.env.SystemRoot, 'System32'),
+    SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, COMSPEC: process.env.COMSPEC, PATH: process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin',
     USERPROFILE: path.join(out, 'profile'), HOME: path.join(out, 'profile'), APPDATA: path.join(out, 'appdata'), LOCALAPPDATA: path.join(out, 'local'),
     TEMP: path.join(out, 'tmp'), TMP: path.join(out, 'tmp'), CODEX_HOME: path.join(out, 'profile', '.codex'), CLAUDE_CONFIG_DIR: path.join(out, 'profile', '.claude'),
     OLLAMA_HOST: 'http://127.0.0.1:1', DINAH_HOME: home, DINAH_SHELL_ENTRY_FILE: entry, DECISIONS_FIXTURE: out
   };
+  // GTK still connects to a display when its window starts hidden. Keep
+  // that transport available without inheriting the person's data paths.
+  if (process.platform === 'linux') for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']) {
+    if (process.env[key]) env[key] = process.env[key];
+  }
+  env[homeVar] = home; env[entryVar] = entry;
   const t = { out, home, exe, workspace, agent: path.resolve(agent), page: null, browser: null, pid: 0, errors: [], evidence: [], checks: [], failures: [] };
   let child = null, exited = null, releaseLock = null;
 
@@ -96,16 +106,17 @@ async function hiddenDesktop({ desktop, agent, out, setupShown = false }) {
   // Ends the program this file started, and everything that program started, by its process ID.
   function endTree() {
     if (!child || child.exitCode !== null || child.signalCode !== null) return;
-    spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    if (process.platform === 'win32') spawnSync('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    else { try { process.kill(-child.pid, 'SIGKILL'); } catch (error) { if (error.code !== 'ESRCH') throw error; } }
   }
   process.on('exit', endTree);
 
   t.start = async () => {
-    if (!releaseLock) releaseLock = await acquire();
-    if (!t.browser) t.browser = await chromium.launch({ executablePath: EDGE, headless: true });
+    if (!releaseLock) releaseLock = await acquire(process.platform === 'win32' ? {} : { lockPath: path.join(require('os').tmpdir(), 'Dinah', 'browser-tests.lock') });
+    if (!t.browser) t.browser = await chromium.launch({ ...(process.platform === 'win32' ? { executablePath: EDGE } : {}), headless: true });
     fs.rmSync(entry, { force: true });
     const log = fs.openSync(path.join(out, 'desktop.log'), 'a');
-    child = spawn(exe, [], { env, cwd: out, windowsHide: true, stdio: ['ignore', log, log] });
+    child = spawn(exe, [], { env, cwd: out, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', log, log] });
     fs.closeSync(log);
     const started = child;
     exited = new Promise(resolve => started.once('exit', resolve));
