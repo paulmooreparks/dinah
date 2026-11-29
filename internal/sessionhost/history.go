@@ -401,6 +401,7 @@ type toolRow struct {
 	title, status string
 	content       []string
 	outputBytes   int
+	contentParts  int
 }
 
 // RecordSnapshotToolLocked keeps one row per call. The local Codex adapter
@@ -448,7 +449,7 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 	if room > len(output) {
 		room = len(output)
 	}
-	r.content[0] += output[:room]
+	r.content[0] += strings.Clone(output[:room])
 	text := r.text()
 	if r.outputBytes == 0 {
 		view := *r
@@ -480,6 +481,30 @@ func (r *toolRow) text() string {
 		lines = append(lines, "Status: "+r.status)
 	}
 	return strings.Join(append(lines, r.content...), "\n")
+}
+
+// appendContent keeps the joined prefix in its own allocation. The full byte
+// count includes separators, so title changes and replay keep the saved cut.
+func (r *toolRow) appendContent(parts []string) {
+	for _, part := range parts {
+		if r.contentParts > 0 {
+			r.appendPrefix("\n")
+		}
+		r.appendPrefix(part)
+		r.contentParts++
+	}
+}
+
+func (r *toolRow) appendPrefix(part string) {
+	r.outputBytes += len(part)
+	if r.content == nil {
+		r.content = []string{""}
+	}
+	room := maxConversationToolText - len(r.content[0])
+	if room > len(part) {
+		room = len(part)
+	}
+	r.content[0] += strings.Clone(part[:room])
 }
 
 // terminalToolStatus is a status that ends a tool call.
@@ -521,7 +546,7 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 		if title != "" {
 			first.title = title
 		}
-		first.content = append(first.content, content...)
+		first.appendContent(content)
 		h.rewriteToolRow(tr, first)
 		return
 	}
@@ -535,10 +560,12 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 		h.insertToolEnding(tr, rows, first, id, strings.Join(append([]string{"Status: " + status}, content...), "\n"))
 		return
 	}
-	row := &toolRow{title: title, status: status, content: content}
+	row := &toolRow{title: title, status: status}
+	row.appendContent(content)
 	h.RecordMessageLocked(replay, id, "tool", row.text(), false, false)
 	row.index = len(tr.Messages) - 1
 	row.last = row.index
+	h.rewriteToolRow(tr, row)
 	if isCall {
 		rows[callID] = row
 	} else if !terminalToolStatus(status) {
@@ -584,8 +611,15 @@ func (h *History) rewriteToolRow(tr *Transcript, r *toolRow) {
 		return
 	}
 	text := r.text()
-	if len(text) > maxConversationToolText {
-		text = text[:maxConversationToolText] + fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", len(text)-maxConversationToolText)
+	total := len(text) + r.outputBytes
+	if len(r.content) > 0 {
+		total -= len(r.content[0])
+	}
+	if total > maxConversationToolText {
+		if len(text) > maxConversationToolText {
+			text = text[:maxConversationToolText]
+		}
+		text += fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", total-maxConversationToolText)
 	}
 	tr.Messages[r.index].Text = text
 }
