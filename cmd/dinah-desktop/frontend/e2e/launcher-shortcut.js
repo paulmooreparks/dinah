@@ -100,7 +100,14 @@ const path = require('path');
         const opened = await p.evaluate(() => pudlLauncher.state(document.getElementById('dinah-launcher')).visible);
         t.ok('the shortcut opens Launcher from ' + source + ' ' + name, opened);
         if (!opened) continue;
-        t.ok('opening focuses the search field ' + source + ' ' + name, await p.locator('#dinah-launcher [data-start-query]').evaluate(el => el === document.activeElement));
+        t.ok('opening focuses the first app ' + source + ' ' + name, await p.locator('#dinah-launcher').evaluate(root => {
+          const first = Array.from(root.querySelectorAll('[data-start-items] [data-start-item]'))
+            .filter(row => !row.closest('[hidden],[data-start-filtered]'))
+            .map(row => row.querySelector('a[href],button'))
+            .find(el => el && !el.matches(':disabled') && el.getAttribute('aria-disabled') !== 'true' &&
+              !el.closest('[inert]') && el.getClientRects().length && getComputedStyle(el).visibility === 'visible');
+          return !!first && first === document.activeElement;
+        }));
         await p.keyboard.press(chord);
         await p.evaluate(() => new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r))));
         t.ok('the second press closes Launcher ' + source + ' ' + name, await p.evaluate(() => !pudlLauncher.state(document.getElementById('dinah-launcher')).visible));
