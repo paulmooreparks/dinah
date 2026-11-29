@@ -8,6 +8,8 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"studio/internal/workspaceops"
@@ -438,5 +440,96 @@ func TestWorkspaceOperationReplacementPreservesEqualLabelAliases(t *testing.T) {
 	}
 	if records[0].Sources[0].MountAlias != first || records[0].Sources[1].MountAlias != second {
 		t.Fatalf("replacement moved another source's alias: %+v", records)
+	}
+}
+
+func TestWorkspaceOperationListTargetIdentity(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	root := filepath.Join(t.TempDir(), "Selected Folder")
+	review, err := a.PlanWorkspaceOperation(WorkspaceOperationRequest{PlanRequest: workspaceops.PlanRequest{Kind: "create", Target: root, CreateFolder: true}, Package: operationPackage(t, 1, "first")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	created, err := a.BeginWorkspaceOperation("list-example", review.Plan.Digest, review.Actions[0].Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func(t *testing.T, target string) {
+		t.Helper()
+		records, err := a.ListWorkspaceOperations(target)
+		if err != nil || len(records) != 1 || records[0].ID != created.Record.ID {
+			t.Fatalf("list %q: %+v %v", target, records, err)
+		}
+	}
+	t.Run("existing workspace", func(t *testing.T) {
+		if _, err := a.PlanWorkspaceOperation(WorkspaceOperationRequest{PlanRequest: workspaceops.PlanRequest{Kind: "create", Target: root}, Package: operationPackage(t, 1, "first")}); err == nil {
+			t.Fatal("expected existing workspace rejection")
+		}
+		check(t, root)
+	})
+	t.Run("trailing separator", func(t *testing.T) { check(t, root+string(filepath.Separator)) })
+	t.Run("workspace ID", func(t *testing.T) { check(t, created.Record.Workspace) })
+	if runtime.GOOS == "windows" {
+		t.Run("case and separators", func(t *testing.T) { check(t, strings.ToUpper(filepath.ToSlash(root))) })
+	}
+	t.Run("link", func(t *testing.T) {
+		alias := filepath.Join(t.TempDir(), "alias")
+		if err := os.Symlink(root, alias); err != nil {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		check(t, alias)
+		if err := os.RemoveAll(root); err != nil {
+			t.Fatal(err)
+		}
+		records, err := a.ListWorkspaceOperations(alias)
+		var problem *workspaceops.Problem
+		if !errors.As(err, &problem) || problem.Code != "invalid_target" || records != nil {
+			t.Fatalf("broken link: %+v %v", records, err)
+		}
+
+		if _, err := normalizeWorkspaceOperation(workspaceops.PlanRequest{Kind: "create", Target: alias}); err == nil {
+			t.Fatal("planning accepted a broken link")
+		}
+		if err := os.Remove(alias); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(alias, []byte("replacement"), 0600); err != nil {
+			t.Fatal(err)
+		}
+		if records, err := a.ListWorkspaceOperations(alias); err == nil || records != nil {
+			t.Fatalf("replaced link: %+v %v", records, err)
+		}
+	})
+}
+
+func TestWorkspaceOperationListRejectsUnresolvableTargets(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	file := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(file, []byte("example"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"relative-folder", file, filepath.Join(file, "child"), filepath.Join(t.TempDir(), "missing")} {
+		records, err := a.ListWorkspaceOperations(target)
+		var problem *workspaceops.Problem
+		if !errors.As(err, &problem) || problem.Code != "invalid_target" || records != nil {
+			t.Errorf("unresolvable %q: %+v %v", target, records, err)
+		}
+	}
+}
+
+func TestWorkspaceOperationListRecoversBeforeFolderCreation(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	root := filepath.Join(t.TempDir(), "not-created")
+	req, err := normalizeWorkspaceOperation(workspaceops.PlanRequest{Kind: "create", Target: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	journal := workspaceops.Journal{Dir: filepath.Join(configDir(), "operations")}
+	if _, err := journal.Begin(workspaceops.Record{ID: "before-folder", Kind: "create", Target: req.Target, Admission: req.Target, PlanDigest: "example"}); err != nil {
+		t.Fatal(err)
+	}
+	records, err := a.ListWorkspaceOperations(root)
+	if err != nil || len(records) != 1 {
+		t.Fatalf("interrupted folder creation: %+v %v", records, err)
 	}
 }

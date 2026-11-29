@@ -176,7 +176,7 @@ func (j Journal) List(target string) ([]Record, error) {
 		}
 		out = []Record{}
 		for _, r := range all {
-			if target == "" || r.Target == target {
+			if target == "" || r.Target == target || admission(r) == target {
 				out = append(out, r)
 			}
 		}

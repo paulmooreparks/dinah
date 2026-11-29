@@ -203,6 +203,12 @@ The wizard makes seven calls, all on the `App` and bound to the page (Table 8). 
 | `ResumeWorkspaceOperation` | `operation` ID, the remaining plan's `planDigest`, confirmation token | The representation | Same digest twice returns the running operation. |
 | `SettleOperationItem` | `operation` ID, item ID, `resolution` (`use-chat` with a chat ID, `not-made`, `leave-out`), action token | The representation | The first settlement wins. A second is refused with `stale`. |
 
+`ListWorkspaceOperations` accepts an absolute main-folder path or a registered workspace ID. An omitted or empty target lists all operations. A folder query uses the same identity normalization as Plan: clean the path, resolve links in existing components, and apply Windows spelling normalization and case folding. Existing components must resolve to directories. Supported Windows short names therefore identify the same folder as their expanded spelling. A workspace ID resolves through the registered main folder and uses that same identity. Listing matches either the recorded target or its physical-folder admission identity, including update and team operations whose target is a workspace ID.
+
+List does not run Plan's creation eligibility checks. It can find an operation after creation has registered the workspace, even when another create plan for that folder would be refused. When a folder has not yet been created, its identity can still be recovered from its resolved existing parent and a matching operation record. This permits recovery of an operation interrupted before its folder step.
+
+An invalid path, unavailable parent, broken link, or non-directory component returns `invalid_target`. A missing folder without a matching operation also returns `invalid_target`, rather than an empty list. An existing resolved folder with no matching operation returns an empty list. Path spelling is resolved at the time of the call; the journal does not retain link aliases. A valid link retargeted to another directory queries that directory. If an alias itself has been removed, callers can use the recorded resolved target or list all operations; List cannot infer the former destination of a removed link.
+
 *Note.* A digest is the SHA-256 of the plan's JSON as Go's `encoding/json` writes it, which sorts map keys and fixes field order by the struct. Templates keep their own digest, the SHA-256 of `template.json` as stored.
 
 ### The Representation

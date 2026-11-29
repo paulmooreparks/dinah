@@ -76,11 +76,20 @@ func normalizeWorkspaceOperation(req workspaceops.PlanRequest) (workspaceops.Pla
 	for {
 		resolved, err := filepath.EvalSymlinks(at)
 		if err == nil {
+			info, statErr := os.Stat(resolved)
+			if statErr != nil || !info.IsDir() {
+				return req, errors.New("the main folder path is not an available directory")
+			}
 			root = resolved
 			for i := len(missing) - 1; i >= 0; i-- {
 				root = filepath.Join(root, missing[i])
 			}
 			break
+		}
+		// An existing but unresolvable entry, including a dangling link, is
+		// not a missing folder that planning may create.
+		if _, entryErr := os.Lstat(at); entryErr == nil || !errors.Is(entryErr, os.ErrNotExist) {
+			return req, errors.New("the main folder cannot be resolved")
 		}
 		if !errors.Is(err, os.ErrNotExist) {
 			return req, errors.New("the main folder cannot be resolved")
@@ -119,7 +128,27 @@ func (a *App) ReadWorkspaceOperation(id string) (workspaceops.View, error) {
 	return result, workspaceops.PublicError(err)
 }
 func (a *App) ListWorkspaceOperations(target string) ([]workspaceops.Record, error) {
+	if target != "" {
+		if !filepath.IsAbs(target) {
+			a.mu.Lock()
+			index := workspaces.Index(a.settings.WorkspaceRecords, target)
+			if index >= 0 {
+				target = workspaces.ExecutionPath(a.settings.WorkspaceRecords[index])
+			}
+			a.mu.Unlock()
+		}
+		normalized, err := normalizeWorkspaceOperation(workspaceops.PlanRequest{Kind: "create", Target: target})
+		if err != nil {
+			return nil, &workspaceops.Problem{Code: "invalid_target", Reason: err.Error()}
+		}
+		target = normalized.Target
+	}
 	result, err := a.operationService().List(target)
+	if err == nil && target != "" && len(result) == 0 {
+		if _, statErr := os.Stat(target); statErr != nil {
+			return nil, &workspaceops.Problem{Code: "invalid_target", Reason: "The main folder is unavailable and has no recorded operation."}
+		}
+	}
 	return result, workspaceops.PublicError(err)
 }
 func (a *App) StopWorkspaceOperation(id, token string) (workspaceops.View, error) {
