@@ -9,6 +9,19 @@ const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dinah-lock-contract-'));
 const lockPath = path.join(root, 'browser.lock');
 const queuePath = path.join(root, 'browser.queue');
 const legacyPath = path.join(root, 'legacy-client.ps1');
+const corruptPath = path.join(root, 'corrupt-sequence.ps1');
+fs.writeFileSync(corruptPath, `param([string]$Directory)
+$ErrorActionPreference='Stop'
+. '${path.join(__dirname, 'lib/browser-lock.ps1').replace(/'/g, "''")}'
+$allocator=Open-DinahQueueAllocator $Directory
+try {
+  $bytes=[Text.Encoding]::UTF8.GetBytes('bad')
+  $allocator.Position=0
+  $allocator.Write($bytes,0,$bytes.Length)
+  $allocator.SetLength($bytes.Length)
+  $allocator.Flush($true)
+} finally {$allocator.Dispose()}
+`);
 fs.writeFileSync(legacyPath, `param([string]$LockPath,[string]$Owner)
 $requestedPath=$LockPath;$requestedOwner=$Owner
 . '${path.join(__dirname, 'lib/browser-lock.ps1').replace(/'/g, "''")}'
@@ -70,6 +83,13 @@ const readyPS = c => c.text.includes('DINAH_BROWSER_LOCK_READY acquired');
 const readyNode = c => c.text.includes('CLIENT_READY');
 const blocked = c => c.text.includes('Waiting for browser test lock:');
 async function release(c) { c.p.stdin.end('release\n'); await c.wait(x => x.closed, 'clean release'); assert.equal(c.code, 0, c.text); }
+async function corruptSequence() {
+  // Waiting clients poll under the same exclusive allocator. Deliberate
+  // corruption must finish and close its handle before the next contender.
+  const c = child('pwsh', ['-NoProfile', '-NonInteractive', '-File', corruptPath, '-Directory', queuePath]);
+  await c.wait(x => x.closed, 'serialized sequence corruption');
+  assert.equal(c.code, 0, c.text);
+}
 (async () => {
   try {
     const first = powershell(); await first.wait(readyPS, 'PowerShell acquisition');
@@ -129,7 +149,7 @@ async function release(c) { c.p.stdin.end('release\n'); await c.wait(x => x.clos
     const priorityHolder = powershell(); await priorityHolder.wait(readyPS, 'holder before priority queue');
     const normalWaiter = powershell(undefined, undefined, true); await normalWaiter.wait(blocked, 'ordinary waiter before upstream');
     const upstreamFirst = powershell(undefined, 'upstream'); await upstreamFirst.wait(blocked, 'first upstream waiter');
-    fs.writeFileSync(path.join(queuePath, 'sequence'), 'bad');
+    await corruptSequence();
     const upstreamSecond = powershell(undefined, 'upstream'); await upstreamSecond.wait(blocked, 'second upstream waiter');
     assert(!readyPS(upstreamFirst) && !readyPS(upstreamSecond), 'priority must not preempt a current holder');
     await release(priorityHolder);
@@ -154,7 +174,7 @@ async function release(c) { c.p.stdin.end('release\n'); await c.wait(x => x.clos
 
     const corruptHolder = powershell(); await corruptHolder.wait(readyPS, 'holder for sequence recovery');
     const earlier = powershell(); await earlier.wait(blocked, 'waiter before corruption');
-    fs.writeFileSync(path.join(queuePath, 'sequence'), 'bad');
+    await corruptSequence();
     const recovered = node(); await recovered.wait(blocked, 'waiter after corrupt sequence');
     assert(ticketNumber(recovered) > ticketNumber(earlier));
     await release(corruptHolder); await earlier.wait(readyPS, 'earlier after recovery'); await release(earlier);
