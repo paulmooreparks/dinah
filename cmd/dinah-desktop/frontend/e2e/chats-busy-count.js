@@ -83,6 +83,22 @@ const { launch } = require('./lib/page');
     let s = await step({}, null);
     ok('no busy chat: the window has no count, and the label says busy', !s.has && s.label === 'busy', JSON.stringify(s));
     const idleTab = await drawn();
+    // Compare the final idle width with the same dock selection. Keep the
+    // original Chats-selected baseline for the badge and motion checks.
+    await p.evaluate(() => dinahWorkbench.open('needs-you'));
+    await settle();
+    const notificationsIdleTab = await drawn();
+    const selection = await p.evaluate(() => {
+      const selected = document.querySelector('[data-dock-key="needs-you"]');
+      const tabs = [...selected.closest('.win-dock-tablist').querySelectorAll('[role="tab"]')];
+      return tabs.map(tab => ({ key: tab.dataset.dockKey, selected: tab.getAttribute('aria-selected') === 'true',
+        folded: tab.hasAttribute('data-dock-label-folded'), titleShown: getComputedStyle(tab.querySelector('.win-item-title')).display !== 'none' }));
+    });
+    ok('opening Notifications keeps its selected label full and folds the unselected labels',
+      selection.some(tab => tab.key === 'needs-you' && tab.selected && !tab.folded && tab.titleShown)
+      && selection.filter(tab => tab.key !== 'needs-you').every(tab => !tab.selected && tab.folded && !tab.titleShown), JSON.stringify(selection));
+    await p.evaluate(() => dinahWorkbench.open('chat-browser'));
+    await settle();
     ok('no busy chat: the Chats tab draws no badge and its name says nothing busy',
       idleTab.found && (!idleTab.badge || (idleTab.badge.hidden && !idleTab.badge.shown && idleTab.badge.text === '')) && !/busy/.test(idleTab.label), JSON.stringify(idleTab));
 
@@ -143,8 +159,8 @@ const { launch } = require('./lib/page');
     s = await step({ task: exec('idle'), asks: exec('idle'), 'far-turn': exec('idle') }, null);
     ok('the last busy chat going idle removes the count', !s.has && s.label === 'busy', JSON.stringify(s));
     const quietTab = await drawn();
-    ok('with the count removed the badge is gone and the tab is its old width', quietTab.badge && quietTab.badge.hidden && !quietTab.badge.shown && !/busy/.test(quietTab.label) && same(quietTab.tab.w, idleTab.tab.w),
-      JSON.stringify({ badge: quietTab.badge, w: quietTab.tab.w, was: idleTab.tab.w }));
+    ok('with the count removed the badge is gone and the tab is its old width', quietTab.badge && quietTab.badge.hidden && !quietTab.badge.shown && !/busy/.test(quietTab.label) && same(quietTab.tab.w, notificationsIdleTab.tab.w),
+      JSON.stringify({ badge: quietTab.badge, w: quietTab.tab.w, was: notificationsIdleTab.tab.w }));
     const writes = await p.evaluate(() => __countWrites);
     ok('each write changed the value', writes.every((v, i) => i === 0 || v !== writes[i - 1]), JSON.stringify(writes));
     await t.shot('chats-busy-count');
