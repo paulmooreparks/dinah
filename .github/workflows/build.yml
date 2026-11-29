@@ -395,6 +395,7 @@ jobs:
             ${{ runner.temp }}/hidden-reports/*.log
             ${{ runner.temp }}/hidden-reports/*/receipt.json
             ${{ runner.temp }}/hidden-reports/*/desktop.log
+            ${{ runner.temp }}/hidden-reports/*/agent.jsonl
             ${{ runner.temp }}/hidden-reports/*/failure-page.txt
 
   test-gate:

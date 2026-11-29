@@ -24,13 +24,15 @@ test('first failure ends execution and evidence excludes programs and isolated h
   const out=join(dir,'evidence');
   const result=await hiddenStress({root,out,filter:'cold-start-hidden,decisions-hidden',milliseconds:1000,bin:dir,runWorker:async(_,folder)=>{
    calls++;receipt(folder,'cold-start-hidden',false);
+   writeFileSync(join(folder,'cold-start-hidden','agent.jsonl'),'{"session":"invented","error":"connect deadline"}\n');
    writeFileSync(join(folder,'wrapper.log'),'wrapper');writeFileSync(join(folder,'cold-start-hidden','desktop.log'),'desktop');
    writeFileSync(join(folder,'cold-start-hidden','dinah-desktop.exe'),'never upload');
    mkdirSync(join(folder,'cold-start-hidden','home'));writeFileSync(join(folder,'cold-start-hidden','home','settings.json'),'never upload');
    return {code:1,cutoff:false};
   }});
+  assert.match(readFileSync(join(out,'round-1','cold-start-hidden','agent.jsonl'),'utf8'),/connect deadline/);
   assert.equal(calls,1);assert.equal(result.failed,true);assert.equal(result.completedRounds,0);
-  assert.deepEqual(readdirSync(join(out,'round-1','cold-start-hidden')).sort(),['desktop.log','receipt.json','wrapper.log']);
+  assert.deepEqual(readdirSync(join(out,'round-1','cold-start-hidden')).sort(),['agent.jsonl','desktop.log','receipt.json','wrapper.log']);
   assert(!readdirSync(dir).some(n=>n.startsWith('hidden-stress-scratch-')));
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
@@ -82,4 +84,9 @@ test('bounded removal retries transient locks and persistent failures remain war
   assert.equal(result.completedRounds,1);assert.equal(result.failed,false);assert(result.cleanupWarnings.length>0);
   const saved=JSON.parse(readFileSync(join(dir,'evidence','summary.json')));assert.equal(saved.completedRounds,1);assert(saved.cleanupWarnings.length>0);
  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('hosted hidden failure evidence names the invented agent record',()=>{
+ const workflow=readFileSync(join(root,'.github/workflows/build.yml'),'utf8');
+ assert.match(workflow,/hidden-reports\/\*\/agent\.jsonl/);
 });
