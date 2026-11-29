@@ -17,11 +17,15 @@ const { hiddenDesktop } = require('./lib/hidden-desktop.cjs');
 const [desktop, agent, out] = process.argv.slice(2);
 
 (async () => {
-  const t = await hiddenDesktop({ desktop, agent, out });
+  const t = await hiddenDesktop({ desktop, agent, out, setupShown: true });
   const { check, until, call, records, prompts, keep } = t;
+  t.watch.add('SetupShown');
   let failure = null;
   try {
     await t.start();
+    // The scheduled first-run offer must read the pre-seeded home before any row is clicked.
+    const setupOffer = await until(() => t.pageCalls('SetupShown').find(c => typeof c.answer?.result === 'boolean'), 'the setup offer observing the prepared home');
+    if (!check('The Decisions fixture suppresses the scheduled first-run setup window.', setupOffer.answer.result === true && await t.page.locator('.setup-body').count() === 0)) throw Error('The Decisions fixture must suppress first-run setup before interacting.');
     const page = t.page;
     const decisions = () => call('Decisions', 0);
     const idle = label => until(async () => (await call('UpdateState')).working === 0, label);

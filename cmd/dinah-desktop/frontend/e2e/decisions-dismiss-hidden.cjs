@@ -21,8 +21,9 @@ const USE = ' Use this when you have dealt with it elsewhere, or it can no longe
 const UNCHECKED = 'The last send or dismissal has not been confirmed. Check its result first.';
 
 (async () => {
-  const t = await hiddenDesktop({ desktop, agent, out });
+  const t = await hiddenDesktop({ desktop, agent, out, setupShown: true });
   const { check, until, call, records, prompts, keep } = t;
+  t.watch.add('SetupShown');
   for (const method of ['DismissRequest', 'RequestOperation', 'DismissDecision', 'DecisionByID', 'AnswerDecision', 'DismissNotification', 'ClearNotifications']) t.watch.add(method);
   let failure = null;
 
@@ -123,6 +124,9 @@ const UNCHECKED = 'The last send or dismissal has not been confirmed. Check its 
 
   try {
     await t.start();
+    // The scheduled first-run offer must read the pre-seeded home before any row is clicked.
+    const setupOffer = await until(() => t.pageCalls('SetupShown').find(c => typeof c.answer?.result === 'boolean'), 'the setup offer observing the prepared home');
+    if (!check('The Decisions fixture suppresses the scheduled first-run setup window.', setupOffer.answer.result === true && await t.page.locator('.setup-body').count() === 0)) throw Error('The Decisions fixture must suppress first-run setup before interacting.');
     // A fresh home with a working agent opens the Judgements question by itself once, in a flyout over the lower part
     // of the page (judgements-applet.js, offerSetupOnce), where it took the press meant for a button on the hosted
     // runner. This home is marked as one where the question has already opened, with the call the page itself makes,

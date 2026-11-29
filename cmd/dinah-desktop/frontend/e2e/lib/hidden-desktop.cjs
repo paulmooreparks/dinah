@@ -18,7 +18,7 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // Other test runs may be using the machine, so a wait is given far longer than the program needs when it is alone.
 const WAIT = 180000;
 
-async function hiddenDesktop({ desktop, agent, out }) {
+async function hiddenDesktop({ desktop, agent, out, setupShown = false }) {
   if (!desktop || !agent || !out || fs.existsSync(out)) throw Error('Supply the desktop program, the stand-in agent and a fresh output folder.');
   fs.mkdirSync(out, { recursive: true });
   for (const name of ['home', 'profile', 'appdata', 'local', 'tmp']) fs.mkdirSync(path.join(out, name));
@@ -33,7 +33,7 @@ async function hiddenDesktop({ desktop, agent, out }) {
   if (!fs.existsSync(command)) throw Error('Build ./cmd/dinah as dinah.exe beside the desktop program: ' + command);
   fs.copyFileSync(command, path.join(out, 'dinah.exe'));
   // The operating system's notifications are off from the first start, so a request shows nothing on the screen.
-  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ hostNotificationsOff: true }));
+  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ hostNotificationsOff: true, setupShown }));
   // The program is given none of the person's own folders. Everything it reads or writes is under the output folder.
   const env = {
     SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, COMSPEC: process.env.COMSPEC, PATH: path.join(process.env.SystemRoot, 'System32'),
