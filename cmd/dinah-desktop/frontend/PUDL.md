@@ -1,5 +1,13 @@
 # PUDL Distribution
 
+<!-- upstream-adoption:start -->
+The current PUDL release is [0.112.2](https://github.com/paulmooreparks/pudl/releases/tag/v0.112.2), source commit `1621453ee7a886df21ab1aaa799facd3fc4153ad`.
+
+The downloaded release assets and all shipped payload files were verified before this adoption. GitHub attestation: verified.
+
+The authoritative version, provenance and attestation requirement are recorded in `upstream-releases.json`. This record reports adoption verification only; product checks and installation are separate.
+<!-- upstream-adoption:end -->
+
 The `pudl/` folder is the whole `dist/` folder of [PUDL v0.103.0](https://github.com/paulmooreparks/pudl/releases/tag/v0.103.0), including minified copies and the full font set, which Dinah does not load. The bus pages in `internal/web/static/pudl` hold the same copy. `VERSION` records the base release, without the tag's "v".
 
 The 7 November source adoption uses the unmodified distribution from PUDL v0.103.0, commit 12abb6a8dbee5258d82f85baefa3e28ec707c5b5. Both vendor copies match all 193 released distribution files. This includes complete window stack persistence and the queued Start focus correction.

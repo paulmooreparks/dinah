@@ -2,7 +2,11 @@
   "schema": 1,
   "pudlAttestationRequired": true,
   "pudl": {
-    "version": "0.112.0"
+    "version": "0.112.2",
+    "commit": "1621453ee7a886df21ab1aaa799facd3fc4153ad",
+    "manifestSha256": "694e643829b2826359f800766669d47e5d55584fde858b7a39dddd702e9c62ce",
+    "archiveSha256": "fea75857936e264723e11d539326d5e05ecca161d9510e99f80f6e0b9737d4cd",
+    "attestation": "verified"
   },
   "yavc": {
     "version": "0.2.126",
