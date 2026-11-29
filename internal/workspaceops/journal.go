@@ -22,17 +22,29 @@ var (
 	ErrReused = errors.New("the operation ID belongs to another plan")
 )
 
-type Item struct {
-	ID           string `json:"id"`
-	Kind         string `json:"kind"`
-	Key          string `json:"key"`
-	State        string `json:"state"`
+type ItemAttempt struct {
 	PlanRevision int    `json:"planRevision"`
+	Key          string `json:"key"`
 	Precondition string `json:"precondition,omitempty"`
+	State        string `json:"state"`
 	Resource     string `json:"resource,omitempty"`
 	Code         string `json:"code,omitempty"`
 	Reason       string `json:"reason,omitempty"`
 	Allocation   string `json:"allocation,omitempty"`
+}
+
+type Item struct {
+	Attempts     []ItemAttempt `json:"attempts,omitempty"`
+	ID           string        `json:"id"`
+	Kind         string        `json:"kind"`
+	Key          string        `json:"key"`
+	State        string        `json:"state"`
+	PlanRevision int           `json:"planRevision"`
+	Precondition string        `json:"precondition,omitempty"`
+	Resource     string        `json:"resource,omitempty"`
+	Code         string        `json:"code,omitempty"`
+	Reason       string        `json:"reason,omitempty"`
+	Allocation   string        `json:"allocation,omitempty"`
 }
 
 type Confirmation struct {
@@ -42,26 +54,45 @@ type Confirmation struct {
 	Choices json.RawMessage `json:"choices,omitempty"`
 }
 
+type TemplateReference struct {
+	ID       string          `json:"id,omitempty"`
+	Revision int             `json:"revision,omitempty"`
+	Digest   string          `json:"digest,omitempty"`
+	Origin   json.RawMessage `json:"origin,omitempty"`
+}
+
 type Record struct {
-	Version    int            `json:"version"`
-	ID         string         `json:"id"`
-	Kind       string         `json:"kind"`
-	Target     string         `json:"target"`
-	Workspace  string         `json:"workspace,omitempty"`
-	Rev        uint64         `json:"rev"`
-	State      string         `json:"state"`
-	PlanDigest string         `json:"planDigest"`
-	Plans      []Confirmation `json:"plans"`
-	Items      []Item         `json:"items"`
-	Started    time.Time      `json:"started"`
-	Updated    time.Time      `json:"updated"`
-	Finished   *time.Time     `json:"finished,omitempty"`
+	Template     *TemplateReference `json:"template,omitempty"`
+	ConfirmedBy  string             `json:"confirmedBy,omitempty"`
+	Version      int                `json:"version"`
+	ID           string             `json:"id"`
+	Kind         string             `json:"kind"`
+	Target       string             `json:"target"`
+	Admission    string             `json:"admission,omitempty"`
+	Workspace    string             `json:"workspace,omitempty"`
+	Name         string             `json:"name,omitempty"`
+	CreateFolder bool               `json:"createFolder,omitempty"`
+	Rev          uint64             `json:"rev"`
+	State        string             `json:"state"`
+	PlanDigest   string             `json:"planDigest"`
+	Plans        []Confirmation     `json:"plans"`
+	Items        []Item             `json:"items"`
+	Started      time.Time          `json:"started"`
+	Updated      time.Time          `json:"updated"`
+	Finished     *time.Time         `json:"finished,omitempty"`
 }
 
 // Journal stores one JSON record per operation. A common statefile lock orders
 // target admission and record changes across windows and processes. Pending
 // statefile writes are recovered before admission can inspect their targets.
 type Journal struct{ Dir string }
+
+func admission(r Record) string {
+	if r.Admission != "" {
+		return r.Admission
+	}
+	return r.Target
+}
 
 func (j Journal) locked(run func() error) error {
 	return statefile.WithLock(filepath.Join(j.Dir, "journal"), run)
@@ -119,12 +150,23 @@ func (j Journal) list() ([]Record, error) {
 }
 
 func (j Journal) Read(id string) (Record, error) {
+	if _, err := j.path(id); err != nil {
+		return Record{}, err
+	}
+	if _, err := os.Lstat(j.Dir); err != nil {
+		return Record{}, err
+	}
 	var r Record
 	err := j.locked(func() error { var err error; r, err = j.read(id); return err })
 	return r, err
 }
 
 func (j Journal) List(target string) ([]Record, error) {
+	if _, err := os.Lstat(j.Dir); errors.Is(err, os.ErrNotExist) {
+		return []Record{}, nil
+	} else if err != nil {
+		return nil, err
+	}
 	var out []Record
 	err := j.locked(func() error {
 		all, err := j.list()
@@ -179,7 +221,7 @@ func (j Journal) Begin(r Record) (Record, error) {
 			return err
 		}
 		for _, other := range all {
-			if other.Target == r.Target && other.State != "finished" && other.State != "stopped" {
+			if admission(other) == admission(r) && other.State != "finished" && other.State != "stopped" {
 				return ErrBusy
 			}
 		}
@@ -222,7 +264,7 @@ func (j Journal) Change(id string, rev uint64, change func(*Record) error) (Reco
 				return err
 			}
 			for _, other := range all {
-				if other.ID != id && other.Target == target && other.State != "stopped" && other.State != "finished" {
+				if other.ID != id && admission(other) == admission(r) && other.State != "stopped" && other.State != "finished" {
 					return ErrBusy
 				}
 			}

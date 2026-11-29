@@ -122,14 +122,14 @@ type App struct {
 	// (exit_guard.go): exitSettling while it waits, exitSettled for the close
 	// that follows, exitDrained closed when the last running call ends, and
 	// exitRetry, set only by tests, in place of closing the window again.
-	exitSettling bool
-	exitSettled  bool
-	exitDrained  chan struct{}
-	exitRetry    func()
-	exitPrompt   func(context.Context, exitStatus) bool
-	closeRequest      string
-	closeApproved     bool
-	closeTimer        *time.Timer
+	exitSettling  bool
+	exitSettled   bool
+	exitDrained   chan struct{}
+	exitRetry     func()
+	exitPrompt    func(context.Context, exitStatus) bool
+	closeRequest  string
+	closeApproved bool
+	closeTimer    *time.Timer
 	// folderWatch watches the folders the page shows for changes on disk
 	// (workspace_watch.go).
 	folderWatch *folderWatch
@@ -231,13 +231,13 @@ type App struct {
 
 	// update is the installed build the window watches for Restart to
 	// Update (update.go); updateStop ends the watch.
-	updMu  sync.Mutex
+	updMu sync.Mutex
 	// resuming counts the background work of a restart: the wait for the chats
 	// to finish (restartWhenIdle), and the telling of paused chats to carry on
 	// that a cancelled restart starts (CancelRestart). A test waits for it
 	// before its folder and its bus go.
 	resuming sync.WaitGroup
-	update *updateWatch
+	update   *updateWatch
 	// writing is how many documents are being written to where they are
 	// kept (admitWrite), guarded by updMu.
 	writing    int
@@ -245,11 +245,12 @@ type App struct {
 
 	hmu sync.Mutex // the history file
 
-	appletMu      sync.Mutex
-	appletHost    *host.Service
-	taskServices  taskServiceState
-	serviceChats  serviceChatState
-	taskQuestions taskQuestionState
+	appletMu            sync.Mutex
+	appletHost          *host.Service
+	taskServices        taskServiceState
+	serviceChats        serviceChatState
+	taskQuestions       taskQuestionState
+	workspaceOperations workspaceOperationState
 
 	// notices are the operating system's notifications (host_notices.go).
 	notices hostNotices

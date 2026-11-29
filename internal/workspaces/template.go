@@ -109,7 +109,11 @@ type TemplatePackage struct {
 	Digest   string
 	Document []byte
 	files    map[string][]byte
+	input    []byte
 }
+
+// Bytes returns the original validated package for durable operation recovery.
+func (p *TemplatePackage) Bytes() []byte { return bytes.Clone(p.input) }
 
 func (p *TemplatePackage) File(id string) ([]byte, error) {
 	b, ok := p.files[id]
@@ -134,6 +138,10 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 		for _, f := range z.File {
 			name := f.Name
 			folded := strings.ToLower(name)
+			if name == "files/" && f.Mode().IsDir() && f.UncompressedSize64 == 0 && !seen[folded] {
+				seen[folded] = true
+				continue
+			}
 			if !safeEntryName(name) || seen[folded] || !f.Mode().IsRegular() {
 				return nil, errors.New("unsafe or duplicate template archive entry")
 			}
@@ -187,7 +195,7 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 	if !ValidTemplateID(t.ID) || t.Revision < 1 || strings.TrimSpace(t.Title) == "" {
 		return nil, errors.New("invalid template identity")
 	}
-	p := &TemplatePackage{Template: t, Document: bytes.Clone(doc), files: map[string][]byte{}}
+	p := &TemplatePackage{Template: t, Document: bytes.Clone(doc), files: map[string][]byte{}, input: bytes.Clone(data)}
 	sum := sha256.Sum256(doc)
 	p.Digest = hex.EncodeToString(sum[:])
 	ids := map[string]bool{}
@@ -207,6 +215,7 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 		}
 	}
 	paths := map[string]bool{}
+	filePaths := map[string]bool{}
 	claimPath := func(raw string) error {
 		clean, err := TemplatePath(raw)
 		if err != nil {
@@ -232,6 +241,7 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 			if err := claimPath(f.Path); err != nil {
 				return nil, err
 			}
+			filePaths[strings.ToLower(f.Path)] = true
 			if !fileSum.MatchString(f.SHA256) || f.Size < 0 || f.Size > resource.MaxFile {
 				return nil, errors.New("invalid template stock file")
 			}
@@ -252,6 +262,14 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 			}
 			p.files[f.ID] = bytes.Clone(b)
 		}
+		for name := range paths {
+			for slash := strings.LastIndex(name, "/"); slash >= 0; slash = strings.LastIndex(name, "/") {
+				name = name[:slash]
+				if filePaths[name] {
+					return nil, errors.New("a template file occupies another item's parent path")
+				}
+			}
+		}
 	}
 	if t.Team != nil {
 		roles := append([]TemplateRole{t.Team.Lead}, t.Team.Members...)
@@ -268,9 +286,10 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 		if t.Team.Lead.Lead != "" {
 			return nil, errors.New("template lead reports to another role")
 		}
+		settled := map[string]bool{t.Team.Lead.ID: true}
 		for _, r := range t.Team.Members {
 			visited := map[string]bool{}
-			for at := r.ID; at != t.Team.Lead.ID; {
+			for at := r.ID; !settled[at]; {
 				if visited[at] {
 					return nil, errors.New("template role cycle")
 				}
@@ -280,6 +299,9 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 					return nil, errors.New("unknown template lead")
 				}
 				at = role.Lead
+			}
+			for id := range visited {
+				settled[id] = true
 			}
 		}
 		for _, g := range t.Team.Groups {
@@ -326,9 +348,9 @@ func TemplatePath(raw string) (string, error) {
 	clean = filepath.ToSlash(clean)
 	for _, part := range strings.Split(clean, "/") {
 		base, _, _ := strings.Cut(strings.ToUpper(part), ".")
-		suffix := strings.TrimPrefix(strings.TrimPrefix(base, "COM"), "LPT")
-		reserved := base == "CON" || base == "PRN" || base == "AUX" || base == "NUL" || (suffix != base && len([]rune(suffix)) == 1 && strings.Contains("123456789¹²³", suffix))
-		if reserved || strings.ContainsAny(part, "<>\"|?*") || strings.HasSuffix(part, ".") || strings.Contains(part, "~") || strings.EqualFold(part, "AGENTS.md") {
+		deviceSuffix := strings.TrimPrefix(strings.TrimPrefix(base, "COM"), "LPT")
+		deviceAlias := deviceSuffix != base && (deviceSuffix == "¹" || deviceSuffix == "²" || deviceSuffix == "³")
+		if deviceAlias || localfs.NameProblem(part) != "" || strings.Contains(part, "~") || strings.EqualFold(part, "AGENTS.md") {
 			return "", errors.New("template path is not writable")
 		}
 	}

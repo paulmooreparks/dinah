@@ -140,3 +140,13 @@ func TestJournalResumeCannotTakeAnOccupiedTarget(t *testing.T) {
 		t.Fatalf("resume took occupied target: %v", err)
 	}
 }
+
+func TestJournalCreationAndUpdateShareOneAdmissionIdentity(t *testing.T) {
+	j := Journal{Dir: t.TempDir()}
+	if _, err := j.Begin(Record{ID: "create", Kind: "create", Target: "folder-path", Admission: "same-folder", PlanDigest: "one"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := j.Begin(Record{ID: "update", Kind: "update", Target: "workspace-id", Admission: "same-folder", PlanDigest: "two"}); !errors.Is(err, ErrBusy) {
+		t.Fatalf("an update ran beside creation of its workspace: %v", err)
+	}
+}

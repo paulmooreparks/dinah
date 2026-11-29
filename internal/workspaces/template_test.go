@@ -97,7 +97,7 @@ func TestTemplateChecksStockHashAndPathsBeforeApply(t *testing.T) {
 	body := []byte("stock")
 	sum := sha256.Sum256(body)
 	hash := hex.EncodeToString(sum[:])
-	for _, path := range []string{"../out", "/absolute", "C:/absolute", ".hidden/x", "AGENTS.md", "safe/AGENTS.md", "safe/AGENTS.md.", "safe/AGENTS~1.MD", "safe/CON.txt", "safe/file?.txt"} {
+	for _, path := range []string{"../out", "/absolute", "C:/absolute", ".hidden/x", "AGENTS.md", "safe/AGENTS.md", "safe/AGENTS.md.", "safe/AGENTS~1.MD", "safe/CON.txt", "safe/COM¹.txt", "safe/file?.txt"} {
 		doc := templateDocument(t, func(v map[string]any) {
 			v["folder"] = map[string]any{"files": []any{map[string]any{"id": "f", "path": path, "sha256": hash, "size": len(body)}}}
 		})

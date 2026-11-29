@@ -66,6 +66,28 @@ type Record struct {
 	// The Sources tree shows them while the folder is missing, and Create
 	// the Folders… makes them (docs/design/workspace-export.md).
 	PlannedFolders map[string][]string `json:"plannedFolders,omitempty"`
+	CreatedBy      string              `json:"createdBy,omitempty"`
+	Template       *AppliedTemplate    `json:"template,omitempty"`
+}
+
+// AppliedTemplate keeps local receipts, never portable runtime identities.
+// A source item's Operation is written atomically with source attachment so
+// interrupted creation can be settled without claiming a personal source.
+type AppliedTemplate struct {
+	ID        string                         `json:"id"`
+	Revision  int                            `json:"revision"`
+	Digest    string                         `json:"digest"`
+	Operation string                         `json:"operation"`
+	Origin    json.RawMessage                `json:"origin,omitempty"`
+	Items     map[string]AppliedTemplateItem `json:"items,omitempty"`
+}
+
+type AppliedTemplateItem struct {
+	Kind      string `json:"kind"`
+	Key       string `json:"key"`
+	Revision  string `json:"revision,omitempty"`
+	Resource  string `json:"resource,omitempty"`
+	Operation string `json:"operation"`
 }
 
 // Pin is an item pinned to a workspace: a chat by its session, or a resource
@@ -134,6 +156,17 @@ func Copy(records []Record) []Record {
 	out := make([]Record, len(records))
 	for i, record := range records {
 		out[i] = record
+		if record.Template != nil {
+			template := *record.Template
+			template.Origin = append(json.RawMessage{}, record.Template.Origin...)
+			if record.Template.Items != nil {
+				template.Items = make(map[string]AppliedTemplateItem, len(record.Template.Items))
+				for id, item := range record.Template.Items {
+					template.Items[id] = item
+				}
+			}
+			out[i].Template = &template
+		}
 		out[i].Sources = append([]Source{}, record.Sources...)
 		for j := range out[i].Sources {
 			out[i].Sources[j].Extra = copyExtra(out[i].Sources[j].Extra)
