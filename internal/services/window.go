@@ -45,7 +45,7 @@ var windowPresentations = map[string]WindowPresentation{}
 func HasWindowServices() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return len(windowFactories) > 0 || len(chatWindowFactories) > 0
+	return len(windowFactories) > 0 || len(chatWindowFactories) > 0 || len(preparationWindowFactories) > 0
 }
 
 // RegisterChatWindow registers a window service whose factory receives the
@@ -66,7 +66,7 @@ func RegisterChatWindow(name, displayName string, pages []string, make ChatWindo
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil {
+	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil || preparationWindowFactories[name] != nil {
 		panic("services: service registered twice: " + name)
 	}
 	chatWindowFactories[name] = make
@@ -91,7 +91,7 @@ func RegisterWindowNamed(name, displayName string, pages []string, make WindowFa
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil {
+	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil || preparationWindowFactories[name] != nil {
 		panic("services: service registered twice: " + name)
 	}
 	windowFactories[name] = make
@@ -99,13 +99,14 @@ func RegisterWindowNamed(name, displayName string, pages []string, make WindowFa
 }
 
 type Window struct {
-	mu           sync.Mutex
-	services     map[string]Service
-	records      map[string]TaskRecords
-	presenters   map[string]TaskPresenter
-	display      map[string]WindowPresentation
-	participants []Participant
-	closed       bool
+	mu                sync.Mutex
+	services          map[string]Service
+	records           map[string]TaskRecords
+	presenters        map[string]TaskPresenter
+	display           map[string]WindowPresentation
+	participants      []Participant
+	preparationOwners []PreparationOwner
+	closed            bool
 }
 
 // NewWindow constructs instances without exposing the root task host to a service.
@@ -243,8 +244,15 @@ func (w *Window) Shutdown(ctx context.Context) error {
 	}
 	w.closed = true
 	participants := append([]Participant(nil), w.participants...)
+	owners := append([]PreparationOwner(nil), w.preparationOwners...)
 	w.mu.Unlock()
 	var errs []error
+	for _, owner := range owners {
+		owner.CloseAdmission()
+	}
+	for _, owner := range owners {
+		errs = append(errs, owner.Shutdown(ctx))
+	}
 	for _, p := range participants {
 		errs = append(errs, p.Shutdown(ctx))
 	}
