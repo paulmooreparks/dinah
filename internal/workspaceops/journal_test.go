@@ -182,3 +182,16 @@ func TestJournalRejectsReservedDeviceFileNames(t *testing.T) {
 		t.Fatal("path validation wrote state")
 	}
 }
+
+func TestJournalListsWorkspaceOperationsByFolder(t *testing.T) {
+	j := Journal{Dir: t.TempDir()}
+	if _, err := j.Begin(Record{ID: "update", Kind: "update", Target: "workspace-id", Admission: "folder-path", PlanDigest: "example"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{"folder-path", "workspace-id"} {
+		records, err := j.List(target)
+		if err != nil || len(records) != 1 || records[0].ID != "update" {
+			t.Fatalf("list %q: %+v %v", target, records, err)
+		}
+	}
+}
