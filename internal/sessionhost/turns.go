@@ -197,6 +197,7 @@ func (t *Turns) ClearReservationLocked() { t.askedSteer, t.askedDelivered = nil,
 func (t *Turns) MarkDeliveredLocked(p Prompt) {
 	if p.Asked() && t.askedSteer != nil && t.askedSteer.SameReply(p) {
 		t.askedDelivered = true
+		p.markStartedLocked()
 	}
 }
 

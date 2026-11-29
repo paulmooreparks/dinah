@@ -31,6 +31,9 @@ func (c *Conversation) StartTurn(p *Prompt) {
 	c.activity.StartWorkLocked()
 	c.details.ResetUpdateLocked()
 	c.turns.StartCaptureLocked(p, true)
+	if p != nil {
+		p.markStartedLocked()
+	}
 }
 func (c *Conversation) AdmitReadyQuestion(p Prompt) (ready, working, occupied bool) {
 	c.mu.Lock()
