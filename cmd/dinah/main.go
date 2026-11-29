@@ -293,7 +293,12 @@ func install() error {
 	if err != nil {
 		return err
 	}
-	defer os.RemoveAll(tmp)
+	keepBuild := false
+	defer func() {
+		if !keepBuild {
+			os.RemoveAll(tmp)
+		}
+	}()
 	built := filepath.Join(tmp, programs.FileName(product.WindowProgram))
 	args := []string{"build", "-tags", "desktop,production", "-o", built}
 	// The window is built as the product this command line is: its profile,
@@ -316,7 +321,13 @@ func install() error {
 	}
 	dst := filepath.Join(dir, programs.FileName(product.WindowProgram))
 	list = append(list, installProgram{built, dst})
-	if err := installPrograms(list, required); err != nil {
+	if err := installProgramsChecked(list, required, func() error {
+		if err := checkInstallStartup(built, self, tmp, (*exec.Cmd).Run); err != nil {
+			keepBuild = true
+			return fmt.Errorf("refusing to replace installed programs: %w; startup evidence is in %s", err, tmp)
+		}
+		return nil
+	}); err != nil {
 		return err
 	}
 	// The window finishes the installation itself: the stand-alone document
@@ -327,7 +338,7 @@ func install() error {
 	finish := exec.Command(dst, "--install")
 	finish.Stdout, finish.Stderr = os.Stdout, os.Stderr
 	if err := finish.Run(); err != nil {
-		fmt.Printf("The installation was not finished: %v\n", err)
+		return fmt.Errorf("the programs were copied but installation was not finished: %w", err)
 	}
 	fmt.Printf("Installed in %s. Close the %s window and start it again to use it.\n", dir, product.Name)
 	return nil
