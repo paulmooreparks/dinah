@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Find and Open mockup</title>
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/pudl/pudl.css">
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/app.css">
+<link rel="stylesheet" href="mockup.css">
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-grid.js" defer></script>
+<script src="mockup.js" defer></script>
+</head>
+<body>
+<header class="review-bar">
+<h1>Find and Open</h1><span class="form-help">Mockup · Invented content</span>
+<label for="scenario">Review</label><span class="form-select-wrap"><select id="scenario" class="form-select"><option value="names">Names everywhere</option><option value="contents">Inside files</option><option value="deliverables">Deliverables</option></select></span>
+<label for="coverage">Index</label><span class="form-select-wrap"><select id="coverage" class="form-select"><option value="ready">Current</option><option value="indexing">Indexing</option><option value="offline">Folder offline</option></select></span>
+<button id="theme" class="btn btn-sm">Dark</button>
+</header>
+<main class="desk">
+<section id="preview" class="preview" hidden aria-labelledby="preview-title"><div class="preview-bar"><strong id="preview-workspace"></strong><button id="return" class="btn btn-sm">Find and Open</button></div><div class="preview-body"><h2 id="preview-title"></h2><p id="preview-path" class="form-help"></p><p id="preview-copy"></p><p id="preview-status" role="status"></p></div></section>
+<dialog class="dialog" id="go-to" aria-labelledby="go-to-title">
+<h2 class="dialog-title" id="go-to-title">Find and Open</h2>
+<div class="search-controls"><label for="scope">Scope</label><span class="form-select-wrap"><select id="scope" class="form-select"><option value="current">This workspace</option><option value="open">Open workspaces</option><option value="all">All workspaces</option></select></span><label for="match" id="match-label">Search</label><span class="form-select-wrap" id="match-wrap"><select id="match" class="form-select"><option value="names">Names and paths</option><option value="contents">Contents</option></select></span></div>
+<input class="form-input" id="go-to-filter" type="search" placeholder="Find a file by name or path" aria-label="Find an item" autocomplete="off">
+<div id="filters" class="filters" hidden>
+<label>Workspace<span class="form-select-wrap"><select id="workspace" class="form-select"><option value="">Any</option><option value="atlas">Atlas · Main folder</option><option value="beacon">Beacon · Project folder</option><option value="atlas-archive">Atlas · Archive folder</option></select></span></label>
+<label>Type<span class="form-select-wrap"><select id="type" class="form-select"><option value="">Any</option><option value="md">Markdown</option><option value="txt">Text</option><option value="pdf">PDF</option></select></span></label>
+<label>Modified<span class="form-select-wrap"><select id="date" class="form-select"><option value="">Any time</option><option value="week">Past week</option><option value="month">Past month</option></select></span></label>
+</div>
+<div class="index-line"><span id="index-status" role="status"></span><button id="index-details" class="btn btn-sm">Details</button></div>
+<div class="data-table-wrap go-to-list" id="go-to-frame"><table class="data-table" role="grid" aria-labelledby="go-to-title"><thead><tr><th scope="col">Name</th><th scope="col">Description</th></tr></thead><tbody id="go-to-list"></tbody></table><p id="go-to-empty" class="form-help" hidden>No matching files.</p></div>
+<div id="selection" class="form-help" aria-live="polite"></div>
+<form class="dialog-actions" method="dialog"><span id="result-count" class="form-help"></span><button class="btn">Close</button></form>
+</dialog>
+<dialog class="dialog" id="index-dialog" aria-labelledby="index-title"><h2 class="dialog-title" id="index-title">Search coverage</h2><p id="coverage-copy"></p><table class="data-table"><thead><tr><th>Workspace</th><th>Folder</th><th>Status</th></tr></thead><tbody id="coverage-rows"></tbody></table><p class="form-help">The index stays on this device. Files stay in their folders.</p><form class="dialog-actions" method="dialog"><button class="btn">Close</button></form></dialog>
+<dialog class="dialog" id="deliverable-dialog" aria-labelledby="deliverable-title"><h2 class="dialog-title" id="deliverable-title"></h2><dl id="deliverable-detail"></dl><form class="dialog-actions" method="dialog"><button class="btn">Close</button></form></dialog>
+<button id="reopen" class="btn">Find and Open</button>
+</main>
+<p class="review-note">Choose a review scenario above. Search, change scope and filters, or open a result. Opening a closed workspace is simulated here. Deliverables keep their record when a file is missing.</p>
+</body>
+</html>
