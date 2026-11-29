@@ -70,15 +70,60 @@ Regression coverage includes restart recovery of attachment payloads, explicit d
 
 Paul reported on 19 November 2026 that a steering message could reach an agent's subagent and not the agent he was looking at. The PostToolUse hook that hands a steer over as context also fires for a subagent's tool calls, and what it returned went to whichever called next. While a subagent works, that is the subagent. A message for a chat outside the window is handed over by the same hook and had the same fault.
 
-Claude Code documents a SubagentStart and a SubagentStop hook, each of which has the subagent's `agent_id` in its input. The bus keeps an agent's running subagents by the agent's own session (`internal/bus/subagents.go`). While any is running, a PostToolUse hook is handed nothing, for a steer and for a message alike (`subagentHook` in `internal/mcpserver/server.go`). The agent takes what waits at a PostToolUse after its last subagent has stopped, or at its own Stop, which a subagent does not fire. An agent that started a subagent in the foreground is waiting for it and could not have acted on a steer sooner. With a subagent in the background the agent goes on working, and its steer then waits for the subagent or for the end of the turn, which is later than it could be and is never the wrong reader.
+Claude Code documents `agent_id` on hook input from a helper, and its absence on the main thread. `agent_type` cannot distinguish them because the main thread can also have an agent type. The command form of PostToolUse receives the complete JSON on standard input. `dinah hook` rejects helper calls before reading any waiting guidance, and lets a parent call deliver even while the bus records running helpers. Delivery leaves those observations unchanged. This applies to hosted steering and external bus messages.
 
-The set-up `dinah setup` prints has the two hooks, and a person who set the hooks up before 19 November 2026 adds them to the same settings file. Without them the bus knows of no subagents and hands over as before.
+The older MCP PostToolUse entry does not carry caller identity. It retains the conservative guard while any helper is recorded. Installing a new program does not edit existing hook settings. Until the person replaces that entry, delivery can still wait for the last helper to stop or the parent's Stop hook. The bus count is therefore no longer a delivery gate for the command transport, but remains a safety gate for the legacy transport. A helper is refused by the command transport even if its SubagentStart was never recorded.
 
-Three things about this are held to what the documentation says.
+The SubagentStart and SubagentStop entries remain MCP hooks. They track helper observations for background-work status. Their lifetime rules are described in [Background work](background-work.md). The delivery repair neither changes those observations nor assumes that every stopped task fires SubagentStop.
 
-- A hook's input also says, on a tool call, whether a subagent made it. That is not used. These hooks are given their input by substitution, and what the substitution gives where the field is absent, as it is in the agent's own calls, is not documented. The two subagent events always have the field.
-- Whether a subagent's hooks have the agent's session ID or one of their own is not documented. The design is right either way: with the agent's, the hand-over is held; with its own, the subagent's tool calls find no chat and are handed nothing, which was already so.
-- A subagent whose stop is never reported, as when the program is killed, stops counting after six hours (`SubagentStaleAfter`), and a session that ends forgets its own.
+### Existing hook settings
 
-Devin's steering hooks are a different program's and were not changed.
+Only the PostToolUse entry changes. In the examples below, `<dinah-executable>` means the same absolute executable path already used by the SessionStart command hook. Preserve other hooks in this event and all other events. Applying the replacement is a separate person-authorised step; neither installation nor `dinah setup` writes the settings file.
 
+Before:
+
+```json
+"PostToolUse": [{
+  "hooks": [{
+    "type": "mcp_tool",
+    "server": "dinah",
+    "tool": "hook_deliver",
+    "input": {
+      "session_id": "${session_id}",
+      "event": "PostToolUse",
+      "cwd": "${cwd}"
+    }
+  }]
+}]
+```
+
+After:
+
+```json
+"PostToolUse": [{
+  "hooks": [{
+    "type": "command",
+    "command": "<dinah-executable>",
+    "args": ["hook"]
+  }]
+}]
+```
+
+Exec form passes the executable and argument separately, including paths with spaces. The full input avoids depending on MCP substitution for an absent field. The old MCP handler remains distinct, so it does not need to inspect settings or guess which transport called it.
+
+### Delivery boundaries and verification
+
+A hook cannot inject guidance during uninterrupted thinking or writing. PostToolUse runs after a tool finishes; Stop runs when the response ends. The native Claude adapter advertises `_session/steering`, but its injection receipt does not establish which agent consumes guidance during helper work or promise interruption of a model response. This repair does not switch a bound hook session to that path or send through both paths.
+
+| Provider | Delivery path inspected | Verification and remaining limit |
+|---|---|---|
+| Claude | Bound hooks take precedence over native steering. | Command-hook regressions cover parent delivery with a running helper, refusal of tracked and untracked helpers, and single delivery. Existing MCP guard tests remain. Tool-free generation still has no hook boundary. |
+| Codex | The host submits native `turn/steer` with the expected active turn ID. | Protocol tests cover active-turn submission and acknowledgement without interruption. Host tests cover busy bus delivery and question submission. This investigation has not reproduced a separate Codex defect or proved live model consumption timing. |
+| Devin | The command hook supplies guidance at PostToolUse or Stop. | Existing hook tests cover binding and single delivery. It does not use Claude's helper-count guard and has no hook boundary during tool-free generation. |
+| Ollama | The local adapter inserts guidance between completed responses and the next model request. | Existing controlled-response tests cover insertion and fallback. A running response finishes before guidance is inserted. |
+
+The regression first failed because the command did not accept PostToolUse and hosted command calls stood down. After the repair, both hosted and external parent calls deliver while a helper observation remains live. These tests exercise the command handler and bus with invented content. They do not claim a live Claude run or a change to the person's settings.
+
+The documented caller fields and command transport are in [Claude Code's hook input reference](https://code.claude.com/docs/en/hooks#common-input-fields) and [command hook fields](https://code.claude.com/docs/en/hooks#command-hook-fields). The adapter's installed SDK type declaration also defines `agent_id` as absent on the main thread, including sessions started with `--agent`.
+
+Devin's steering hooks are a different program's and are unchanged.

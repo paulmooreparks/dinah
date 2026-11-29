@@ -781,6 +781,24 @@ func (s *Server) register(srv *mcp.Server, person string) {
 
 // hookDeliver binds the session and returns the hook output for its event.
 func (s *Server) hookDeliver(ctx context.Context, in hookIn) (string, error) {
+	return s.deliverHook(ctx, in, false)
+}
+
+// ClaudeToolHook receives the complete documented command-hook input. A
+// helper has agent_id; the parent's tool hook has none. The legacy MCP
+// transport cannot establish absence through field substitution, so it
+// continues to hold tool-hook delivery while any helper is recorded.
+func ClaudeToolHook(ctx context.Context, b *bus.Bus, sessionID, cwd, agentID string) (string, error) {
+	if agentID != "" {
+		return "{}", nil
+	}
+	if bus.Hosted() {
+		return HostedHook(ctx, b, sessionID, "PostToolUse", ""), nil
+	}
+	return New(b).deliverHook(ctx, hookIn{SessionID: sessionID, Event: "PostToolUse", Cwd: cwd}, true)
+}
+
+func (s *Server) deliverHook(ctx context.Context, in hookIn, parentTool bool) (string, error) {
 	if in.SessionID == "" {
 		return "", errors.New("hook_deliver needs session_id")
 	}
@@ -795,8 +813,10 @@ func (s *Server) hookDeliver(ctx context.Context, in hookIn) (string, error) {
 	// reason to take the session as this server's: they say only that what
 	// waits for the agent must not be handed to a tool call meanwhile, which
 	// may be the subagent's (bus/subagents.go).
-	if held, err := subagentHook(ctx, s.bus, in.SessionID, in.Event, in.AgentID); held || err != nil {
-		return "{}", err
+	if !parentTool {
+		if held, err := subagentHook(ctx, s.bus, in.SessionID, in.Event, in.AgentID); held || err != nil {
+			return "{}", err
+		}
 	}
 	s.bind(in.SessionID)
 	if _, err := s.bus.Session(ctx, in.SessionID); errors.Is(err, bus.ErrNotFound) {
