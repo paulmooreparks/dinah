@@ -1,0 +1,32 @@
+{
+  "suites": {
+    "location-picker": {
+      "passed": 18,
+      "failed": 0
+    },
+    "files": {
+      "passed": 45,
+      "failed": 0
+    },
+    "files-menus": {
+      "passed": 35,
+      "failed": 0
+    },
+    "files-renames": {
+      "passed": 4,
+      "failed": 0
+    },
+    "keyboard": {
+      "passed": 31,
+      "failed": 0
+    },
+    "host-menus-order": {
+      "passed": 51,
+      "failed": 0
+    }
+  },
+  "browser": "Windows, headless Edge",
+  "predicate": "Exact equality for dialog, browser and toolbar bounds",
+  "errors": [],
+  "firstRunInvestigation": "The initial race fixture held two checks and released the second. The fixture now pauses the confirmation check only. No timer or tolerance was added."
+}

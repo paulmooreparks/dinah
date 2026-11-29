@@ -5,11 +5,11 @@
    asynchronous file system.
 
      dinahFilePicker.pick({
-       mode       'open' or 'save'
-       title, okLabel
+       mode       'open', 'save' or 'location'
+       title, okLabel  Location: caller-supplied title and confirmation label
        start      the folder to start in (default: the current workspace)
        name       Save As: the file name to suggest
-       saveKind(dir)  Save As: a promise of { kind: 'file' } for a folder
+       saveKind(dir)  Save As and Location: a promise of { kind: 'file' } for a folder
                   that takes a new document, or { why } for one that does
                   not
        any        Open: any file may be chosen, not only a document the
@@ -27,8 +27,10 @@
      { dir, name }         Save As: a new file named name in dir
      { computer: name }    Save As: To Your Computer…, suggesting name
 
-   pick resolves to true once a choice is committed, or false when the dialog
-   is cancelled. */
+   Location resolves to { dir } for the eligible parent shown, without
+   calling commit or writing a resource. It has no file name, computer,
+   new-folder or rename action. It rechecks saveKind before returning.
+   Other modes resolve to true once committed. Cancellation resolves to false. */
 (function () {
   'use strict';
   var count = 0, SIZE_KEY = 'dinah-picker-size';
@@ -49,7 +51,10 @@
 
   function pick(o) {
     o = o || {};
-    var FB = window.pcFileBrowser, F = dinahResources.createTree(), save = o.mode === 'save', id = 'dinah-pick-' + (++count);
+    if (o.mode === 'location' && (!o.title || !o.okLabel || typeof o.saveKind !== 'function')) {
+      return Promise.reject(new Error('Location selection needs title, okLabel and saveKind.'));
+    }
+    var FB = window.pcFileBrowser, F = dinahResources.createTree(), save = o.mode === 'save', location = o.mode === 'location', parentChoice = save || location, id = 'dinah-pick-' + (++count);
     // Open takes a document the Editor can open, or with any, any file.
     // An application that asks for kinds of file of its own, as Diagrams
     // asks for diagram files, is shown those alone (o.extensions). The
@@ -103,7 +108,7 @@
     }
     function busy(on) {
       working = on;
-      [ok, computer, q('up'), q('home'), q('workspace'), q('folder')].forEach(function (button) { button.disabled = on; });
+      [ok, computer, q('up'), q('home'), q('workspace'), q('folder')].filter(Boolean).forEach(function (button) { button.disabled = on; });
       if (!on) { drawKind(); drawFolder(); if (b) q('up').disabled = !b.canUp(); }
     }
     function fail(err) { say(sentence(err)); }
@@ -131,13 +136,13 @@
     function entryRows(n) {
       var placed = dinahResources.onComputer(n), rows = [];
       if (n.directory) rows.push({ label: 'Open', run: function () { b.go(n); b.focusList(); } });
-      else if (!save && accept(n)) rows.push({ label: o.okLabel || 'Open', run: function () { chosen = n; input.value = shown(n); commit({ node: n }); } });
+      else if (!parentChoice && accept(n)) rows.push({ label: o.okLabel || 'Open', run: function () { chosen = n; input.value = shown(n); commit({ node: n }); } });
       if (rows.length) rows.push('-');
       rows.push({ label: 'Copy Path', disabled: !placed, reason: placed ? null : dinahResources.notOnComputer(n), run: function () { return dinahResources.copyPath(n).catch(fail); } });
       if (n.url) rows.push({ label: 'Copy Link', run: function () { window.dinahHost.copy(n.url); } });
-      if (dinahResources.renames(n)) rows.push({ label: 'Rename…', run: function () { return dinahResources.renameFile(n).catch(fail); } });
+      if (!location && dinahResources.renames(n)) rows.push({ label: 'Rename…', run: function () { return dinahResources.renameFile(n).catch(fail); } });
       if (placed) rows.push({ label: 'Show in Folder', run: function () { return dinahResources.showInFolder(n).catch(fail); } });
-      if (n.directory && dinahResources.takesFolder(n)) rows.push({ label: 'New Folder…', run: function () { return makeFolder(n); } });
+      if (!location && n.directory && dinahResources.takesFolder(n)) rows.push({ label: 'New Folder…', run: function () { return makeFolder(n); } });
       return rows;
     }
     /* The folder shown has its menu on the part of the list that is not a
@@ -145,8 +150,8 @@
     function folderRows() {
       var dir = b.cwd(), placed = dinahResources.onComputer(dir), takes = dinahResources.takesFolder(dir);
       return [
-        { label: 'New Folder…', disabled: working || !takes, reason: takes ? null : 'This folder does not take new files.', run: function () { return makeFolder(dir); } },
-        '-',
+        !location ? { label: 'New Folder…', disabled: working || !takes, reason: takes ? null : 'This folder does not take new files.', run: function () { return makeFolder(dir); } } : null,
+        !location ? '-' : null,
         { label: 'Copy Path', disabled: !placed, reason: placed ? null : dinahResources.notOnComputer(dir), run: function () { return dinahResources.copyPath(dir).catch(fail); } },
         placed ? { label: 'Show in Folder', run: function () { return dinahResources.showInFolder(dir).catch(fail); } } : null,
         '-',
@@ -156,6 +161,7 @@
     /* New Folder… makes a folder in the folder shown, when it is a folder on
        the computer, and goes into it. */
     function drawFolder() {
+      if (location) return;
       var button = q('folder'), can = !!b && dinahResources.takesFolder(b.cwd());
       button.disabled = working || !can;
       button.title = can ? 'Make a new folder here' : 'A folder can be made only in a folder on the computer';
@@ -191,29 +197,29 @@
        is a state of the folder, not an error of the person's, so it is
        never shown in red. */
     function drawKind() {
-      if (!save) {
+      if (!parentChoice) {
         label.textContent = 'Path';
         ok.textContent = o.okLabel || 'Open';
         return;
       }
-      label.textContent = 'File Name';
+      if (label) label.textContent = 'File Name';
       ok.textContent = o.okLabel || 'Save';
       ok.disabled = working || !kind;
-      input.disabled = !working && !kind && !!why;
-      computer.classList.toggle('btn-primary', !kind);
+      if (input) input.disabled = !working && !kind && !!why;
+      if (computer) computer.classList.toggle('btn-primary', !kind);
       readonly.hidden = working || !!kind || !why;
       if (!readonly.hidden) { readonly.replaceChildren(dinahResources.readOnlyMark(), document.createTextNode(why)); }
       if (!working && kind) say('');
     }
     function folderState() {
-      if (!save || !b) return;
+      if (!parentChoice || !b) return;
       var dir = b.cwd(), request = ++kindRequest;
-      if (kind === 'file') fileName = input.value;
+      if (save && kind === 'file') fileName = input.value;
       kind = null; why = ''; drawKind();
       Promise.resolve().then(function () { return o.saveKind(dir); }).then(function (answer) {
         if (request !== kindRequest || !done) return;
-        kind = answer && answer.kind || null; why = answer && answer.why || 'Read-only. Open a folder to save the document in.';
-        input.value = fileName;
+        kind = answer && answer.kind || null; why = answer && answer.why || (location ? 'This location cannot be chosen.' : 'Read-only. Open a folder to save the document in.');
+        if (input) input.value = fileName;
         drawKind();
       }, function (err) {
         if (request !== kindRequest || !done) return;
@@ -237,6 +243,20 @@
     }
     function submit() {
       if (working || !b) return;
+      if (location) {
+        if (!kind) return;
+        var dir = b.cwd(), request = kindRequest;
+        say(''); busy(true);
+        Promise.resolve().then(function () { return o.saveKind(dir); }).then(function (answer) {
+          busy(false);
+          if (!done || request !== kindRequest || dir !== b.cwd()) return;
+          kind = answer && answer.kind || null;
+          why = answer && answer.why || 'This location cannot be chosen.';
+          drawKind();
+          if (kind) finish({ dir: dir });
+        }, function (err) { busy(false); if (request === kindRequest && done) { kind = null; why = sentence(err); drawKind(); } });
+        return;
+      }
       var value = input.value.trim();
       if (!save) {
         var selected = b.selected();
@@ -271,7 +291,7 @@
       drawKind();
       busy(true);
       if (save) input.value = fileName;
-      else input.placeholder = 'Choose a file, or type a path such as ~/notes.md';
+      else if (!location) input.placeholder = 'Choose a file, or type a path such as ~/notes.md';
       dlg.addEventListener('submit', function (e) { e.preventDefault(); submit(); });
       dlg.addEventListener('close', function () { finish(false); });
       dlg.addEventListener('cancel', function (e) { if (working) e.preventDefault(); });
@@ -321,10 +341,21 @@
       var sized = new ResizeObserver(function () {
         var now = [Math.round(dlg.offsetWidth), Math.round(dlg.offsetHeight)];
         if (!opened) { opened = now; return; }
-        if (now[0] && now[1] && (now[0] !== opened[0] || now[1] !== opened[1])) remember({ width: now[0], height: now[1] });
+        if (!location && now[0] && now[1] && (now[0] !== opened[0] || now[1] !== opened[1])) remember({ width: now[0], height: now[1] });
       });
       dlg.addEventListener('close', function () { sized.disconnect(); });
       dlg.showModal();
+      if (location) {
+        // Reserve the normal field and toolbar space before the first paint.
+        var field = dlg.querySelector('.fb-pick-field');
+        field.style.minHeight = field.getBoundingClientRect().height + 'px';
+        label.remove(); input.remove(); label = null; input = null;
+        computer.remove(); computer = null;
+        var folder = q('folder'), space = document.createElement('span');
+        space.className = folder.className; space.textContent = folder.textContent;
+        space.style.visibility = 'hidden'; space.setAttribute('aria-hidden', 'true');
+        folder.replaceWith(space);
+      }
       sized.observe(dlg);
       Promise.resolve(o.start || dinahResources.currentPath()).then(function (start) {
         home = /^\/workspaces\/[^/]+/.exec(start || '') ? /^\/workspaces\/[^/]+/.exec(start)[0] : '/workspaces';
@@ -339,23 +370,24 @@
           /* The folders' width is kept for the next Open or Save As, as the
              dialog's own size is. */
           treeWidth: remembered().tree,
-          onResize: function (width) { remember({ tree: typeof width === 'number' ? Math.round(width) : undefined }); },
-          filter: save ? null : accept,
+          onResize: function (width) { if (location) return; remember({ tree: typeof width === 'number' ? Math.round(width) : undefined }); },
+          filter: parentChoice ? null : accept,
           say: function (message) { if (message) say(message); },
           /* The browser draws before it is handed back, so the first redraw
              is marked for the starting folder. */
           onRender: function () { dinahResources.decorate(dlg, F, b ? b.cwd() : node); dinahResources.drawPathCopy(dlg, b ? b.cwd() : node); },
           onOpen: function (n) {
             if (n.directory) { b.go(n); b.focusList(); return; }
+            if (location) return;
             if (!save) { if (accept(n)) { chosen = n; input.value = shown(n); commit({ node: n }); } return; }
             if (kind === 'file' && !n.directory) { input.value = n.name; say(n.name + ' already exists here. Choose another name.'); }
           },
           onSelect: function (n) {
-            if (!n || n.directory) return;
+            if (location || !n || n.directory) return;
             if (!save) { chosen = n; input.value = shown(n); say(''); return; }
             if (kind === 'file') input.value = n.name;
           },
-          onNavigate: function () { if (!save) { chosen = null; input.value = ''; } folderState(); drawFolder(); q('up').disabled = working || !b.canUp(); }
+          onNavigate: function () { if (!parentChoice) { chosen = null; input.value = ''; } folderState(); drawFolder(); q('up').disabled = working || !b.canUp(); }
         });
         busy(false);
         folderState();
