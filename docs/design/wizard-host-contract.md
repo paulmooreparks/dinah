@@ -326,3 +326,116 @@ Preparation returns bounded findings to the trusted page only. It logs no packag
 The two calls add an estimated 10 to 14 focused working hours between Stage A and Stage B. Inventory's sanitized source/team projection and freshness checks account for most of the new work; Validate reuses Stage A's decoder and validator. Verification covers no-write behaviour, cross-workspace refusal, forbidden-field omission, multiple teams, stable item IDs, paging/truncation, stale inventory and cancellation. Pure validation must make no access-check, resource-provider or filesystem callback, and comparison tests must prove its shared findings match Plan.
 
 Paul approved the reordered plan on 28 November 2026 with the words, "Yes, approved. Go with the reordered plan." The working order is Stage A handed over by **1 December at 18:00 Singapore time**, the two preparation calls by **2 December at 18:00**, and Stage B by **4 December at 18:00**. Each stage is due to be installed by **21:00 on its handoff day** through the integration procedure. The 29 November parser/journal checkpoint stands. This supersedes the earlier preparation handoff of 4 December and Stage B handoff of 3 December. The handoffs contain tested host calls; a preparation screen and package save/publish workflow are outside them. No preparation call is implemented by this documentation change.
+
+## Preparation File Reads and Inventory Wire Types
+
+The existing `ReadWorkspaceResource` and `ReadWorkspaceMountExpected` page calls return text representations. The internal local resource provider can read binary blobs, but there is no person-authorised page call that binds such a read to an inventory selection and its freshness evidence. Those text calls cannot package arbitrary stock files safely under this contract.
+
+The preparation surface therefore adds `ReadWorkspaceTemplateFiles`. It reads only explicitly selected local stock files from a current inventory, returns their binary bytes and portable identity, and writes nothing. Inventory and Validate remain as specified above. This addition supplies no package storage, publication or remote source access.
+
+### Inventory Request and Result
+
+The following Go types freeze the JSON envelope for the first preparation implementation. The source and role declarations use the template format's field names and types from Tables 2 and 4 of `workspace-template-contract.md`. In the types below, `TemplateSource`, `TemplateRole`, `TemplateGroup` and `TemplateTeam` mean those portable declarations, including their additive unknown-field preservation; they contain no runtime registry identities. This contract uses `[]byte` for binary data, which Go's JSON encoding represents as base64 strings.
+
+```go
+type TemplateInventoryRequest struct {
+    WorkspaceID    string   `json:"workspaceId"`
+    InventoryID    string   `json:"inventoryId,omitempty"`
+    Freshness      string   `json:"freshness,omitempty"`
+    SourceHandles  []string `json:"sourceHandles,omitempty"`
+    LeadHandle     string   `json:"leadHandle,omitempty"`
+    FolderCursor   string   `json:"folderCursor,omitempty"`
+    PageSize       int      `json:"pageSize,omitempty"`
+    PrepareFiles   []string `json:"prepareFiles,omitempty"`
+}
+
+type TemplateInventory struct {
+    Version        int                       `json:"version"`
+    InventoryID    string                    `json:"inventoryId"`
+    WorkspaceID    string                    `json:"workspaceId"`
+    Freshness      string                    `json:"freshness"`
+    Sources        []TemplateInventorySource `json:"sources"`
+    Teams          []TemplateInventoryTeam   `json:"teams"`
+    Team           *TemplateTeam             `json:"team,omitempty"`
+    Files          []TemplateInventoryFile   `json:"files"`
+    NextCursor     string                    `json:"nextCursor,omitempty"`
+    Truncated      bool                      `json:"truncated"`
+    Findings       []TemplateInventoryFinding `json:"findings"`
+}
+
+type TemplateInventorySource struct {
+    Handle         string         `json:"handle"`
+    Selected       bool           `json:"selected"`
+    Source         TemplateSource `json:"source"`
+}
+
+type TemplateInventoryTeam struct {
+    Handle         string `json:"handle"`
+    Title          string `json:"title"`
+    Selected       bool   `json:"selected"`
+}
+
+type TemplateInventoryFile struct {
+    Handle         string `json:"handle"`
+    ItemID         string `json:"itemId"`
+    RelativePath   string `json:"relativePath"`
+    Directory      bool   `json:"directory"`
+    Size           int64  `json:"size"`
+    ModifiedAt     string `json:"modifiedAt,omitempty"`
+    Selectable     bool   `json:"selectable"`
+    Prepared       bool   `json:"prepared"`
+    Revision       string `json:"revision,omitempty"`
+}
+
+type TemplateInventoryFinding struct {
+    ItemID         string `json:"itemId,omitempty"`
+    Code           string `json:"code"`
+    Reason         string `json:"reason"`
+}
+```
+
+Version is 1. Arrays are present even when empty. `Team` is present only for an explicitly selected valid lead. The Teams list supplies choices without exposing logical chat IDs. Sources contains permitted candidates; only selected candidates may enter a completed template. File rows refer only to the selected workspace's primary local folder, so RelativePath has one unambiguous portable root. The wrapper's WorkspaceID and opaque handles are private UI state and are never serialized into the portable template. Source candidate names and team titles are display text, never identity.
+
+An initial call supplies WorkspaceID. Later paging, selection and preparation calls supply the returned InventoryID and Freshness. Cursors bind that inventory, workspace, selected sources and lead, and cannot retarget a call. PageSize defaults to 200 and is limited to 200. The existing depth 8 and 2,000-candidate limits remain. A later page does not invalidate earlier candidate handles. A selection change returns a new freshness stamp and preserves item IDs for unchanged candidates; callers use the latest stamp for subsequent calls.
+
+Listing candidates reads metadata only. Size and ModifiedAt do not prove a content revision. To prepare selected stock files, the person calls Inventory again with their handles in PrepareFiles. For those selections only, the host reads bounded bytes and records their SHA-256 revisions and workspace-relative identities, returning Prepared=true and Revision. It retains the evidence and hashes, not the file bodies. Preparation revalidates the workspace/source mapping and contained relative path, and refuses a file that is now missing or unavailable. Content revision is established at this preparation read, rather than inferred from timestamps. Enumeration alone supplies no earlier content revision to compare. The first explicit selection therefore establishes the version the person is selecting; a later selection must match its previously prepared revision or be inventoried again.
+
+PrepareFiles accepts at most 200 handles and reads at most 100 MiB in one call, with each file limited to `resource.MaxFile` (currently 50 MiB). A caller can prepare further batches without narrowing the supported file formats or the package's aggregate limits. A refused batch reports findings and supplies no successful preparation for its refused selections. Folder rows, hidden/system entries, links, agent instruction files and paths refused by the stock-file policy cannot become prepared file handles. Cancellation leaves no successful prepared result for incomplete reads.
+
+### Selected File Read
+
+```go
+type ReadWorkspaceTemplateFilesRequest struct {
+    WorkspaceID    string   `json:"workspaceId"`
+    InventoryID    string   `json:"inventoryId"`
+    Freshness      string   `json:"freshness"`
+    FileHandles    []string `json:"fileHandles"`
+}
+
+type ReadWorkspaceTemplateFilesResult struct {
+    InventoryID    string                    `json:"inventoryId"`
+    Freshness      string                    `json:"freshness"`
+    Files          []WorkspaceTemplateBytes  `json:"files"`
+    Findings       []TemplateInventoryFinding `json:"findings"`
+}
+
+type WorkspaceTemplateBytes struct {
+    ItemID         string `json:"itemId"`
+    RelativePath   string `json:"relativePath"`
+    Size           int64  `json:"size"`
+    SHA256         string `json:"sha256"`
+    Data           []byte `json:"data"`
+}
+```
+
+This call is bound to the trusted page path, with no calling chat or applet action. It accepts at most 200 distinct prepared file handles and returns at most 100 MiB of decoded bytes per call. It keeps the same per-file limit, stock-file exclusions and containment policy as preparation. It accepts neither arbitrary paths nor a caller-provided expected hash in place of the host's saved evidence.
+
+Before reading, the host checks the workspace, primary source and root mapping against the inventory, then resolves the selected relative identity through the same contained resource access. It reads the bytes under the size bound, verifies SHA-256 against the prepared revision, and revalidates the workspace/source mapping and path policy before accepting the result. A missing, changed-content, unavailable or forbidden file is refused with a finding. If any selected file fails, Files is empty for that batch; no partial bundle is represented as successful. Revision means SHA-256 of the observed bytes, as in the existing resource contract. A byte-identical replacement has the same content revision. This call does not promise an atomic filesystem snapshot against arbitrary concurrent external writers, or a history of deletion and recreation between reads.
+
+A stale or unknown inventory returns `stale_inventory`; a file not prepared returns `file_not_prepared`; other per-item codes are `file_changed`, `file_missing`, `path_refused`, `file_unavailable` and `limit_exceeded`. Findings contain host-owned text and no raw provider errors. Restarting the window invalidates its opaque inventory handles and requires a new inventory. Package validation subsequently checks the returned stock bytes and their declared hashes again.
+
+The response contains no absolute path, source registry ID or chat identity. Neither preparation nor the selected read logs file bodies or returns them to a chat, export or diagnostic bundle. The caller assembles the portable package from the selected declarations and returned bytes in its own person-authorised flow. Dinah creates no central copy.
+
+### Effect on Delivery
+
+The selected-read addition is estimated at one to two focused working hours, reusing Stage A's bounded file inspection and hashing. It consumes the preparation stage's remaining reserve. The current handoff targets remain Stage A on 1 December 2026 at about 02:45 Singapore time, preparation on 1 December at about 18:45, and Stage B on 2 December at about 20:45. Stage A's scope is unchanged. The preparation gate adds binary round trips, changed or removed selected files, root retargeting, stale handles, batch limits and no-write tests. Any loss of the remaining reserve is reported immediately.
