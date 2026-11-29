@@ -502,11 +502,11 @@ jobs:
 
   publish:
     name: Publish the latest build
-    needs: build
+    needs: [build, test-gate]
     # Only master is published. A manual run on another branch builds and
     # tests it on every system and publishes nothing, so it cannot replace
     # the "latest" download with a branch's build.
-    if: github.ref == 'refs/heads/master' && github.event_name != 'schedule'
+    if: ${{ !cancelled() && needs.build.result == 'success' && needs.test-gate.result == 'success' && github.ref == 'refs/heads/master' && github.event_name != 'schedule' }}
     runs-on: ubuntu-latest
     # Builds of two commits can finish close together now that neither
     # cancels the other, so they publish one at a time.
