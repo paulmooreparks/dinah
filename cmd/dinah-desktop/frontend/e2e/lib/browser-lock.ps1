@@ -3,7 +3,7 @@
 # lock when its holder exits, but a suite that is alive and stuck would hold
 # it for every other run. run.ps1 batches and Go gates take the lock through
 # the functions below and keep their own limits.
-param([string]$LockPath, [string]$Owner = 'browser suite', [string]$Ticket, [int]$MaxSeconds = 900)
+param([string]$LockPath, [string]$Owner = 'browser suite', [string]$Ticket, [int]$MaxSeconds = 900, [ValidateSet('normal', 'upstream')][string]$Priority = 'normal')
 $ErrorActionPreference = 'Stop'
 
 function Get-DinahBrowserLockPath {
@@ -29,12 +29,18 @@ function Open-DinahQueueAllocator([string]$Directory, $Cancellation = $null) {
   }
   return $allocator
 }
-function New-DinahQueueTicket([string]$Directory, $Cancellation) {
+function New-DinahQueueTicket([string]$Directory, $Cancellation, [ValidateSet('normal', 'upstream')][string]$Priority = 'normal') {
   [IO.Directory]::CreateDirectory($Directory) | Out-Null
   $allocator = Open-DinahQueueAllocator $Directory $Cancellation
   try {
     [long]$last = 0
-    foreach ($file in (Get-DinahQueueFiles $Directory)) { $last = [Math]::Max($last, [long]$file.Name.Substring(0, 19)) }
+    foreach ($file in (Get-DinahQueueFiles $Directory)) {
+      $number = [long]$file.Name.Substring(0, 19)
+      # Priority tickets reserve number zero. Their ID encodes the same
+      # allocator sequence, so FIFO and corrupt-sequence recovery survive.
+      if ($number -eq 0) { $number = [Convert]::ToInt64($file.Name.Substring(36, 16), 16) }
+      $last = [Math]::Max($last, $number)
+    }
     # A killed writer can leave a partial sequence. Existing tickets remain
     # the lower bound, even when the persisted value cannot be read.
     if ($allocator.Length -eq 8) {
@@ -49,11 +55,16 @@ function New-DinahQueueTicket([string]$Directory, $Cancellation) {
       $allocator.Write($bytes, 0, 8)
       $allocator.SetLength(8)
       $allocator.Flush($true)
-      $name = $last.ToString('D19') + '-' + [Guid]::NewGuid().ToString('N') + '.ticket'
+      # Zero sorts before every existing normal ticket, including readers
+      # in older worktrees that compare only the numeric prefix. Priority
+      # peers compare the full name, giving them allocator-order FIFO.
+      $number = if ($Priority -eq 'upstream') { 0 } else { $last }
+      $id = if ($Priority -eq 'upstream') { $last.ToString('x32') } else { [Guid]::NewGuid().ToString('N') }
+      $name = $number.ToString('D19') + '-' + $id + '.ticket'
       $ticketPath = Join-Path $Directory $name
       try {
         $handle = [IO.FileStream]::new($ticketPath, [IO.FileMode]::CreateNew, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None, 1, [IO.FileOptions]::DeleteOnClose)
-        return @{ Path = $ticketPath; Number = $last; Handle = $handle }
+        return @{ Path = $ticketPath; Number = $number; Priority = $Priority; Handle = $handle }
       } catch [UnauthorizedAccessException] { continue }
       catch [IO.IOException] {
         if (($_.Exception.HResult -band 0xffff) -notin @(17, 80, 183, 5)) { throw }
@@ -78,20 +89,20 @@ function Get-DinahQueuePosition([string]$Directory, $Ticket, $Cancellation = $nu
         if (-not $IsWindows) { [IO.File]::Delete($file.FullName) }
       } catch [IO.FileNotFoundException] { }
       catch [UnauthorizedAccessException] {
-        if ([long]$file.Name.Substring(0, 19) -lt $Ticket.Number) { $position++ }
+        if ([StringComparer]::Ordinal.Compare($file.Name, [IO.Path]::GetFileName($Ticket.Path)) -lt 0) { $position++ }
       } catch [IO.IOException] {
         if (-not (Test-DinahSharingViolation $_.Exception)) { throw }
-        if ([long]$file.Name.Substring(0, 19) -lt $Ticket.Number) { $position++ }
+        if ([StringComparer]::Ordinal.Compare($file.Name, [IO.Path]::GetFileName($Ticket.Path)) -lt 0) { $position++ }
       } finally { if ($probe) { $probe.Dispose() } }
     }
     $position
   } finally { $allocator.Dispose() }
 }
-function Enter-DinahBrowserLock([string]$Path, [string]$Description, $Cancellation = $null) {
+function Enter-DinahBrowserLock([string]$Path, [string]$Description, $Cancellation = $null, [ValidateSet('normal', 'upstream')][string]$Priority = 'normal') {
   $Path = [IO.Path]::GetFullPath($Path)
   [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($Path)) | Out-Null
   $directory = [IO.Path]::ChangeExtension($Path, '.queue')
-  $queueTicket = New-DinahQueueTicket $directory $Cancellation
+  $queueTicket = New-DinahQueueTicket $directory $Cancellation $Priority
   $nextNotice = [DateTime]::MinValue
   $stream = $null
   try {
@@ -102,7 +113,7 @@ function Enter-DinahBrowserLock([string]$Path, [string]$Description, $Cancellati
         try {
           $stream = [IO.File]::Open($Path, [IO.FileMode]::OpenOrCreate, [IO.FileAccess]::ReadWrite, [IO.FileShare]::None)
           try {
-            $lease = @{ path = $Path; token = [Guid]::NewGuid().ToString('N'); pid = $PID; queue = $queueTicket.Path; owner = $Description; since = [DateTime]::UtcNow.ToString('o') }
+            $lease = @{ path = $Path; token = [Guid]::NewGuid().ToString('N'); pid = $PID; queue = $queueTicket.Path; owner = $Description; priority = $Priority; since = [DateTime]::UtcNow.ToString('o') }
             [IO.File]::WriteAllText($Path + '.owner.json', ($lease | ConvertTo-Json -Compress))
             # Keep the existing Stream.Dispose() caller contract, disposing the
             # lock before its queue ticket so the next waiter can advance.
@@ -158,7 +169,7 @@ if ($MyInvocation.InvocationName -ne '.') {
   # Watch stdin while queued too. A dead Node waiter must release its ticket
   # without first reaching the head of the queue.
   $released = [Console]::OpenStandardInput().ReadAsync((New-Object byte[] 1), 0, 1)
-  $lease = Enter-DinahBrowserLock $LockPath $Owner $released
+  $lease = Enter-DinahBrowserLock $LockPath $Owner $released $Priority
   try {
     [Console]::Out.WriteLine('DINAH_BROWSER_LOCK_READY acquired')
     [Console]::Out.Flush()

@@ -8,6 +8,30 @@ const path = require('path');
 const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dinah-lock-contract-'));
 const lockPath = path.join(root, 'browser.lock');
 const queuePath = path.join(root, 'browser.queue');
+const legacyPath = path.join(root, 'legacy-client.ps1');
+fs.writeFileSync(legacyPath, `param([string]$LockPath,[string]$Owner)
+$requestedPath=$LockPath;$requestedOwner=$Owner
+. '${path.join(__dirname, 'lib/browser-lock.ps1').replace(/'/g, "''")}'
+function Get-DinahQueuePosition([string]$Directory,$Ticket,$Cancellation=$null) {
+  $allocator=Open-DinahQueueAllocator $Directory $Cancellation
+  try {
+    $position=1
+    foreach($file in (Get-DinahQueueFiles $Directory)) {
+      if($file.FullName -eq $Ticket.Path){continue}
+      $probe=$null
+      try { $probe=[IO.FileStream]::new($file.FullName,[IO.FileMode]::Open,[IO.FileAccess]::ReadWrite,[IO.FileShare]::None,1,[IO.FileOptions]::DeleteOnClose) }
+      catch [IO.FileNotFoundException] {}
+      catch [IO.IOException] { if(-not (Test-DinahSharingViolation $_.Exception)){throw};if([long]$file.Name.Substring(0,19) -lt $Ticket.Number){$position++} }
+      catch [UnauthorizedAccessException] { if([long]$file.Name.Substring(0,19) -lt $Ticket.Number){$position++} }
+      finally { if($probe){$probe.Dispose()} }
+    }
+    $position
+  } finally {$allocator.Dispose()}
+}
+$lease=Enter-DinahBrowserLock $requestedPath $requestedOwner
+try {[Console]::Out.WriteLine('DINAH_BROWSER_LOCK_READY acquired');[Console]::Out.Flush();[Console]::In.ReadLine()|Out-Null}
+finally {$lease.Stream.Dispose()}
+`);
 const children = [];
 function child(command, args, env = {}) {
   const p = spawn(command, args, { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'], env: { ...process.env, DINAH_BROWSER_TEST_TICKET: '', ...env } });
@@ -25,9 +49,10 @@ function child(command, args, env = {}) {
   });
   children.push(c); return c;
 }
-function powershell(maxSeconds) {
-  const args = ['-NoProfile', '-NonInteractive', '-File', path.join(__dirname, 'lib/browser-lock.ps1'), '-LockPath', lockPath, '-Owner', 'PowerShell lock contract holder'];
+function powershell(maxSeconds, priority, legacy = false) {
+  const args = ['-NoProfile', '-NonInteractive', '-File', (legacy ? legacyPath : path.join(__dirname, 'lib/browser-lock.ps1')), '-LockPath', lockPath, '-Owner', 'PowerShell lock contract holder'];
   if (maxSeconds) args.push('-MaxSeconds', String(maxSeconds));
+  if (priority) args.push('-Priority', priority);
   return child('pwsh', args);
 }
 function tickets() { return fs.existsSync(queuePath) ? fs.readdirSync(queuePath).filter(n => n.endsWith('.ticket')) : []; }
@@ -100,6 +125,23 @@ async function release(c) { c.p.stdin.end('release\n'); await c.wait(x => x.clos
     }
     assert(served.every((v, i) => i === 0 || (v.number > served[i - 1].number && v.since >= served[i - 1].since)));
     console.log('PASS three waiters acquire in ticket and recorded-time order while later waiters arrive and leave: ' + JSON.stringify(served.map(v => ({ number: String(v.number), since: v.since }))));
+
+    const priorityHolder = powershell(); await priorityHolder.wait(readyPS, 'holder before priority queue');
+    const normalWaiter = powershell(undefined, undefined, true); await normalWaiter.wait(blocked, 'ordinary waiter before upstream');
+    const upstreamFirst = powershell(undefined, 'upstream'); await upstreamFirst.wait(blocked, 'first upstream waiter');
+    fs.writeFileSync(path.join(queuePath, 'sequence'), 'bad');
+    const upstreamSecond = powershell(undefined, 'upstream'); await upstreamSecond.wait(blocked, 'second upstream waiter');
+    assert(!readyPS(upstreamFirst) && !readyPS(upstreamSecond), 'priority must not preempt a current holder');
+    await release(priorityHolder);
+    await upstreamFirst.wait(readyPS, 'first upstream acquisition');
+    const firstPriorityName = path.basename(owner().queue);
+    assert.equal(owner().priority, 'upstream');
+    assert(!readyPS(upstreamSecond) && !readyPS(normalWaiter));
+    await release(upstreamFirst); await upstreamSecond.wait(readyPS, 'second upstream acquisition');
+    assert(path.basename(owner().queue) > firstPriorityName, 'priority peers retain FIFO after sequence corruption');
+    assert(!readyPS(normalWaiter));
+    await release(upstreamSecond); await normalWaiter.wait(readyPS, 'ordinary waiter after upstream'); await release(normalWaiter);
+    console.log('PASS upstream overtakes queued normal work without preemption, preserves FIFO and recovers the allocator');
 
     const crashHolder = powershell(); await crashHolder.wait(readyPS, 'holder for dead-head check');
     const deadHead = powershell(); await deadHead.wait(blocked, 'first queued waiter');

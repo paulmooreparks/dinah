@@ -1,0 +1,20 @@
+{
+  "upstream": [
+    "keyboard",
+    "host-menus-order",
+    "startup-stable",
+    "ui-state",
+    "contained-content",
+    "content-action-outputs",
+    "content-host-location",
+    "content-save-notes",
+    "content-save-outcomes",
+    "covered-editor",
+    "diff-then-editor",
+    "document-comments",
+    "document-diagrams",
+    "document-links",
+    "document-windows",
+    "documents-menu"
+  ]
+}

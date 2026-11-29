@@ -30,6 +30,8 @@
 # with the time the run took.
 param(
   [string[]]$Only,
+  [ValidateSet('upstream')][string]$Set,
+  [string[]]$AdditionalSuites,
   [string]$Shard,
   # -List prints the suites the run would start, in order, and runs nothing.
   [switch]$List,
@@ -43,16 +45,23 @@ param(
 $ErrorActionPreference = 'Stop'
 $here = $PSScriptRoot
 $page = 'file:///' + ((Resolve-Path (Join-Path $here '..\index.html')).Path -replace '\\', '/')
-New-Item -ItemType Directory -Force $Out | Out-Null
 $suites = Get-ChildItem $here -Filter *.js | ForEach-Object BaseName
 # -Only a,b from another shell arrives as the one string "a,b", so the names
 # are split on commas here; a name that matches no suite is an error, never
 # a run of nothing that reports success.
-if ($Only) {
-  $Only = $Only | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ }
-  $unknown = $Only | Where-Object { $suites -notcontains $_ }
-  if ($unknown) { "No such suite: $($unknown -join ', ')"; exit 1 }
-  $suites = $suites | Where-Object { $Only -contains $_ }
+if ($Set -and ($Only -or $Shard)) { throw '-Set runs the complete smoke list; use -AdditionalSuites for changelog coverage.' }
+if ($AdditionalSuites -and -not $Set) { throw '-AdditionalSuites requires -Set.' }
+$selected = @($Only)
+if ($Set) {
+  $sets = Get-Content (Join-Path $here 'suite-sets.json') -Raw | ConvertFrom-Json
+  if (-not @($sets.$Set).Count) { throw "The $Set suite set is empty." }
+  $selected = @($sets.$Set) + @($AdditionalSuites)
+}
+if ($selected.Count) {
+  $selected = @($selected | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ } | Select-Object -Unique)
+  $unknown = @($selected | Where-Object { $suites -notcontains $_ })
+  if ($unknown) { throw "No such suite: $($unknown -join ', ')" }
+  $suites = @($suites | Where-Object { $selected -contains $_ })
 }
 # A suite with no recorded time is given the median, so a new suite neither
 # empties a share nor overloads one.
@@ -83,11 +92,13 @@ if ($Shard) {
 }
 if (-not @($suites).Count) { 'No suites to run'; exit 1 }
 if ($List) { $suites; exit 0 }
+New-Item -ItemType Directory -Force $Out | Out-Null
 . (Join-Path $here 'lib/browser-lock.ps1')
 $browserLease = $null
 $browserTicket = $env:DINAH_BROWSER_TEST_TICKET
 if (-not (Test-DinahBrowserTicket (Get-DinahBrowserLockPath) $browserTicket)) {
-  $browserLease = Enter-DinahBrowserLock (Get-DinahBrowserLockPath) ('run.ps1 in ' + $here)
+  $priority = if ($Set -eq 'upstream') { 'upstream' } else { 'normal' }
+  $browserLease = Enter-DinahBrowserLock (Get-DinahBrowserLockPath) ('run.ps1 in ' + $here) -Priority $priority
   $browserTicket = $browserLease.Ticket
 }
 try {
