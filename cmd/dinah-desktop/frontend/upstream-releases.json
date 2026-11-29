@@ -1,0 +1,6 @@
+{
+  "schema": 1,
+  "pudlAttestationRequired": false,
+  "pudl": { "version": "0.112.0" },
+  "yavc": { "version": "0.2.125", "pudlVersion": "0.112.0", "digest": "f62ff278144b260323068277bc75715a868caabfdd7e3d3496c4f93f34825a3b" }
+}
