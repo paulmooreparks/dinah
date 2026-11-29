@@ -111,9 +111,13 @@ After:
 
 Exec form passes the executable and argument separately, including paths with spaces. The full input avoids depending on MCP substitution for an absent field. The old MCP handler remains distinct, so it does not need to inspect settings or guess which transport called it.
 
+Paul approved this change to his own settings on 29 November 2026, through Software Director (message 13628). The integrator makes it after the steering fix is installed, keeps a dated backup of the settings file beside it, and sends Software Director the before and after. Each Claude chat picks up the new entry when it next starts.
+
 ### Delivery boundaries and verification
 
 A hook cannot inject guidance during uninterrupted thinking or writing. PostToolUse runs after a tool finishes; Stop runs when the response ends. The native Claude adapter advertises `_session/steering`, but its injection receipt does not establish which agent consumes guidance during helper work or promise interruption of a model response. This repair does not switch a bound hook session to that path or send through both paths.
+
+Paul accepted this limit on 29 November 2026, through Software Director (message 13628). A steer for a Claude agent that is writing or thinking without a tool call is delivered at the agent's next tool boundary, or at Stop, and Dinah uses no undocumented route to deliver it sooner. A request to Anthropic for a documented way to put guidance into a running response goes through Software Director. If such a way is documented later, this section changes before the code does.
 
 | Provider | Delivery path inspected | Verification and remaining limit |
 |---|---|---|
