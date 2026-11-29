@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 )
@@ -41,5 +42,38 @@ func TestTermscanRefusesABadPattern(t *testing.T) {
 	}
 	if _, err := readTerms(list); err == nil || !strings.Contains(err.Error(), "line 2") {
 		t.Fatalf("want an error naming line 2, got %v", err)
+	}
+}
+
+func TestPatchExemptionsKeepOrdinarySourceAndMessagesScanned(t *testing.T) {
+	terms := []term{{line: 1, re: regexp.MustCompile("secretword")}}
+	patch := func(old, next string) string {
+		return "diff --git a/" + old + " b/" + next + "\n--- a/" + old + "\n+++ b/" + next + "\n@@ -1 +1 @@\n+secretword\n"
+	}
+	for _, tc := range []struct {
+		name, body string
+		want       int
+	}{
+		{"vendor", patch("vendor/lib.js", "vendor/lib.js"), 0},
+		{"nested vendor", patch("app/vendor/lib.js", "app/vendor/lib.js"), 0},
+		{"minified", patch("app.min.js", "app.min.js"), 0},
+		{"ordinary source", patch("app/source.js", "app/source.js"), 1},
+		{"similar directory", patch("app/vendorish/lib.js", "app/vendorish/lib.js"), 1},
+		{"rename out", patch("vendor/lib.js", "app/lib.js"), 1},
+		{"mixed", patch("vendor/lib.js", "vendor/lib.js") + patch("app.js", "app.js"), 1},
+		{"unknown format", "+secretword", 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out strings.Builder
+			hits, _ := scan("patch\t"+tc.body+"\x00", terms, &out)
+			if hits != tc.want {
+				t.Fatalf("hits %d, want %d", hits, tc.want)
+			}
+		})
+	}
+	var out strings.Builder
+	hits, _ := scan("0123456789\t"+patch("vendor/lib.js", "vendor/lib.js")+"\x00", terms, &out)
+	if hits != 1 {
+		t.Fatal("commit message was exempted")
 	}
 }
