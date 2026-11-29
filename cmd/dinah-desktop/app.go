@@ -18,6 +18,7 @@ import (
 	"studio/internal/applet/host"
 	"studio/internal/bus"
 	"studio/internal/bushost"
+	"studio/internal/desktopprofile"
 	"studio/internal/diagrampicture"
 	"studio/internal/extensions"
 	"studio/internal/layout"
@@ -73,6 +74,9 @@ type App struct {
 	// sign-in (auth.go).
 	refused              refusedCalls
 	diagnosticsMu        sync.Mutex
+	profileMu            sync.Mutex
+	profileServer        *desktopprofile.Server
+	profileClosed        bool
 	diagnosticsNext      time.Time
 	responsivenessMu     sync.Mutex
 	responsivenessClosed bool
@@ -327,6 +331,9 @@ func (a *App) startup(ctx context.Context) {
 	}
 	a.watchFileAccess(ctx)
 	a.ctx = ctx
+	if err := a.startDesktopProfile(ctx); err != nil {
+		logf("core", "warning", "desktop profiling could not start: %v", err)
+	}
 	if err := a.startTaskServices(); err != nil {
 		logf("core", "error", "window services could not start: %v", err)
 	}
@@ -394,6 +401,7 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.closeDesktopProfile()
 	a.closeTaskServices()
 	a.taskServices.mu.Lock()
 	hadTaskHost := a.taskServices.host != nil
