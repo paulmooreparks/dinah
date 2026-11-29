@@ -376,6 +376,9 @@ func savedMessageCount(id string) (int, bool) {
 	if err != nil {
 		return 0, false
 	}
+	if meta, ok := sessionhost.CommittedTranscriptMetadata(path, info); ok && meta.Head.SessionID == id {
+		return meta.Messages, meta.Known
+	}
 	savedMessageCounts.Lock()
 	cached, ok := savedMessageCounts.files[path]
 	savedMessageCounts.Unlock()

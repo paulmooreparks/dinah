@@ -111,6 +111,112 @@ type headFile struct {
 	head *TranscriptHead
 }
 
+// TranscriptMetadata is a disposable listing hint, never confirmation evidence.
+// It owns no messages or attachment bytes. Counts exclude inherited history,
+// tools and status entries, matching the cleanup listing's existing definition.
+type TranscriptMetadata struct {
+	Head     TranscriptHead
+	Messages int
+	Known    bool
+}
+
+const committedMetadataEntries = 1024
+const committedMetadataBytes = 2 << 20
+
+type committedTranscript struct {
+	size  int64
+	mod   time.Time
+	meta  TranscriptMetadata
+	used  uint64
+	bytes int
+}
+
+type transcriptMetadataCache struct {
+	sync.Mutex
+	files map[string]committedTranscript
+	bytes int
+	clock uint64
+}
+
+var committedTranscripts transcriptMetadataCache
+
+// CommittedTranscriptMetadata reuses a successful in-process write when the
+// current file has the recorded size and modification time. Those are the
+// listing caches' existing freshness hints. Same-size, same-time external edits
+// are not validation evidence; authority paths must still read and hash bytes.
+func CommittedTranscriptMetadata(path string, info os.FileInfo) (TranscriptMetadata, bool) {
+	c := &committedTranscripts
+	c.Lock()
+	defer c.Unlock()
+	entry, ok := c.files[path]
+	if !ok || info == nil || entry.size != info.Size() || !entry.mod.Equal(info.ModTime()) {
+		return TranscriptMetadata{}, false
+	}
+	c.clock++
+	entry.used = c.clock
+	c.files[path] = entry
+	return entry.meta, true
+}
+
+func publishTranscriptMetadata(path string, tr *Transcript, info os.FileInfo) {
+	committedTranscripts.publish(path, tr, info)
+}
+
+func (c *transcriptMetadataCache) publish(path string, tr *Transcript, info os.FileInfo) {
+	if info == nil {
+		c.Lock()
+		if entry, ok := c.files[path]; ok {
+			c.bytes -= entry.bytes
+			delete(c.files, path)
+		}
+		c.Unlock()
+		return
+	}
+	meta := TranscriptMetadata{Head: TranscriptHead{
+		SessionID: strings.Clone(tr.SessionID), Provider: strings.Clone(tr.Provider),
+		Workspace: strings.Clone(tr.Workspace), ParentSessionID: strings.Clone(tr.ParentSessionID),
+		Deleted: tr.Deleted, PendingHandoff: tr.PendingHandoff,
+	}, Known: !tr.Deleted}
+	if meta.Known {
+		for _, message := range tr.Messages {
+			if message.Role == "you" || message.Role == "agent" {
+				meta.Messages++
+			}
+		}
+	}
+	c.Lock()
+	defer c.Unlock()
+	if previous, ok := c.files[path]; ok {
+		c.bytes -= previous.bytes
+		delete(c.files, path)
+	}
+	size := 256 + len(path) + len(meta.Head.SessionID) + len(meta.Head.Provider) + len(meta.Head.Workspace) + len(meta.Head.ParentSessionID)
+	if size > committedMetadataBytes {
+		return
+	}
+	for len(c.files) >= committedMetadataEntries || c.bytes+size > committedMetadataBytes {
+		var oldest string
+		var first bool
+		var used uint64
+		for key, entry := range c.files {
+			if !first || entry.used < used {
+				oldest, used, first = key, entry.used, true
+			}
+		}
+		if !first {
+			break
+		}
+		c.bytes -= c.files[oldest].bytes
+		delete(c.files, oldest)
+	}
+	if c.files == nil {
+		c.files = map[string]committedTranscript{}
+	}
+	c.clock++
+	c.files[strings.Clone(path)] = committedTranscript{size: info.Size(), mod: info.ModTime(), meta: meta, used: c.clock, bytes: size}
+	c.bytes += size
+}
+
 func ConversationLinks(stateDir string) (map[string]string, map[string]*TranscriptHead) {
 	dir := filepath.Join(stateDir, "conversations")
 	heads.Lock()
@@ -127,6 +233,12 @@ func ConversationLinks(stateDir string) (map[string]string, map[string]*Transcri
 		present[e.Name()] = true
 		info, err := e.Info()
 		if err != nil {
+			continue
+		}
+		path := filepath.Join(dir, e.Name())
+		if meta, ok := CommittedTranscriptMetadata(path, info); ok {
+			h := meta.Head
+			heads.files[e.Name()] = headFile{size: info.Size(), mod: info.ModTime(), head: &h}
 			continue
 		}
 		if f, ok := heads.files[e.Name()]; ok && f.size == info.Size() && f.mod.Equal(info.ModTime()) {

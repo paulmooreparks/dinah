@@ -113,7 +113,9 @@ func (a *App) waitingRoute(origin, cwd string) (sessionhost.WakeRoute, error) {
 	if target == "" {
 		target = origin
 	}
-	if tr, err := sessionhost.ReadTranscript(configDir(), target); err == nil && tr.Workspace != "" {
+	if live := a.session(target); live != nil && live.Open() && !live.Parked() && live.Cwd() != "" {
+		cwd = live.Cwd()
+	} else if tr, err := sessionhost.ReadTranscript(configDir(), target); err == nil && tr.Workspace != "" {
 		cwd = tr.Workspace
 	}
 	if cwd == "" {
