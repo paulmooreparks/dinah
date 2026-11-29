@@ -20,6 +20,49 @@
   function visible(root) {
     return !root || (root.isConnected && root.getClientRects().length > 0);
   }
+  function current(job) {
+    var win = job.root && job.root.closest && job.root.closest('.win');
+    return !win || win === document.querySelector('.win.active');
+  }
+  function drawable(job) { return visible(job.root) && (!job.waitForShow || current(job)); }
+  function finishCurrent() {
+    if (document.hidden || running) return;
+    var work = [];
+    pending.forEach(function (job, key) {
+      if (!current(job)) { job.waitForShow = true; return; }
+      if (visible(job.root)) work.push([key, job]);
+    });
+    if (!work.length) return;
+    running = true;
+    var after = [];
+    try {
+      work.forEach(function (entry) {
+        var key = entry[0], job = entry[1];
+        if (pending.get(key) !== job) return;
+        job.waitForShow = false;
+        try {
+          var more;
+          do {
+            var version = job.version;
+            more = job.draw(Infinity) === true || version !== job.version;
+          } while (more && pending.get(key) === job);
+          if (pending.get(key) === job) remove(key);
+          if (job.after) after.push(job.after);
+        } catch (error) {
+          remove(key);
+          setTimeout(function (err) { return function () { throw err; }; }(error), 0);
+        }
+      });
+      after.forEach(function (fn) {
+        try { fn(); }
+        catch (error) { setTimeout(function () { throw error; }, 0); }
+      });
+    } finally {
+      running = false;
+      deferredReveal = Array.from(pending.values()).some(function (job) { return job.waitForShow; });
+      settle();
+    }
+  }
   function wake() {
     if (!running && !frame && pending.size && !document.hidden) frame = requestAnimationFrame(flush);
   }
@@ -72,7 +115,7 @@
     var ready = [];
     pending.forEach(function (job, key) {
       var wasBlocked = job.blocked;
-      job.blocked = !visible(job.root);
+      job.blocked = !drawable(job);
       if (job.blocked || wasBlocked) job.since = performance.now();
       if (!job.blocked) ready.push([key, job]);
     });
@@ -115,9 +158,12 @@
       settle();
     }
   }
-  document.addEventListener('pudl:windows-change', wake);
+  document.addEventListener('pudl:windows-change', function () { if (deferredReveal) finishCurrent(); wake(); });
+  var deferredReveal = false;
+  document.addEventListener('dinah:window-uncovered', function () { if (deferredReveal) { finishCurrent(); wake(); } });
   document.addEventListener('visibilitychange', function () {
     pending.forEach(function (job) { job.since = performance.now(); });
+    if (!document.hidden) { deferredReveal = true; finishCurrent(); }
     wake();
     settle();
   });
