@@ -234,6 +234,8 @@ Every error has a stable code and a reason the person can read (Table 10). A pla
 
 ## A Plain Dinah Workspace Wizard
 
+**Not planned, 28 November 2026.** Paul said, "None of what's designed for workspace setup and creation is for Dinah at all, except in an infrastructure role." The section and Table 11 below are retained as the earlier proposal, not a product plan. Dinah supplies the host infrastructure only.
+
 Dinah itself can offer a workspace wizard on the same calls, which is also the proof that the contract does not depend on any downstream product. Dinah's build registers no source kinds, so in Dinah alone a template's sources show as Not Available Here and its useful parts are directories, stock files and a team. Each step maps to calls already listed (Table 11).
 
 **Table 11** *Steps of the Plain Wizard and the Calls Behind Them*
@@ -276,7 +278,7 @@ Paul answered the five questions this proposal raised on 28 November 2026, throu
 2. Replace of a stock file does not work for binary files in the first build. `WriteText` is the only compare-and-set write Dinah has, and Save Incoming Beside It covers binary files safely.
 3. Creation never starts the lead's first turn, which matches the downstream proposal that defers all research. The format keeps the `brief` field for a later operation.
 4. The person cannot create a workspace on a main folder that already belongs to one. That case is a re-apply, which has its own plan and change list, and `create` refuses it with `folder_in_use` so that it stays free of merging rules.
-5. The calls are built first, with their tests, and the plain Dinah wizard follows once its mockup is approved. The calls alone are enough for a downstream wizard to proceed.
+5. The calls are built first, with their tests, and the plain Dinah wizard follows once its mockup is approved. The calls alone are enough for a downstream wizard to proceed. **Superseded in part on 28 November 2026:** Paul's words, "None of what's designed for workspace setup and creation is for Dinah at all, except in an infrastructure role," replace the clause that the plain Dinah wizard follows. No plain Dinah wizard is planned. The calls are still built first, with their tests.
 
 ## What in the Code Disagrees With This Design
 
@@ -295,3 +297,32 @@ Several things in the code or the documents disagree with the design, or with ea
 | `internal/services/window.go` | No production code registers a window service, so the setup service would be Dinah's first. |
 | docs/design/org-chart-team-lead-change.md | It says a current lead cannot be assigned to another team. `checkTeamLead`, the comment in `org_chart_actions.go:230` and docs/design/team-hierarchy.md all allow any depth. The wizard builds top-down and never moves a current lead, so this does not block it, but the document is out of date. |
 | `workspaces.Record` | No `Extra` map and no field for an operation or an applied template, so two fields are added and older builds will drop them on a settings write. |
+
+## Addendum: Read-Only Template Preparation
+
+The template contract's Table 7 assigns neutral workspace-to-template preparation to Dinah. The seven operation calls above apply a package; they do not supply the inventory and independent validation that a person needs before producing one. Two additional App calls fill that gap. They are bound to the trusted page path with the person's authority, require no calling chat and perform no writes. They do not expose or weaken `teamCaller` or the chat-scoped team actions.
+
+| Call | Input | Result |
+| --- | --- | --- |
+| `InventoryWorkspaceTemplate` | Explicit registered workspace ID; optional selected lead and source handles; relative folder cursor and page size. | A bounded, revision-stamped inventory with template-shaped source and role candidates, relative folder/file choices, item IDs, omissions and findings. It reads local saved state and the selected workspace's local folders; it opens no chat, runs no turn and performs no provider history discovery or remote access check. |
+| `ValidateWorkspaceTemplate` | Package bytes, with no target folder or workspace. | The shared package validator's template digest, item IDs and findings. This is a pure call: it reads no target, checks no site, allocates no operation and issues no confirmation token. |
+
+The explicit workspace ID binds Inventory to one workspace; changing the selected workspace in the page cannot retarget an in-flight call. The private response envelope may carry opaque selection handles and a freshness stamp, but the template-shaped projection contains no session, bus, logical chat, workspace or source registry IDs, no absolute paths and no contents forbidden by the template contract's Table 5. Inventory is not a workspace export. It never reads conversation bodies, bus messages, trusted links, credentials or agent instruction files to build the projection.
+
+Source candidates are selected explicitly by the person. Local folder sources are omitted from the portable template; the main folder is chosen when applying it. Registered kinds serialize through their existing Export/Read rules, projecting only the template's locator, connection identifier and other allowed fields. Unknown kinds or kinds unable to produce a permitted representation return an omission/finding instead of unchecked opaque data. Personal or unselected sources do not enter a completed template. Free text still needs the publisher's review, as Table 5 already states; Inventory cannot prove that a title or remit contains no secret.
+
+The folder chooser enumerates source-relative paths only, using the existing containment, hidden/link and stock-file write-policy rules. It does not read file bodies merely to list candidates. Enumeration is paged at 200 entries, capped at depth 8 and 2,000 candidate entries per inventory, with an explicit truncated finding and cursor rather than a complete-tree claim. Stock-file selection and any later byte read must revalidate the reference and resource revision under the package's existing size limits. None of these preparation calls saves or publishes a package.
+
+Roles reuse `describe@1`'s local traversal and saved-settings readers behind a separate person-authorised boundary, without calling its complete response builder. Only stored remits are included; legacy remits recoverable only from group messages are omitted with a finding. They are projected into template role IDs, lead-role relations, titles, remits, program, model and permitted non-mode settings. Runtime identities, permission modes, task receipts and conversation state are omitted. A workspace with multiple independent teams offers explicit lead selection; it never silently joins those teams. A foreign-workspace relation, cycle or unresolved role produces a finding and cannot become a valid projected team. Item IDs stay stable within the inventory revision and are preserved by package validation and planning; registry identities never become template item IDs.
+
+Validation and Plan use one package decoder and structural/item validator, including archive bounds, hashes, safe paths, forbidden content and team topology. For identical package bytes they return identical item IDs and package-level findings. Plan adds target/precondition findings and explicit source checks; those environment-dependent findings are not claimed by target-free validation. A validation result neither reserves a destination nor authorizes Begin.
+
+A registered source kind's existing `Check(context.Context, ExportSource)` can be called directly by a host adapter that already holds that kind and its source representation; this addendum adds no checking call, adapter or access-check machinery.
+
+Preparation returns bounded findings to the trusted page only. It logs no package bodies, folder inventory, credentials or raw source response. A normal agent invocation cannot obtain person authority by supplying a workspace ID or a copied response. All writes remain behind the accepted Begin/Resume confirmation and the operation record. No publication, template storage policy or product-specific classification is added by this addendum.
+
+### Preparation Delivery Estimate
+
+The two calls add an estimated 10 to 14 focused working hours between Stage A and Stage B. Inventory's sanitized source/team projection and freshness checks account for most of the new work; Validate reuses Stage A's decoder and validator. Verification covers no-write behaviour, cross-workspace refusal, forbidden-field omission, multiple teams, stable item IDs, paging/truncation, stale inventory and cancellation. Pure validation must make no access-check, resource-provider or filesystem callback, and comparison tests must prove its shared findings match Plan.
+
+Paul approved the reordered plan on 28 November 2026 with the words, "Yes, approved. Go with the reordered plan." The working order is Stage A handed over by **1 December at 18:00 Singapore time**, the two preparation calls by **2 December at 18:00**, and Stage B by **4 December at 18:00**. Each stage is due to be installed by **21:00 on its handoff day** through the integration procedure. The 29 November parser/journal checkpoint stands. This supersedes the earlier preparation handoff of 4 December and Stage B handoff of 3 December. The handoffs contain tested host calls; a preparation screen and package save/publish workflow are outside them. No preparation call is implemented by this documentation change.
