@@ -25,3 +25,5 @@ No hosted workflow, complete Go suite or full nightly appearance matrix was run 
 ## References
 
 The workflow uses documented [job dependencies](https://docs.github.com/en/actions/how-tos/write-workflows/choose-what-workflows-do/use-jobs), [workflow run metadata](https://docs.github.com/en/rest/actions/workflow-runs) and [artifact metadata](https://docs.github.com/en/rest/actions/artifacts). The selector and gate have offline failure-path coverage so missing metadata cannot silently grant reuse.
+
+The runner on this branch retained its original null-safe Only condition. Added selection contracts confirm that the default lists every suite and all eight shards partition that inventory once. Hosted guards run these contracts before handoff integration.

@@ -154,7 +154,7 @@ jobs:
           path: guard-outcomes
           merge-multiple: true
       - name: Test CI selection and outcome validation
-        run: node --test scripts/ci-policy.test.mjs scripts/guard-results.test.mjs scripts/appearance-scope.test.mjs scripts/ci-test-gate.test.mjs
+        run: node --test scripts/browser-selection.test.mjs scripts/ci-policy.test.mjs scripts/guard-results.test.mjs scripts/appearance-scope.test.mjs scripts/ci-test-gate.test.mjs
       - name: Simulate CI proof lookup without GitHub calls
         run: pwsh -NoProfile -File scripts/ci-plan.test.ps1
       - name: Run ESLint, npm audit and the listed-test outcome check
