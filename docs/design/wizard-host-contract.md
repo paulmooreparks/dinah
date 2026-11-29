@@ -603,7 +603,7 @@ The host injects an implementation into the registered adapter when composing it
 
 Both the existing page PlanWorkspaceOperation binding and this port call one shared application planning function. That function performs the same target normalization, observes the same current workspace state, and calls the existing planner and template reader. A caller's prior verification does not replace Dinah's package validation. There is one validator implementation and one set of conflict and freshness checks. No second validator, package handle registry or new package staging store is required.
 
-The caller passes a complete immutable byte slice and must not mutate it during the call. The host checks the existing package size limit before copying it, takes an owned copy, and uses that copy for validation and planning. Its existing review cache retains an independent package copy and plan, with the existing five-minute expiry and 64-review bound. The adapter may release or change its own bytes after the call returns. No package bytes appear in the Review result, and planning creates no durable operation or target files.
+The caller passes a complete immutable byte slice and must not mutate it during the call. The host checks the encoded-package admission limit in the 30 November 2026 addendum below before copying it, takes an owned copy, and uses that copy for validation and planning. Its existing review cache retains an independent package copy and plan, with the existing five-minute expiry and 64-review bound. The adapter may release or change its own bytes after the call returns. No package bytes appear in the Review result, and planning creates no durable operation or target files.
 
 The review reaches the page through the existing service result path:
 
@@ -617,3 +617,42 @@ A plan token identifies a reviewed package and choices; it supplies no execution
 Errors use the existing operation Problem codes and public error filtering, including invalid_target and invalid_package. Closing the bound window returns not_authorized before starting a new plan. The implementation gate covers the binary Go path, equivalent page and Go reviews for the same inputs and state, malformed and oversized packages, target normalization, retained-byte independence, cancellation, window closure, token expiry and refusal of execution without the person path. Returned tokens must resolve in the same operation service that receives the page's later Begin or Resume.
 
 This addition is estimated at less than one focused working hour because the planner, review cache and service-result transport already exist. Stage A's handed-over implementation is unchanged. The preparation handoff remains 1 December 2026 at about 18:45 Singapore time, followed by Stage B on 2 December at about 20:45. Any implementation finding that threatens those dates is reported immediately.
+
+
+## Template Package Admission Limits
+
+This addition was decided by Dinah Team Lead on 30 November 2026. It supplies the encoded-input and retained-memory admission rules required by the preparation and planning ports. It adds template-specific decoded limits without changing general workspace archive imports.
+
+### Encoded and Decoded Package Limits
+
+`MaxTemplatePackageBytes = 128 << 20` is the encoded package byte ceiling. `ReadTemplate` checks the input length at entry, before archive inspection or cloning. `PlanningPort` checks the same ceiling before taking its owned input copy. Equality is accepted. The existing 8 MiB template-document limit and 100 MiB selected-file read-batch limit remain independent. The page bridge's HTTP-envelope limit remains separate, including its JSON and base64 overhead; it is not a shared Go package limit.
+
+`MaxTemplateContentsBytes = 128 << 20` is checked independently against both of these collections:
+
+- The sum of every inflated archive entry, including `template.json`.
+- The document bytes plus the decoded size of every declared stock file as materialized, counting repeated hashes and inline files for each file item.
+
+Both checks use overflow-safe sums. The archive reader refuses an entry before allocating bytes that would cross its aggregate limit and retains the existing per-entry checks. The second check runs before the stock-file clone loop. Equality is accepted in both cases. Each collection is bounded to 128 MiB, roughly 256 MiB together. These limits are not a process-heap guarantee; encoded copies, plan representations, validation allocations and allocator overhead also consume memory.
+
+The current reader holds inflated entries in memory and clones each declared stock file into its package. It does not stream those collections to disk. Counting each materialized file prevents multiple declarations of one archive hash from escaping the second bound. The general workspace archive retains its existing 16 GiB aggregate inflated-content limit; that constant is not the template memory safeguard.
+
+### Review Retention and Concurrent Planning
+
+All saved reviews in the shared operation service have one aggregate 512 MiB budget for package and plan bytes, alongside the existing 64-review count. The accounting charge for a review is its owned encoded-package length plus the UTF-8 byte length of its serialized Plan JSON. This is a deterministic content-byte charge, not a measurement of Go heap use. Admission, expiry accounting and insertion are synchronized so concurrent consumers cannot exceed the shared budget. A review that would exceed either retention limit is refused and is not inserted. No older unexpired review is silently evicted to make room.
+
+At most two plans whose encoded packages are greater than 16 MiB may be in progress at once across consumers, including page and injected Go callers. A waiting call uses existing bounded admission, when available, or returns the busy finding below. It cannot enter an unbounded queue. The slot covers owned copying, validation, planning and review-retention admission, and is released on every success, refusal, error or cancellation. Equality at 16 MiB does not consume a large-plan slot.
+
+The two-large-plan limit bounds concurrent large-plan work. The decoded-content limits alone are per-package bounds; smaller encoded inputs still remain subject to the host's bounded admission and the same decoded checks. None of these limits promises a whole-process memory ceiling.
+
+### Classified Refusals and Retry
+
+The shared reader and planning surfaces expose the following distinct findings. Planning preserves their classification through the public error path instead of reducing all size refusals to an undifferentiated `invalid_package`. Every refusal retains no new review.
+
+| Finding | Condition | Retry condition |
+| --- | --- | --- |
+| `encoded_package_limit` | The encoded package exceeds 128 MiB. | The encoded package must become smaller or the contract limit must change. Repeating the same input does not help. |
+| `decoded_contents_limit` | Either decoded collection exceeds 128 MiB. | The selected decoded content or repeated materializations must decrease, or the contract limit must change. Recompressing identical content does not help. |
+| `review_budget_exceeded` | The proposed review would exceed the shared 512 MiB retained-byte budget or the 64-review count. | Retained capacity must be freed through review expiry or a supported release, or the proposed review must become smaller. An unchanged immediate retry cannot succeed while capacity remains unchanged. |
+| `large_plan_busy` | Two large-package plans are active and bounded waiting admission is unavailable. | The caller may retry after active work releases capacity. No package change is required. |
+
+Tests cover equality and over-limit boundaries through the decoder and Go port, padded ZIPs, both decoded collections, repeated hashes and inline files, and no retained review after refusal. A multi-consumer fixture verifies the shared retention budget and large-plan slots. Cancellation and failures must release reservations. Existing per-file and document limits continue to apply when all new aggregate checks pass.
