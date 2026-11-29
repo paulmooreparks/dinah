@@ -450,10 +450,28 @@ func (s *Server) sentReceipt(ctx context.Context, m bus.Message) *mcp.CallToolRe
 	spent += s.outsideWindow(ctx, m)
 	spent += s.heldNote(ctx, m)
 	spent += s.hopLimitNote(ctx, m)
+	spent += s.workspaceNote(ctx, m)
 	if s.window {
 		return text("Sent as message %d to %s. This is a delivery receipt. Replies arrive automatically when idle or after your active turn. Continue independent work or end your turn; do not poll or sleep.%s", m.ID, m.To, spent)
 	}
 	return text("Sent as message %d to %s.%s", m.ID, m.To, spent)
+}
+
+func (s *Server) workspaceNote(ctx context.Context, m bus.Message) string {
+	workspace, sent, closed, err := s.bus.WorkspaceReceipt(ctx, m.ID)
+	if err != nil || !workspace {
+		return ""
+	}
+	note := ""
+	if len(sent) > 0 {
+		note = " Sent to open chats: " + strings.Join(sent, ", ") + "."
+	} else {
+		note = " No open chat received a copy; this message waits for the workspace's next eligible chat."
+	}
+	if len(closed) > 0 {
+		note += " Closed chats did not receive it: " + strings.Join(closed, ", ") + ". Send to a chat's title to open it in the background."
+	}
+	return note
 }
 
 // groupSpent is the sentence a receipt adds when the message went to a group
