@@ -566,3 +566,40 @@ Completion, thirty-minute expiry, withdrawal or window close ends the session. T
 After a successful read, the Go caller owns the returned byte slices and the SHA-256 hashes Dinah checked. The caller may retain those bytes unchanged for later package assembly or publication. Expiry or revocation of a grant or session does not withdraw bytes already returned, and the caller must not silently replace them with a later reread. Publication remains a separately authorised operation. This read session grants no external write authority.
 
 The session model supports a selection larger than one read call without extra prompts. It adds no file-format restriction and changes no Stage A work. The preparation target remains 1 December 2026 at about 18:45 Singapore time; the selected-read estimate includes the bounded host-owned session bookkeeping. Verification adds concurrent redemption, concurrent or repeated handle reads, fixed expiry, successful-byte retention and multi-batch selection. This section supersedes incompatible grant retry or lifetime wording earlier in the addendum.
+
+## In-Process Planning Port
+
+A registered Go adapter needs to plan a package it has already retrieved and verified without sending its bytes through the page. Stage A has an internal Go planner, but its application binding is currently page-only. The preparation implementation supplies a narrow window-scoped port through trusted host composition. It shares the operation service used by that window's page.
+
+The following interface belongs in `internal/workspaceops`, alongside the existing `PlanRequest` and `Review` types:
+
+```go
+type PlanningPort interface {
+    PlanWorkspaceOperation(
+        ctx context.Context,
+        request PlanRequest,
+        packageBytes []byte,
+    ) (Review, error)
+}
+```
+
+The request and result are the existing operation types without a parallel schema. `Review` embeds `Plan` and contains `Actions []Action`; each `Action` has `Kind string` and `Token string`, serialized as `kind` and `token`. The ordinary plan fields, digest, findings and action tokens retain their page representation. This interface adds no Begin, Resume, Stop, confirmation or file-read method.
+
+The host injects an implementation into the registered adapter when composing its window service. The adapter receives neither the application object nor `*workspaceops.Service`, whose larger method set includes execution. No agent-facing registry entry or caller-selected service identity grants access to this port. A port belongs to its host window and becomes unavailable when that window closes.
+
+Both the existing page PlanWorkspaceOperation binding and this port call one shared application planning function. That function performs the same target normalization, observes the same current workspace state, and calls the existing planner and template reader. A caller's prior verification does not replace Dinah's package validation. There is one validator implementation and one set of conflict and freshness checks. No second validator, package handle registry or new package staging store is required.
+
+The caller passes a complete immutable byte slice and must not mutate it during the call. The host checks the existing package size limit before copying it, takes an owned copy, and uses that copy for validation and planning. Its existing review cache retains an independent package copy and plan, with the existing five-minute expiry and 64-review bound. The adapter may release or change its own bytes after the call returns. No package bytes appear in the Review result, and planning creates no durable operation or target files.
+
+The review reaches the page through the existing service result path:
+
+1. The trusted page calls its registered adapter through CallService to retrieve and plan the package. The adapter obtains its bytes in Go and invokes its injected PlanningPort.
+2. The host returns the normal Review to the adapter. The adapter returns that value as its service result, optionally inside its own result envelope. CallService serializes the review to JSON for the calling page. The package bodies remain in Go.
+3. The page displays that review and retains its digest and action token. Only the person's separate Begin or Resume action on the trusted page invokes the corresponding host page binding. The adapter cannot confirm or begin by returning a review, constructing a context, or presenting the token to PlanningPort.
+4. Begin or Resume checks the host-held review, its expiry and digest, revalidates current state, and obtains confirmation through the existing private person path before admitting execution. An expired or stale review requires a fresh plan and review by the person.
+
+A plan token identifies a reviewed package and choices; it supplies no execution authority. The Go caller's context carries cancellation only and is never promoted into the private person context. The host also cancels planning when its window closes. The trusted page path remains the accepted authority boundary; this interface makes no claim to distinguish a physical click from page automation.
+
+Errors use the existing operation Problem codes and public error filtering, including invalid_target and invalid_package. Closing the bound window returns not_authorized before starting a new plan. The implementation gate covers the binary Go path, equivalent page and Go reviews for the same inputs and state, malformed and oversized packages, target normalization, retained-byte independence, cancellation, window closure, token expiry and refusal of execution without the person path. Returned tokens must resolve in the same operation service that receives the page's later Begin or Resume.
+
+This addition is estimated at less than one focused working hour because the planner, review cache and service-result transport already exist. Stage A's handed-over implementation is unchanged. The preparation handoff remains 1 December 2026 at about 18:45 Singapore time, followed by Stage B on 2 December at about 20:45. Any implementation finding that threatens those dates is reported immediately.
