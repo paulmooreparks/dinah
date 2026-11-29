@@ -402,6 +402,7 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 	}
 	s.metadataBytes += st.Charge - oldCharge
 	s.inventories[id] = st
+	s.retireSupersededLocked(id, st.View.Freshness)
 	committed = true
 	s.mu.Unlock()
 	result := st.View

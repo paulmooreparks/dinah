@@ -125,6 +125,21 @@ func (s *Service) expireLocked() {
 	}
 }
 
+// Retire superseded authority on publication, so unusable entries cannot
+// exhaust host admission while waiting for their original expiry.
+func (s *Service) retireSupersededLocked(inventory, freshness string) {
+	for token, g := range s.grants {
+		if g.inventory == inventory && g.freshness != freshness {
+			delete(s.grants, token)
+		}
+	}
+	for token, r := range s.sessions {
+		if r.inventory == inventory && r.freshness != freshness {
+			delete(s.sessions, token)
+		}
+	}
+}
+
 // Bookkeeping uses a conservative deterministic content charge. It is separate
 // from the inventory charge and does not claim to measure the Go heap.
 func (s *Service) bookkeepingLocked() int64 {
@@ -184,20 +199,28 @@ func preparedRows(inv *inventoryState, handles []string) ([]TemplateInventoryFil
 	return rows, nil
 }
 
-func (s *Service) verifyInventory(ctx context.Context, inv *inventoryState) error {
+func (s *Service) observeBoundInventory(ctx context.Context, inv *inventoryState) (Observation, error) {
 	observation, err := s.observe(ctx, inv.View.WorkspaceID)
 	if err != nil {
-		return err
+		return Observation{}, err
 	}
-	if observation.Mapping != inv.Mapping || observation.MetadataRevision != inv.Metadata {
-		return problem("stale_inventory", "The workspace mapping changed.")
+	if observation.Folder == nil || observation.Mapping != inv.Mapping || observation.MetadataRevision != inv.Metadata {
+		return Observation{}, problem("stale_inventory", "The workspace mapping changed.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed || s.inventories[inv.View.InventoryID] != inv {
-		return workspaceops.ErrNotAuthorized
+		return Observation{}, workspaceops.ErrNotAuthorized
 	}
-	return ctx.Err()
+	if err := ctx.Err(); err != nil {
+		return Observation{}, err
+	}
+	return observation, nil
+}
+
+func (s *Service) verifyInventory(ctx context.Context, inv *inventoryState) error {
+	_, err := s.observeBoundInventory(ctx, inv)
+	return err
 }
 
 // ConfirmForRegistration is held only by trusted composition, never by the
@@ -233,7 +256,7 @@ func (s *Service) ConfirmForRegistration(caller context.Context, registration st
 	s.busy[in.InventoryID] = true
 	s.mu.Unlock()
 	defer func() { s.mu.Lock(); delete(s.busy, in.InventoryID); s.mu.Unlock() }()
-	observation, err := s.observe(ctx, in.WorkspaceID)
+	observation, err := s.observeBoundInventory(ctx, inv)
 	if err != nil || observation.Folder == nil {
 		if ctx.Err() != nil {
 			return WorkspaceTemplateFileReadGrant{}, ctx.Err()
@@ -406,7 +429,7 @@ func (p preparationFiles) ReadWorkspaceTemplateFiles(caller context.Context, tok
 		}
 		s.mu.Unlock()
 	}()
-	observation, err := s.observe(ctx, in.WorkspaceID)
+	observation, err := s.observeBoundInventory(ctx, inv)
 	if err != nil || observation.Folder == nil {
 		if ctx.Err() != nil {
 			return empty, ctx.Err()
@@ -423,6 +446,7 @@ func (p preparationFiles) ReadWorkspaceTemplateFiles(caller context.Context, tok
 			if finding.Code == "stale_inventory" || finding.Code == "file_changed" || finding.Code == "file_missing" || finding.Code == "path_refused" {
 				delete(s.sessions, token)
 				inv.View.Freshness = rand.Text()
+				s.retireSupersededLocked(in.InventoryID, inv.View.Freshness)
 				for n := range inv.View.Files {
 					row := &inv.View.Files[n]
 					if row.ItemID == finding.ItemID {
