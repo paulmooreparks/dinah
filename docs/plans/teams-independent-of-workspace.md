@@ -10,6 +10,8 @@ Dinah files a team under its lead's workspace. In the Org Chart, the "Software T
 
 The Org Chart shows teams as their own layer, independent of workspace. Each member keeps its workspace as a label beside its name. A team needs no workspace at all, and moving its lead to another folder does not move the team.
 
+Paul added a second idea through the Software Director on 30 Nov 2026: a chat can be moved from one team to another by dragging it in the Org Chart. Today that can only be done from the chat's menu. It belongs to the same later work and needs the same approved mockup.
+
 ## Conditions for the work
 
 | Condition | Why |
