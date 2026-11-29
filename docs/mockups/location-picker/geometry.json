@@ -1,0 +1,34 @@
+{
+  "base": "13380f11083fce3849a99f016176b72020bc5d16",
+  "geometry": {
+    "before": {
+      "dialog": {
+        "x": 190,
+        "y": 90,
+        "width": 900,
+        "height": 720
+      },
+      "browser": {
+        "x": 215,
+        "y": 180.25,
+        "width": 850,
+        "height": 465.609375
+      }
+    },
+    "after": {
+      "dialog": {
+        "x": 190,
+        "y": 90,
+        "width": 900,
+        "height": 720
+      },
+      "browser": {
+        "x": 215,
+        "y": 180.25,
+        "width": 850,
+        "height": 465.609375
+      }
+    }
+  },
+  "scope": "Rendered review variant only; no location API implemented."
+}
