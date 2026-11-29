@@ -14,6 +14,17 @@ spec = importlib.util.spec_from_file_location('adoption', Path(__file__).with_na
 a = importlib.util.module_from_spec(spec); spec.loader.exec_module(a)
 
 class Verification(unittest.TestCase):
+    def test_tracked_pudl_policy_refuses_unsigned_release_subjects(self):
+        root = Path(__file__).resolve().parents[1]
+        policy = a.load((root / a.RECORD).read_bytes())
+        with tempfile.TemporaryDirectory() as temp:
+            for name in ('release.zip', 'dist-manifest.json'):
+                with self.subTest(subject=name):
+                    file = Path(temp) / name
+                    file.write_bytes(b'fixture')
+                    with patch.object(a, 'api', return_value=None), self.assertRaisesRegex(ValueError, 'missing'):
+                        a.attest(file, a.REPOS['pudl'], 'v0.112.1', 'a' * 40, policy['pudlAttestationRequired'])
+
     def test_attestation_present_invalid_before_latch_refuses(self):
         def invalid(): raise ValueError('invalid signature')
         with self.assertRaisesRegex(ValueError, 'invalid signature'):
