@@ -99,14 +99,18 @@ func RegisterWindowNamed(name, displayName string, pages []string, make WindowFa
 }
 
 type Window struct {
-	mu                sync.Mutex
-	services          map[string]Service
-	records           map[string]TaskRecords
-	presenters        map[string]TaskPresenter
-	display           map[string]WindowPresentation
-	participants      []Participant
-	preparationOwners []PreparationOwner
-	closed            bool
+	mu                 sync.Mutex
+	services           map[string]Service
+	records            map[string]TaskRecords
+	presenters         map[string]TaskPresenter
+	display            map[string]WindowPresentation
+	participants       []Participant
+	preparationOwners  []PreparationOwner
+	closed             bool
+	cleanupRunning     chan struct{}
+	cleanupDone        bool
+	ownersJoined       int
+	participantsJoined int
 }
 
 // NewWindow constructs instances without exposing the root task host to a service.
@@ -237,24 +241,60 @@ func (w *Window) Shutdown(ctx context.Context) error {
 	if w == nil {
 		return nil
 	}
-	w.mu.Lock()
-	if w.closed {
-		w.mu.Unlock()
-		return nil
+	for {
+		w.mu.Lock()
+		if w.cleanupDone {
+			w.mu.Unlock()
+			return nil
+		}
+		if running := w.cleanupRunning; running != nil {
+			w.mu.Unlock()
+			select {
+			case <-running:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		break
 	}
+	first := !w.closed
 	w.closed = true
+	w.cleanupRunning = make(chan struct{})
 	participants := append([]Participant(nil), w.participants...)
 	owners := append([]PreparationOwner(nil), w.preparationOwners...)
 	w.mu.Unlock()
-	var errs []error
-	for _, owner := range owners {
-		owner.CloseAdmission()
+	defer func() {
+		w.mu.Lock()
+		close(w.cleanupRunning)
+		w.cleanupRunning = nil
+		w.mu.Unlock()
+	}()
+	if first {
+		for _, owner := range owners {
+			owner.CloseAdmission()
+		}
 	}
-	for _, owner := range owners {
-		errs = append(errs, owner.Shutdown(ctx))
+	for w.ownersJoined < len(owners) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := owners[w.ownersJoined].Shutdown(ctx); err != nil {
+			return err
+		}
+		w.ownersJoined++
 	}
-	for _, p := range participants {
-		errs = append(errs, p.Shutdown(ctx))
+	for w.participantsJoined < len(participants) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := participants[w.participantsJoined].Shutdown(ctx); err != nil {
+			return err
+		}
+		w.participantsJoined++
 	}
-	return errors.Join(errs...)
+	w.mu.Lock()
+	w.cleanupDone = true
+	w.mu.Unlock()
+	return nil
 }

@@ -49,7 +49,9 @@ func RegisterPreparationWindow(name, displayName string, pages []string, make Pr
 }
 
 // NewWindowWithPreparation constructs App-lifetime services. Closing an applet
-// pane does not close this Window or authenticate a different consumer.
+// pane does not close this Window or authenticate a different consumer. When
+// constructor cleanup fails, the returned Window retains ownership and must be
+// shut down again with a fresh context. It exposes no callable services.
 func NewWindowWithPreparation(host *taskhost.Window, chats *servicechats.Window, bind PreparationBinder) (*Window, error) {
 	w, err := NewWindowWithChats(host, chats)
 	cleanup := func(cause error) (*Window, error) {
@@ -61,7 +63,10 @@ func NewWindowWithPreparation(host *taskhost.Window, chats *servicechats.Window,
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		return nil, errors.Join(cause, w.Shutdown(ctx))
+		if cleanupErr := w.Shutdown(ctx); cleanupErr != nil {
+			return w, errors.Join(cause, cleanupErr)
+		}
+		return nil, cause
 	}
 	if err != nil {
 		return cleanup(err)
