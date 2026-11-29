@@ -6,6 +6,7 @@
     "decisions-dismiss-hidden"
   ],
   "leftOut": {
+    "desktop-profile-hidden": "Opt-in heap and CPU profiling proof, run explicitly for profiling changes; routine hidden gates keep profiling disabled.",
     "answer-origin-hidden": "Starts the program with the caller's whole environment, so it is not isolated from the profile of whoever runs it.",
     "attention-hidden": "Needs the full playwright package, which the suites do not install, and the caller's whole environment.",
     "broadcast-all-hidden": "Needs the full playwright package, which the suites do not install, and the caller's whole environment.",

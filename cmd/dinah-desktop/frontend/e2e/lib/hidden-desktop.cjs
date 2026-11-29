@@ -18,7 +18,7 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // Other test runs may be using the machine, so a wait is given far longer than the program needs when it is alone.
 const WAIT = 180000;
 
-async function hiddenDesktop({ desktop, agent, out, setupShown = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
+async function hiddenDesktop({ desktop, agent, out, setupShown = false, profiling = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
   if (!desktop || !agent || !out || fs.existsSync(out)) throw Error('Supply the desktop program, the stand-in agent and a fresh output folder.');
   fs.mkdirSync(out, { recursive: true });
   for (const name of ['home', 'profile', 'appdata', 'local', 'tmp']) fs.mkdirSync(path.join(out, name));
@@ -51,6 +51,7 @@ async function hiddenDesktop({ desktop, agent, out, setupShown = false, command,
     if (process.env[key]) env[key] = process.env[key];
   }
   env[homeVar] = home; env[entryVar] = entry;
+  if (profiling) env[homeVar.replace(/HOME$/, 'DESKTOP_PROFILE')] = '1';
   const t = { out, home, exe, workspace, agent: path.resolve(agent), page: null, browser: null, pid: 0, errors: [], evidence: [], checks: [], failures: [] };
   let child = null, exited = null, releaseLock = null;
 
