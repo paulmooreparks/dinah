@@ -90,9 +90,8 @@ func newFrozenTaskHost(t *testing.T) Host {
 	f.store = &frozenTaskStore{path: t.TempDir()}
 	// Any unexpected provider preparation or executable discovery is counted
 	// and refused before it can touch an account or launch a real program.
-	originalModules := make(map[string]providerModule, len(providerModules))
-	for id, module := range providerModules {
-		originalModules[id] = module
+	modules := cloneProviderModules(providerModules)
+	for id, module := range modules {
 		module.Info = func(_ *App, info *AgentProviderInfo, _ []string) {
 			f.mu.Lock()
 			f.counts.Starts++
@@ -109,13 +108,8 @@ func newFrozenTaskHost(t *testing.T) Host {
 			}
 			module.Adapter = &adapter
 		}
-		providerModules[id] = module
+		modules[id] = module
 	}
-	t.Cleanup(func() {
-		for id, module := range originalModules {
-			providerModules[id] = module
-		}
-	})
 	if err := os.WriteFile(filepath.Join(f.store.path, "generation"), []byte("generation-1"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -127,6 +121,7 @@ func newFrozenTaskHost(t *testing.T) Host {
 	})
 	frozenConsumer = f.store
 	a, c := providerTestApp(t)
+	a.providerModuleSnapshot.Store(&modules)
 	f.a = a
 	f.configure(c)
 	if err := a.updateSettings(func(s *Settings) error {

@@ -226,15 +226,19 @@ func judgementRevision(data []byte) string {
 // providers the product offers, in order: the default judge first, so that the
 // page lists it first, and then the rest by ID. A product that does not offer
 // a provider is never asked for its models.
-func judgeProviders() []string {
+func judgeProviders() []string { return judgeProvidersIn(providerModules) }
+
+func (a *App) judgeProviders() []string { return judgeProvidersIn(a.providerModuleTable()) }
+
+func judgeProvidersIn(modules map[string]providerModule) []string {
 	var ids []string
-	for id, m := range providerModules {
+	for id, m := range modules {
 		if m.Judge != nil && product.Offers(id) {
 			ids = append(ids, id)
 		}
 	}
 	sort.Strings(ids)
-	first := defaultJudgeProvider(ids)
+	first := defaultJudgeProvider(ids, modules)
 	if i := slices.Index(ids, first); i > 0 {
 		ids = slices.Insert(slices.Delete(ids, i, i+1), 0, first)
 	}
@@ -243,9 +247,9 @@ func judgeProviders() []string {
 
 // defaultJudgeProvider is the provider that judges until the person chooses: the first
 // whose calls do not use a plan, and otherwise the first.
-func defaultJudgeProvider(ids []string) string {
+func defaultJudgeProvider(ids []string, modules map[string]providerModule) string {
 	for _, id := range ids {
-		if providerModules[id].Judge.Note == "" {
+		if modules[id].Judge.Note == "" {
 			return id
 		}
 	}
@@ -488,7 +492,7 @@ func (a *App) applyJudgementSettings(set *judge.Judges, s JudgementSettings) {
 	set.SetKindsOff(effectiveKindsOff(s))
 	set.Store().SetRetention(time.Duration(s.RetentionDays) * 24 * time.Hour)
 	var judging judge.Judge
-	if m, ok := providerModules[s.Provider]; ok && m.Judge != nil && s.Model != "" {
+	if m, ok := a.providerModuleTable()[s.Provider]; ok && m.Judge != nil && s.Model != "" {
 		judging = m.Judge.Build(a, s.Provider, s.Model)
 	}
 	set.SetJudge(judging, s.Provider, providers.Registry[s.Provider].BudgetUnit)
@@ -843,7 +847,7 @@ func (a *App) JudgementModels() ([]JudgementModel, error) {
 	defer cancel()
 	out := []JudgementModel{}
 	for _, id := range a.pickerJudgeProviders() {
-		installed, err := providerModules[id].Judge.Installed(a, ctx, id)
+		installed, err := a.providerModuleTable()[id].Judge.Installed(a, ctx, id)
 		if err != nil {
 			logf("judge", "warning", "the models of %s could not be listed: %v", id, err)
 			continue
@@ -866,7 +870,7 @@ func (a *App) JudgementModels() ([]JudgementModel, error) {
 func (a *App) pickerJudgeProviders() []string {
 	settings, _, _ := a.judgementSettings()
 	var out []string
-	for _, id := range judgeProviders() {
+	for _, id := range a.judgeProviders() {
 		if id == settings.Provider {
 			out = append(out, id)
 		}
@@ -883,7 +887,7 @@ func (a *App) pickerJudgeProviders() []string {
 func (a *App) JudgementModelPrices() map[string]map[string]string {
 	out := map[string]map[string]string{}
 	for _, id := range a.pickerJudgeProviders() {
-		prices := providerModules[id].Judge.Prices
+		prices := a.providerModuleTable()[id].Judge.Prices
 		if prices == nil {
 			continue
 		}
@@ -953,8 +957,8 @@ const judgeCostCalls = 20
 // so that the page can say why it is not offered.
 func (a *App) JudgementProviders() ([]JudgementProvider, error) {
 	out := []JudgementProvider{}
-	for _, id := range judgeProviders() {
-		m := providerModules[id].Judge
+	for _, id := range a.judgeProviders() {
+		m := a.providerModuleTable()[id].Judge
 		p := JudgementProvider{ID: id, Name: providerName(id), Unit: providers.Registry[id].BudgetUnit, Available: true, Note: m.Note, ExpectedCost: providers.Registry[id].JudgeCallCost}
 		if m.Available != nil {
 			p.Why = m.Available(a, id)

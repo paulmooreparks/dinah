@@ -1,0 +1,13 @@
+# Provider module isolation and turn cleanup
+
+The desktop test process could abort when a turn read the package-level provider module map while another fixture replaced or restored that map. The context fixture registered restoration after providerTestApp registered turn shutdown. Cleanup runs in reverse registration order, so restoration ran before the fixture joined its turns.
+
+A targeted test reproduces the failure on the unchanged base under the race detector. It runs contextOf while a subtest installs and cleans up the context module. The process aborts in internal/runtime/maps.fatal at context_hold.go:42. The local crash stack is retained under the temporary provider-registry-race-crashes directory. The same regression passes after this repair.
+
+Each App now owns an immutable module snapshot. Defaults are registered during package initialization and are not changed by tests. Runtime provider, context, judgement, setup, lifecycle, skill and file-read lookups use the App snapshot. The copy includes Adapter, Context, Judge and Asking objects and the Asking choices slice. Tests publish copied overrides on their own App; they no longer restore a shared registry during cleanup. A separate regression verifies that mutable module objects are not shared between Apps or with the initialization defaults.
+
+Automatic held-context compaction previously used an unowned goroutine. It now uses TurnIO's admission and wait group, so Close joins that work before stores close. The existing provider fixture closes the fake connection before checking that Close completed. The restarted queue fixture now does the same, and the cleanup acceptance fixture requires a successful join. A regression proves that Close waits for owned host work and refuses work after closure. Context queueing, set-aside and compaction decisions retain their existing behavior.
+
+Validation covers the targeted desktop race regression and object-isolation test, the sessionhost package, context/hold/queue, provider, judgement, inventory and saved-chat tests. Tagged cleanup acceptance is also checked, and all three changed acceptance variants compile together. Focused frozen task-host checks cover its converted fixture. The final command results, tracked-files guard and commit scan accompany the handoff.
+
+The repair changes no menu, shortcut or page appearance. No installed program, live session or user setting was changed. The Integrator should receive this repair before repeating the held Codex gate. The full hosted gate remains the integration check; this work does not claim a full desktop race run.

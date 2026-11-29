@@ -15,8 +15,8 @@ import (
 
 func orgActionsFixture(t *testing.T) (*App, *testProviderConnection, string) {
 	t.Helper()
-	orgChartForbidProviderStarts(t)
 	a, c := providerTestApp(t)
+	orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
 	for _, id := range []string{"codex:a", "codex:b", "codex:c", "codex:d"} {
 		cleanupFixtureChat(t, a, id, "codex", ws, "window-"+id)

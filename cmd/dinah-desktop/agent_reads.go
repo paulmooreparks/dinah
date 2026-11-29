@@ -51,7 +51,7 @@ func (a *App) agentReadScope(conn agentConnection, sessionID string) (fileaccess
 	}
 	scope := fileAccessScope(a.settings, s.Cwd())
 	scope.Chat, scope.ChatTitle = s.ID(), s.State().Title
-	if module := providerModules[normalizedProvider(s.Provider())]; module.FileReadScope != nil {
+	if module := a.providerModuleTable()[normalizedProvider(s.Provider())]; module.FileReadScope != nil {
 		scope.LimitRoots, scope.Limited = module.FileReadScope(a.settings, s.Cwd())
 	}
 	a.mu.Unlock()

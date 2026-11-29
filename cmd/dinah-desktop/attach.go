@@ -156,7 +156,7 @@ func (a *App) blocks(s *Session, text string, atts []Attachment) ([]acp.ContentB
 			switch {
 			case strings.HasPrefix(mime, "image/") && caps.Image:
 				picture := at.Data
-				if m := providerModules[provider]; m.Picture != nil {
+				if m := a.providerModuleTable()[provider]; m.Picture != nil {
 					var note string
 					picture, note = m.Picture(at.Name, mime, data, at.Data)
 					if note != "" {

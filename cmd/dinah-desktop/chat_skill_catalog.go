@@ -92,7 +92,7 @@ func (a *App) ChatSkillCatalog(workspace, provider string) SkillCatalog {
 		filtered = append(filtered, skill)
 	}
 	result.Skills = filtered
-	if m, ok := providerModules[provider]; ok && m.Skills != nil {
+	if m, ok := a.providerModuleTable()[provider]; ok && m.Skills != nil {
 		m.Skills(a, workspace, &result)
 	}
 	return result

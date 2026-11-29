@@ -171,19 +171,21 @@ func TestThePickerGetsThePricesAProviderSays(t *testing.T) {
 	if got := a.JudgementModelPrices(); len(got) != 0 {
 		t.Fatalf("prices with no provider saying any: %+v", got)
 	}
+	modules := cloneProviderModules(a.providerModuleTable())
 	said := func(*App) map[string]string { return map[string]string{"tiny:4b": "free"} }
 	for _, id := range []string{"ollama", "codex"} {
-		m := providerModules[id].Judge
-		saved := m.Prices
-		t.Cleanup(func() { m.Prices = saved })
+		m := modules[id].Judge
 		m.Prices = said
 	}
+	a.providerModuleSnapshot.Store(&modules)
 	got := a.JudgementModelPrices()
 	if len(got) != 1 || got["ollama"]["tiny:4b"] != "free" {
 		t.Fatalf("prices %+v", got)
 	}
 	// A provider that says an empty list is left out.
-	providerModules["ollama"].Judge.Prices = func(*App) map[string]string { return map[string]string{} }
+	modules = cloneProviderModules(a.providerModuleTable())
+	modules["ollama"].Judge.Prices = func(*App) map[string]string { return map[string]string{} }
+	a.providerModuleSnapshot.Store(&modules)
 	if got := a.JudgementModelPrices(); len(got) != 0 {
 		t.Fatalf("an empty list was kept: %+v", got)
 	}

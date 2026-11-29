@@ -48,7 +48,7 @@ func (a *App) appletConsent(ctx context.Context, v broker.Invocation, action app
 	// of the setting.
 	unattended := false
 	if s := a.runtime.ConversationLocked(v.OwnerID); s != nil {
-		if m, ok := providerModules[s.Provider()]; ok && m.Unattended != nil {
+		if m, ok := a.providerModuleTable()[s.Provider()]; ok && m.Unattended != nil {
 			unattended = m.Unattended(a.settings)
 		}
 	}

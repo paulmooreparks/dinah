@@ -46,7 +46,7 @@ type JudgementSetupOffer struct {
 // default provider answers if it can judge, and otherwise the first that can.
 func (a *App) judgementSetupOffer(s JudgementSettings) *JudgementSetupOffer {
 	offer := &JudgementSetupOffer{CallsPerDay: judgementStartCalls, Shown: s.SetupShown}
-	ids := judgeProviders()
+	ids := a.judgeProviders()
 	if len(ids) == 0 {
 		return offer
 	}
@@ -74,7 +74,7 @@ func (a *App) judgementSetupOffer(s JudgementSettings) *JudgementSetupOffer {
 // providerBilledByKey says the provider is used with the person's own API
 // key, which is billed for each token.
 func providerBilledByKey(a *App, provider string) bool {
-	m, ok := providerModules[provider]
+	m, ok := a.providerModuleTable()[provider]
 	return ok && m.BilledByKey != nil && m.BilledByKey(a)
 }
 

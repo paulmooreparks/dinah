@@ -19,6 +19,7 @@ type chatCleanupAcceptanceProviders struct {
 	starts      map[string]int
 	calls       map[string]map[string]int
 	connections []*chatCleanupAcceptanceConnection
+	modules     map[string]providerModule
 }
 
 type chatCleanupAcceptanceConnection struct {
@@ -51,9 +52,9 @@ func chatCleanupAcceptanceCountProviders(t *testing.T) *chatCleanupAcceptancePro
 	t.Helper()
 	f := &chatCleanupAcceptanceProviders{starts: map[string]int{}, calls: map[string]map[string]int{}}
 	previous := providerModules
-	providerModules = map[string]providerModule{}
+	f.modules = map[string]providerModule{}
 	for id := range previous {
-		providerModules[id] = providerModule{Adapter: &providerAdapter{
+		f.modules[id] = providerModule{Adapter: &providerAdapter{
 			id: id, initWithin: time.Second, readyDetail: connectedDetail("Invented provider"),
 			prepare: func(*App) (providerStart, error) {
 				return providerStart{launch: func(acp.Handler) (agentConnection, error) {
@@ -67,7 +68,7 @@ func chatCleanupAcceptanceCountProviders(t *testing.T) *chatCleanupAcceptancePro
 			},
 		}}
 	}
-	t.Cleanup(func() { providerModules = previous })
+
 	return f
 }
 
@@ -83,6 +84,8 @@ func (f *chatCleanupAcceptanceProviders) Count(provider, method string) int {
 
 func (f *chatCleanupAcceptanceProviders) Bind(t *testing.T, a *App) {
 	t.Helper()
+	modules := cloneProviderModules(f.modules)
+	a.providerModuleSnapshot.Store(&modules)
 	a.connectGraceOverride = -1
 	a.judging.noAuto = true
 	t.Cleanup(a.closeAppletBridge)
@@ -92,10 +95,12 @@ func (f *chatCleanupAcceptanceProviders) Bind(t *testing.T, a *App) {
 	t.Cleanup(a.queueStore.Close)
 	t.Cleanup(a.closeAgentLogs)
 	t.Cleanup(func() {
-		for id := range providerModules {
+		for id := range a.providerModuleTable() {
 			a.AgentStop(id)
 		}
-		a.turnIO().Close(testWait)
+		if !a.turnIO().Close(testWait) {
+			t.Error("cleanup fixture turns did not finish")
+		}
 		a.busHost().CloseHandle()
 	})
 }
@@ -151,7 +156,7 @@ func TestCleanupAcceptanceRestartCountsRealProviderEntry(t *testing.T) {
 	if asked := requests.take(); len(asked) != 0 {
 		t.Fatalf("binned chat requested: %v", asked)
 	}
-	for provider := range providerModules {
+	for provider := range a.providerModuleTable() {
 		for _, method := range []string{"", "session/load", "session/resume", "session/prompt"} {
 			if n := f.Count(provider, method); n != 0 {
 				t.Fatalf("%s %s count %d", provider, method, n)

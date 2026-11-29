@@ -30,17 +30,21 @@ type TurnIO struct {
 // start runs a turn on its own goroutine, which Close waits for. Once Close has begun it starts none: the app is
 // ending, and a turn begun now would write into stores that are closing.
 func (t *TurnIO) start(s *Conversation, next *Prompt) {
+	t.StartWork(func() { t.Run(s, next) })
+}
+
+// StartWork owns asynchronous host work that can continue or start a turn.
+// Close refuses new work and joins it before the host closes its stores.
+func (t *TurnIO) StartWork(work func()) bool {
 	t.mu.Lock()
 	if t.closing {
 		t.mu.Unlock()
-		return
+		return false
 	}
 	t.running.Add(1)
 	t.mu.Unlock()
-	go func() {
-		defer t.running.Done()
-		t.Run(s, next)
-	}()
+	go func() { defer t.running.Done(); work() }()
+	return true
 }
 
 // Close refuses further turns and returns when the running ones have ended, or when the limit passes, and says

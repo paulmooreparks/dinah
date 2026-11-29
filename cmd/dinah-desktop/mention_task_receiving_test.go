@@ -118,8 +118,8 @@ func (a *App) OrgChartHostFixtureMentionTask(kind string) (taskhost.Question, er
 }
 
 func TestMentionReceivingActualTaskSources(t *testing.T) {
-	orgChartForbidProviderStarts(t)
 	a := newFileAccessFixtureApp(t)
+	orgChartForbidProviderStarts(t, a)
 	a.ctx = context.Background()
 	newOrgChartHostFixture(t, a)
 	for _, kind := range []string{"legacy", "text", "multiple"} {

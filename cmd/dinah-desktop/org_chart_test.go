@@ -8,11 +8,11 @@ import (
 	"testing"
 )
 
-func orgChartForbidProviderStarts(t *testing.T) *atomic.Int32 {
+func orgChartForbidProviderStarts(t *testing.T, a *App) *atomic.Int32 {
 	t.Helper()
 	var starts atomic.Int32
-	previous := providerModules
-	providerModules = map[string]providerModule{}
+	previous := a.providerModuleTable()
+	modules := cloneProviderModules(previous)
 	for id, module := range previous {
 		if module.Adapter != nil {
 			adapter := *module.Adapter
@@ -23,9 +23,10 @@ func orgChartForbidProviderStarts(t *testing.T) *atomic.Int32 {
 			module.Adapter = &adapter
 		}
 		module.PrepareApplets = nil
-		providerModules[id] = module
+		modules[id] = module
 	}
-	t.Cleanup(func() { providerModules = previous })
+
+	a.providerModuleSnapshot.Store(&modules)
 	return &starts
 }
 
@@ -77,8 +78,8 @@ func seedOrgChartFixture(t *testing.T, a *App, ws string) {
 }
 
 func TestOrgChartUsesCanonicalSnapshotWithoutProviderDiscovery(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, connection := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
 	seedOrgChartFixture(t, a, ws)
 	before := len(connection.calls.Snapshot())
@@ -114,8 +115,8 @@ func TestOrgChartUsesCanonicalSnapshotWithoutProviderDiscovery(t *testing.T) {
 }
 
 func TestOrgChartKeepsRepairOwnershipExplicit(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, connection := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	a.settings.SessionTitles = map[string]string{"root": "Needs repair"}
 	a.settings.ChatBindings = map[string]string{"root": "first"}
 	a.settings.ChatTransferHistory = []chatTransfer{{Source: "root", Target: "second", Stage: "committed"}}

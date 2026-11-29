@@ -60,7 +60,7 @@ func (a *App) callWithin(conn agentConnection, limit time.Duration, method strin
 	if acp.IsAuthRequired(err) {
 		provider := a.providerOf(conn)
 		a.refused.refuse(provider, method)
-		m, ok := providerModules[provider]
+		m, ok := a.providerModuleTable()[provider]
 		if ok && m.AuthRequired != nil {
 			return m.AuthRequired(a)
 		}

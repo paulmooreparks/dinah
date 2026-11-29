@@ -50,9 +50,9 @@ type providerStart struct {
 
 // providerAdapterList are the adapters of the providers the app can run, from
 // their modules.
-func providerAdapterList() []*providerAdapter {
+func (a *App) providerAdapterList() []*providerAdapter {
 	var out []*providerAdapter
-	for _, m := range providerModules {
+	for _, m := range a.providerModuleTable() {
 		if m.Adapter != nil {
 			out = append(out, m.Adapter)
 		}
@@ -77,7 +77,7 @@ func agentStartupDir() (string, error) {
 // conversation lock. Callback execution belongs to the lifecycle operations.
 func (a *App) lifecycle() *sessionhost.ProviderLifecycle {
 	a.lifecycleOnce.Do(func() {
-		adapters := providerAdapterList()
+		adapters := a.providerAdapterList()
 		specs := make([]sessionhost.ProviderSpec, 0, len(adapters))
 		for _, adapter := range adapters {
 			specs = append(specs, sessionhost.ProviderSpec{

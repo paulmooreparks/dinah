@@ -99,7 +99,7 @@ func (a *App) calibrationState() JudgementCalibrationState {
 	if j.calibrating {
 		st.State = "running"
 	}
-	if module, ok := providerModules[j.cur.Provider]; ok && module.Judge != nil {
+	if module, ok := a.providerModuleTable()[j.cur.Provider]; ok && module.Judge != nil {
 		st.NoCalibration = module.Judge.NoCalibration
 	}
 	return st
@@ -152,7 +152,7 @@ func (a *App) RunJudgementCalibration() error {
 	if !settings.Enabled {
 		return errors.New("the judges are turned off, so there is nothing to calibrate")
 	}
-	if module, ok := providerModules[settings.Provider]; ok && module.Judge != nil && module.Judge.NoCalibration != "" {
+	if module, ok := a.providerModuleTable()[settings.Provider]; ok && module.Judge != nil && module.Judge.NoCalibration != "" {
 		return errors.New(module.Judge.NoCalibration)
 	}
 	if !a.beginCalibration() {
@@ -223,7 +223,7 @@ func (a *App) runCalibration(automatic bool) {
 	if err != nil {
 		return
 	}
-	module, ok := providerModules[settings.Provider]
+	module, ok := a.providerModuleTable()[settings.Provider]
 	if !ok || module.Judge == nil || module.Judge.NoCalibration != "" {
 		return
 	}

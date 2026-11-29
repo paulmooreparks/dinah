@@ -42,8 +42,8 @@ func TestOrgChartExportHiddenSeed(t *testing.T) {
 	if err := os.Mkdir(workspace, 0700); err != nil {
 		t.Fatal(err)
 	}
-	orgChartForbidProviderStarts(t)
 	a, connection := providerTestApp(t)
+	orgChartForbidProviderStarts(t, a)
 	seedOrgChartFixture(t, a, workspace)
 	if _, err := a.OrgChart(); err != nil {
 		t.Fatal(err)

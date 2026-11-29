@@ -11,8 +11,8 @@ import (
 )
 
 func TestSharedInventoryUnknownProgramRequiresRepair(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, conn := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
 	if err := a.updateSettings(func(s *Settings) error {
 		s.ListedChats = map[string]listedChat{"unknown-native": {Provider: "invented-unknown", Workspace: ws, Title: "Safe unknown title"}}
@@ -117,8 +117,8 @@ func TestSharedInventoryLegacyAmbiguityRetainsBothObservations(t *testing.T) {
 }
 
 func TestSharedInventoryRetainsNativeTitlesWithoutProviderContact(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, conn := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
 	for _, provider := range []string{"devin", "claude", "ollama", "codex"} {
 		if err := a.recordListedSessions(provider, ws, []acp.SessionInfo{{SessionID: provider + ":native", Cwd: ws, Title: provider + " native title"}}); err != nil {

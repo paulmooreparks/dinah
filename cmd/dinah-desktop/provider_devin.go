@@ -204,7 +204,7 @@ var devinAdapter = &providerAdapter{
 			}
 			return providerStart{}, errors.New(missing)
 		}
-		if err := prepareProviderApplets("devin", ws); err != nil {
+		if err := a.prepareProviderApplets("devin", ws); err != nil {
 			return providerStart{}, fmt.Errorf("prepare the managed applet integration: %w", err)
 		}
 		args := []string{"acp"}

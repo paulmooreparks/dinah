@@ -26,7 +26,7 @@ func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 			RecordListedSessions: a.recordListedSessions,
 			BeginListing:         a.beginListing, FinishListing: a.finishListing,
 			BeforeOpen: a.beforeNativeOpen, MissingSession: a.nativeSessionMissing,
-			NormalizeProvider: normalizedProvider, PrepareApplets: prepareProviderApplets, Live: func(provider string) (agentConnection, acp.InitializeResult, error) {
+			NormalizeProvider: normalizedProvider, PrepareApplets: a.prepareProviderApplets, Live: func(provider string) (agentConnection, acp.InitializeResult, error) {
 				return a.lifecycle().Live(provider)
 			},
 			Defaults: a.newChatDefaults,

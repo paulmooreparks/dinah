@@ -17,6 +17,8 @@ func restarted(t *testing.T, old *App) (*App, *testProviderConnection) {
 	t.Helper()
 	old.queueStore.Flush()
 	a := NewApp()
+	modules := cloneProviderModules(old.providerModuleTable())
+	a.providerModuleSnapshot.Store(&modules)
 	a.connectGraceOverride = -1
 	a.settings.DefaultProvider = "codex"
 	c := newTestProviderConnection()
@@ -26,13 +28,19 @@ func restarted(t *testing.T, old *App) (*App, *testProviderConnection) {
 	a.judging.noAuto = true
 	t.Cleanup(a.closeJudges)
 	t.Cleanup(a.queueStore.Close)
+	t.Cleanup(func() {
+		c.Close()
+		if !a.turnIO().Close(testWait) {
+			t.Error("restarted fixture turns did not finish")
+		}
+	})
 	return a, c
 }
 
 func queuedChatWithHold(t *testing.T) (*App, *testProviderConnection, SessionInfo, string, []string) {
 	t.Helper()
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	ws := t.TempDir()
 	info, err := a.NewSessionAt(ws)
 	if err != nil {
@@ -57,7 +65,7 @@ func queuedChatWithHold(t *testing.T) (*App, *testProviderConnection, SessionInf
 func TestARestartPicksUpTheQueueAndAFullWindowHoldsItAgain(t *testing.T) {
 	a, _, info, ws, queued := queuedChatWithHold(t)
 	b, c2 := restarted(t, a)
-	withContextModule(t, "codex")
+	withContextModule(t, b, "codex")
 	c2.window = fullWindow
 	if _, err := b.OpenSessionAt(ws, info.ID); err != nil {
 		t.Fatal(err)

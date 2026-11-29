@@ -16,13 +16,13 @@ import (
 
 // withContextModule gives the test's provider the Ollama adapter's context
 // module, whose requests the fake connection answers.
-func withContextModule(t *testing.T, provider string) {
+func withContextModule(t *testing.T, a *App, provider string) {
 	t.Helper()
-	original := providerModules[provider]
-	m := original
-	m.Context = providerModules["ollama"].Context
-	providerModules[provider] = m
-	t.Cleanup(func() { providerModules[provider] = original })
+	modules := cloneProviderModules(a.providerModuleTable())
+	m := modules[provider]
+	m.Context = modules["ollama"].Context
+	modules[provider] = m
+	a.providerModuleSnapshot.Store(&modules)
 }
 
 // fullWindow is a chat whose window is full at 92%.
@@ -46,7 +46,7 @@ func holdFor(t *testing.T, s *Session) *sessionhost.ContextHold {
 // and nothing is sent to the agent.
 func TestASendToAFullWindowIsHeldInTheQueue(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -72,7 +72,7 @@ func TestASendToAFullWindowIsHeldInTheQueue(t *testing.T) {
 // A window that is not full holds nothing.
 func TestAWindowThatIsNotFullHoldsNothing(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	r := watchConnects(a)
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {
@@ -93,7 +93,7 @@ func TestAWindowThatIsNotFullHoldsNothing(t *testing.T) {
 // aside keeps the hold.
 func TestResolvingAHoldBySettingTurnsAsideReleasesTheSend(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	r := watchConnects(a)
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {
@@ -134,7 +134,7 @@ func TestResolvingAHoldBySettingTurnsAsideReleasesTheSend(t *testing.T) {
 // aside and the send goes on.
 func TestARememberedChoiceRunsWithoutAHold(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	r := watchConnects(a)
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {
@@ -169,7 +169,7 @@ func TestARememberedChoiceRunsWithoutAHold(t *testing.T) {
 // links to; the course is remembered.
 func TestResolvingAHoldByCompactingContinuesTheChatAndSendsTheHeldMessage(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	r := watchConnects(a)
 	c.newIDs = []string{"codex:first", "codex:second"}
 	info, err := a.NewSessionAt(t.TempDir())
@@ -213,7 +213,7 @@ func TestResolvingAHoldByCompactingContinuesTheChatAndSendsTheHeldMessage(t *tes
 // agent is given, and a file is linked from the workspace both chats share.
 func TestCompactingSendsTheHeldMessagesAttachmentsToTheNewChat(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	withImageCapability(a, "codex", true)
 	r := watchConnects(a)
 	c.newIDs = []string{"codex:first", "codex:second"}
@@ -258,7 +258,7 @@ func TestCompactingSendsTheHeldMessagesAttachmentsToTheNewChat(t *testing.T) {
 // out when the adapter says none could be freed.
 func TestOnlyTheCoursesThatCanWorkAreOffered(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -278,7 +278,7 @@ func TestOnlyTheCoursesThatCanWorkAreOffered(t *testing.T) {
 // only the held one and failed every time when others waited.
 func TestCompactingCarriesEveryQueuedMessageToTheNewChat(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	r := watchConnects(a)
 	c.newIDs = []string{"codex:first", "codex:second"}
 	info, err := a.NewSessionAt(t.TempDir())
@@ -332,7 +332,7 @@ func waitForPrompts(t *testing.T, c *testProviderConnection, n int) {
 // again, and the chat can be compacted when what stopped it is gone.
 func TestAFailedCompactionPutsTheHoldAndTheQueueBack(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	var events testCollector[string]
 	a.sink = func(name string, _ any) { events.Add(name) }
 	c.newIDs = []string{"codex:first", "codex:second"}
@@ -389,7 +389,7 @@ func TestUncertainCompactionAllocationBlocksBlindRetryAcrossRestart(t *testing.T
 	for name, failure := range map[string]error{"transport loss": errors.New("allocation response lost"), "internal protocol error": &acp.Error{Code: acp.CodeInternal, Message: "invented allocation error"}} {
 		t.Run(name, func(t *testing.T) {
 			a, c := providerTestApp(t)
-			withContextModule(t, "codex")
+			withContextModule(t, a, "codex")
 			info, err := a.NewSessionAt(t.TempDir())
 			if err != nil {
 				t.Fatal(err)
@@ -449,7 +449,7 @@ func (c compactionReceiptThenError) NewSessionWithReceipt(ctx context.Context, p
 
 func TestCompactionRetainsReceivedDestinationDespiteLaterRefusal(t *testing.T) {
 	a, c := providerTestApp(t)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	c.newIDs = []string{"codex:receipt-source", "codex:receipt-destination"}
 	info, err := a.NewSessionAt(t.TempDir())
 	if err != nil {

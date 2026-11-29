@@ -120,12 +120,12 @@ func TestStartupPageCostHost(t *testing.T) {
 	}))
 	defer ollama.Close()
 	t.Setenv("OLLAMA_HOST", ollama.URL)
-	for id, module := range providerModules {
+	modules := cloneProviderModules(providerModules)
+	for id, module := range modules {
 		info := module.Info
 		if info != nil {
 			module.Info = func(a *App, p *AgentProviderInfo, ws []string) { startupCount(id, "discovery"); info(a, p, ws) }
-			providerModules[id] = module
-			defer func() { m := providerModules[id]; m.Info = info; providerModules[id] = m }()
+			modules[id] = module
 		}
 		if module.Adapter == nil {
 			continue
@@ -154,7 +154,6 @@ func TestStartupPageCostHost(t *testing.T) {
 			}
 			return start, nil
 		}
-		defer func() { adapter.prepare = original }()
 	}
 	// Real discovery still runs, but explicit executable paths prevent automatic native discovery.
 	// The Claude package is invented and executed by the peer, never by a real Node installation.
@@ -171,6 +170,7 @@ func TestStartupPageCostHost(t *testing.T) {
 		t.Fatal(err)
 	}
 	a := NewApp()
+	a.providerModuleSnapshot.Store(&modules)
 	if a.startupErr != nil {
 		t.Fatal(a.startupErr)
 	}

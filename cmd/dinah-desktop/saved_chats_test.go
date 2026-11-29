@@ -14,8 +14,8 @@ import (
 )
 
 func TestSavedChatsUsesLocalCanonicalInventoryWithoutProviderContact(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, conn := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	ws, other := t.TempDir(), t.TempDir()
 	seedOrgChartFixture(t, a, ws)
 	cleanupFixtureChat(t, a, "codex:other", "codex", other, "")
@@ -99,14 +99,15 @@ func TestSavedChatsExcludesWholeReservedChainAndKeepsRepairRows(t *testing.T) {
 
 func TestDeclaredProvidersDoesNotProbeAvailability(t *testing.T) {
 	a, conn := providerTestApp(t)
-	previous := providerModules
-	providerModules = map[string]providerModule{}
-	t.Cleanup(func() { providerModules = previous })
+	previous := a.providerModuleTable()
+	modules := cloneProviderModules(previous)
+
 	probes := 0
 	for id, module := range previous {
 		module.Info = func(*App, *AgentProviderInfo, []string) { probes++ }
-		providerModules[id] = module
+		modules[id] = module
 	}
+	a.providerModuleSnapshot.Store(&modules)
 	rows := a.DeclaredProviders()
 	if len(rows) != len(product.Providers) || len(rows) == 0 {
 		t.Fatal("product declarations missing")
@@ -132,24 +133,27 @@ func TestDeclaredProvidersDoesNotProbeAvailability(t *testing.T) {
 
 func TestCodexPreparationInspectsOnlyCodex(t *testing.T) {
 	a, conn := providerTestApp(t)
-	previous := providerModules
-	providerModules = map[string]providerModule{}
-	t.Cleanup(func() { providerModules = previous })
+	previous := a.providerModuleTable()
+	modules := cloneProviderModules(previous)
+
 	probes := map[string]int{}
 	for id, module := range previous {
 		module.Info = func(_ *App, info *AgentProviderInfo, _ []string) {
 			probes[info.ID]++
 			info.Path = filepath.Join(t.TempDir(), "invented-program.exe")
 		}
-		providerModules[id] = module
+		modules[id] = module
 	}
+	a.providerModuleSnapshot.Store(&modules)
 	start, err := codexAdapter.prepare(a)
 	if err != nil || start.launch == nil || probes["codex"] != 1 || len(probes) != 1 || len(conn.calls.Snapshot()) != 0 {
 		t.Fatalf("Codex preparation scanned another program or contacted a provider: %+v %v", probes, err)
 	}
-	module := providerModules["codex"]
+	modules = cloneProviderModules(a.providerModuleTable())
+	module := modules["codex"]
 	module.Info = func(_ *App, info *AgentProviderInfo, _ []string) { probes[info.ID]++ }
-	providerModules["codex"] = module
+	modules["codex"] = module
+	a.providerModuleSnapshot.Store(&modules)
 	if _, err := codexAdapter.prepare(a); err == nil {
 		t.Fatal("missing Codex executable did not retain preparation refusal")
 	}

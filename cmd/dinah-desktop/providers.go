@@ -194,7 +194,7 @@ func (a *App) SetDefaultProvider(id string) error {
 // module's when it has them, and otherwise the protocol's.
 func (a *App) providerSessionParams(provider, id, cwd string, servers []any) any {
 	p := acp.LoadSessionParams{SessionID: id, Cwd: cwd, McpServers: servers}
-	if m, ok := providerModules[provider]; ok && m.SessionParams != nil {
+	if m, ok := a.providerModuleTable()[provider]; ok && m.SessionParams != nil {
 		return m.SessionParams(a, p)
 	}
 	if id == "" {
@@ -271,7 +271,7 @@ func (a *App) DeclaredProviders() []DeclaredProviderInfo {
 // providerInfo fills in whether one agent is installed and where, by the
 // provider's own module (provider_modules.go).
 func (a *App) providerInfo(p *AgentProviderInfo, workspaces []string) {
-	if m, ok := providerModules[p.ID]; ok && m.Info != nil {
+	if m, ok := a.providerModuleTable()[p.ID]; ok && m.Info != nil {
 		m.Info(a, p, workspaces)
 	}
 }
@@ -317,7 +317,7 @@ func (a *App) AgentCheck(provider string) AgentProviderInfo {
 		return info
 	}
 	info.Status, info.Detail = "connected", "Agent connected. No prompt was sent; model access has not been tested."
-	if m, ok := providerModules[provider]; ok && m.Check != nil {
+	if m, ok := a.providerModuleTable()[provider]; ok && m.Check != nil {
 		m.Check(a, conn, &info)
 		return info
 	}
@@ -342,7 +342,7 @@ func (a *App) keepProviderCatalog(provider string, catalog []acp.ConfigOption) {
 
 // AgentSignIn signs the person in to a provider, by its own module's way.
 func (a *App) AgentSignIn(provider string) error {
-	if m, ok := providerModules[normalizedProvider(provider)]; ok && m.SignIn != nil {
+	if m, ok := a.providerModuleTable()[normalizedProvider(provider)]; ok && m.SignIn != nil {
 		return m.SignIn(a)
 	}
 	return errors.New("that agent is not supported yet")
@@ -350,8 +350,8 @@ func (a *App) AgentSignIn(provider string) error {
 
 // prepareProviderApplets makes the applet integration ready for a provider's
 // session in a workspace, by its own module when it has something to do.
-func prepareProviderApplets(provider, workspace string) error {
-	m, ok := providerModules[normalizedProvider(provider)]
+func (a *App) prepareProviderApplets(provider, workspace string) error {
+	m, ok := a.providerModuleTable()[normalizedProvider(provider)]
 	if !ok {
 		return errors.New("that agent is not supported yet")
 	}

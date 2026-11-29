@@ -27,7 +27,7 @@ func setAsideApp(t *testing.T, on bool) (*App, *testProviderConnection, *Session
 	t.Helper()
 	a, _ := calibrationApp(t)
 	c := a.runtime.ProviderLocked("codex").Connection().(*testProviderConnection)
-	withContextModule(t, "codex")
+	withContextModule(t, a, "codex")
 	c.offered = offeredTurns()
 	choose(t, a, func(s *JudgementSettings) { s.Model = "tiny:4b" })
 	if on {

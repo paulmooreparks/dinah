@@ -39,7 +39,7 @@ type contextModule struct {
 // contextOf is the context module of a chat's provider, and false when its
 // provider has none.
 func (a *App) contextOf(s *Session) (*contextModule, bool) {
-	m, ok := providerModules[normalizedProvider(s.Provider())]
+	m, ok := a.providerModuleTable()[normalizedProvider(s.Provider())]
 	if !ok || m.Context == nil {
 		return nil, false
 	}
@@ -84,7 +84,7 @@ func (a *App) contextGate(s *Session, p *prompt) bool {
 		// again, and does not go on into a window that is full.
 	case sessionhost.HoldCompact:
 		s.HoldPrompt(p)
-		go func() { _, _ = a.compactHeld(s, a.holdFor(w)) }()
+		a.turnIO().StartWork(func() { _, _ = a.compactHeld(s, a.holdFor(w)) })
 		return true
 	}
 	s.SetHold(a.holdFor(w))

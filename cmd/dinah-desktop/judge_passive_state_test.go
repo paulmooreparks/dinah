@@ -70,17 +70,18 @@ func TestVisibleJudgementInventoryCanTriggerDueCalibration(t *testing.T) {
 	a, _ := providerTestApp(t)
 	a.sink = func(string, any) {}
 	a.judging.noAuto = false
-	previous := providerModules
-	providerModules = map[string]providerModule{}
+	previous := a.providerModuleTable()
+	modules := cloneProviderModules(previous)
 	var inventories atomic.Int32
-	providerModules["ollama"] = providerModule{Judge: &judgeModule{
+	modules["ollama"] = providerModule{Judge: &judgeModule{
 		Build: func(*App, string, string) judge.Judge { return nil },
 		Installed: func(*App, context.Context, string) ([]judge.Model, error) {
 			inventories.Add(1)
 			return []judge.Model{}, nil
 		},
 	}}
-	t.Cleanup(func() { providerModules = previous })
+
+	a.providerModuleSnapshot.Store(&modules)
 	judgementSetupSaidYes(t, a)
 	if _, err := a.JudgementState(); err != nil || inventories.Load() != 0 {
 		t.Fatalf("state read started inventory: %v", err)

@@ -96,7 +96,7 @@ func (a *App) nameAgentThread(id string) {
 // it, and archivePendingThreads does the work once the agent runs.
 func (a *App) archiveAgentThread(provider, id, why string) {
 	provider = normalizedProvider(provider)
-	if id == "" || !providerModules[provider].ArchivesThreads {
+	if id == "" || !a.providerModuleTable()[provider].ArchivesThreads {
 		return
 	}
 	a.agentThreadMu.Lock()
@@ -235,7 +235,7 @@ func (a *App) archivePendingThreads(provider string) {
 // provider archives the thread of every chat that was closed.
 func (a *App) chatSessionEnded(s *Session) {
 	provider, id := normalizedProvider(s.Provider()), s.ID()
-	m := providerModules[provider]
+	m := a.providerModuleTable()[provider]
 	a.mu.Lock()
 	why := chatUnused(&a.settings, id)
 	if why == "" && m.ArchiveClosed != nil && m.ArchiveClosed(a.settings) {
@@ -257,7 +257,7 @@ const windowCloseSettleDefault = 5 * time.Second
 // archivesClosed says the person's settings archive the thread of a closed
 // chat of this provider (ArchiveClosed in the provider's module).
 func (a *App) archivesClosed(provider string) bool {
-	m := providerModules[normalizedProvider(provider)]
+	m := a.providerModuleTable()[normalizedProvider(provider)]
 	if !m.ArchivesThreads || m.ArchiveClosed == nil {
 		return false
 	}
@@ -403,7 +403,7 @@ func (a *App) openFailureAdvice(id string) string {
 	if head, err := a.ResolveSessionContinuation(id); err == nil && head != "" {
 		id = head
 	}
-	return providerModules[providerForSession(id)].OpenFailureAdvice
+	return a.providerModuleTable()[providerForSession(id)].OpenFailureAdvice
 }
 
 // chatOpenTarget is the chat an opening method of the page is for, from the

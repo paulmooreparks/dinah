@@ -37,8 +37,8 @@ func TestLogicalQuerySeamsPreserveLocalEvidenceAndHolds(t *testing.T) {
 }
 
 func TestOrgChartIncludesTranscriptOnlyChatWithoutHistoryDiscovery(t *testing.T) {
-	starts := orgChartForbidProviderStarts(t)
 	a, connection := providerTestApp(t)
+	starts := orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
 	id := "codex:transcript-only"
 	cleanupFixtureChat(t, a, id, "codex", ws, "")

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"slices"
 	"studio/internal/acp"
 	"studio/internal/agents"
 	"studio/internal/providers"
@@ -84,7 +85,8 @@ type askingModule struct {
 	Set     func(a *App, id string) error
 }
 
-// providerModules are the modules of the providers the window can run, by ID.
+// providerModules holds initialization defaults, by provider ID. Registration
+// ends before any App starts; tests install overrides on their own App.
 var providerModules = map[string]providerModule{}
 
 // registerProviderModule is called by each provider's file.
@@ -95,8 +97,45 @@ func registerProviderModule(id string, m providerModule) { providerModules[id] =
 // row says they have prices are asked, each through its own module.
 func (a *App) ModelPrices(provider string) map[string]agents.DevinModelPrice {
 	provider = normalizedProvider(provider)
-	if m, ok := providerModules[provider]; ok && m.Prices != nil && providers.For(provider).Prices {
+	if m, ok := a.providerModuleTable()[provider]; ok && m.Prices != nil && providers.For(provider).Prices {
 		return m.Prices(a)
 	}
 	return map[string]agents.DevinModelPrice{}
+}
+
+// providerModuleTable is an App-owned immutable snapshot. Registration ends
+// during package initialization. Fixtures publish replacement copies only on
+// their own App, without changing a table that another goroutine can read.
+func (a *App) providerModuleTable() map[string]providerModule {
+	if table := a.providerModuleSnapshot.Load(); table != nil {
+		return *table
+	}
+	table := cloneProviderModules(providerModules)
+	a.providerModuleSnapshot.CompareAndSwap(nil, &table)
+	return *a.providerModuleSnapshot.Load()
+}
+
+func cloneProviderModules(source map[string]providerModule) map[string]providerModule {
+	out := make(map[string]providerModule, len(source))
+	for id, m := range source {
+		if m.Adapter != nil {
+			copy := *m.Adapter
+			m.Adapter = &copy
+		}
+		if m.Context != nil {
+			copy := *m.Context
+			m.Context = &copy
+		}
+		if m.Judge != nil {
+			copy := *m.Judge
+			m.Judge = &copy
+		}
+		if m.Asking != nil {
+			copy := *m.Asking
+			copy.Choices = slices.Clone(copy.Choices)
+			m.Asking = &copy
+		}
+		out[id] = m
+	}
+	return out
 }

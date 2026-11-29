@@ -241,7 +241,7 @@ func TestProviderModulesAreReachedByTheirIDs(t *testing.T) {
 	if err := a.AgentSignIn("nobody"); err == nil || !strings.Contains(err.Error(), "not supported") {
 		t.Errorf("a provider with no module: %v", err)
 	}
-	if err := prepareProviderApplets("nobody", t.TempDir()); err == nil {
+	if err := (&App{}).prepareProviderApplets("nobody", t.TempDir()); err == nil {
 		t.Error("applets were prepared for a provider with no module")
 	}
 	for id, word := range map[string]string{"ollama": "no sign-in", "claude": "never signs you in"} {

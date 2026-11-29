@@ -88,7 +88,7 @@ func TestClaudeSessionsAreRoutedToClaude(t *testing.T) {
 	if providerForSession("claude:03840e85") != "claude" || providerForSession("03840e85") != "devin" {
 		t.Fatal("a Claude session was not told from a Devin one")
 	}
-	if !supportedPreferenceProvider("claude") || prepareProviderApplets("claude", t.TempDir()) != nil {
+	if !supportedPreferenceProvider("claude") || (&App{}).prepareProviderApplets("claude", t.TempDir()) != nil {
 		t.Fatal("Claude is not a supported provider")
 	}
 }

@@ -205,8 +205,8 @@ func (a *App) OrgChartHostFixtureMentionState() (map[string]any, error) {
 }
 
 func TestMentionReceivingSeedsAndRestartsActualStore(t *testing.T) {
-	orgChartForbidProviderStarts(t)
 	a := newFileAccessFixtureApp(t)
+	orgChartForbidProviderStarts(t, a)
 	a.ctx = context.Background()
 	newOrgChartHostFixture(t, a)
 	initial, err := a.OrgChartHostFixtureMentionState()
@@ -255,8 +255,8 @@ func TestMentionReceivingSeedsAndRestartsActualStore(t *testing.T) {
 }
 
 func TestMentionReceivingPreservesActualPartialAnswerAndSavedDraft(t *testing.T) {
-	orgChartForbidProviderStarts(t)
 	a := newFileAccessFixtureApp(t)
+	orgChartForbidProviderStarts(t, a)
 	a.ctx = context.Background()
 	newOrgChartHostFixture(t, a)
 	seed, err := a.OrgChartHostFixtureMentionSeed(MentionReceivingSeed{Kind: "two-question-request"})

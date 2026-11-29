@@ -157,11 +157,11 @@ func (a *App) SetupOffer() (SetupOffer, error) {
 	}
 	offer.PersonName, offer.AccountName = a.chosenPersonName(), accountName()
 	for _, p := range a.AgentProviders() {
-		m := providerModules[p.ID]
+		m := a.providerModuleTable()[p.ID]
 		offer.Agents = append(offer.Agents, SetupAgent{ID: p.ID, Name: p.Name, Found: p.Available, Words: p.StatusWords,
 			SignIn: providers.Registry[p.ID].SignIn && m.SignIn != nil, InstallPage: installPage(p.ID, product) != "", Judges: m.Judge != nil})
 	}
-	if ids := judgeProviders(); len(ids) > 0 {
+	if ids := a.judgeProviders(); len(ids) > 0 {
 		offer.JudgeName = providerName(ids[0])
 	}
 	snap, err := a.JudgementSettings()
@@ -228,7 +228,7 @@ func (a *App) SetupAsking(provider string) *SetupAsking {
 	if !product.Offers(provider) {
 		return nil
 	}
-	if m := providerModules[provider].Asking; m != nil {
+	if m := a.providerModuleTable()[provider].Asking; m != nil {
 		a.mu.Lock()
 		current := m.Current(a.settings)
 		a.mu.Unlock()
@@ -365,7 +365,7 @@ func (a *App) setSetupAsking(provider, value string, before *setupBefore) error 
 	if asking == nil || !slices.ContainsFunc(asking.Choices, func(c SetupChoice) bool { return c.ID == value }) {
 		return errors.New("the agent does not offer that choice")
 	}
-	if m := providerModules[provider].Asking; m != nil {
+	if m := a.providerModuleTable()[provider].Asking; m != nil {
 		if err := m.Set(a, value); err != nil {
 			return err
 		}
@@ -428,7 +428,7 @@ func (a *App) undoSetup(b *setupBefore) error {
 	}
 	if b.asking != "" {
 		if b.askingOption == "" {
-			note("what the agent asks", providerModules[b.asking].Asking.Set(a, b.askingValue))
+			note("what the agent asks", a.providerModuleTable()[b.asking].Asking.Set(a, b.askingValue))
 		} else {
 			raw := b.askingRaw
 			if len(raw) == 0 {
@@ -484,7 +484,7 @@ Answer only the questions the words clearly answer, and leave the others out. An
 
 // setupRead asks the chosen agent; tests replace it.
 var setupRead = func(a *App, ctx context.Context, provider, input string) (string, error) {
-	m := providerModules[provider].Judge
+	m := a.providerModuleTable()[provider].Judge
 	if m == nil {
 		return "", errors.New("the agent cannot read free text here")
 	}
