@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "pudlAttestationRequired": false,
+  "pudlAttestationRequired": true,
   "pudl": {
     "version": "0.112.0"
   },
