@@ -24,7 +24,10 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"strconv"
 	"strings"
+
+	"studio/internal/termscanpolicy"
 )
 
 type term struct {
@@ -87,6 +90,9 @@ func scan(in string, terms []term, out io.Writer) (hits, records int) {
 			continue
 		}
 		records++
+		if hash == "patch" {
+			body = nonExemptPatch(body)
+		}
 		if len(hash) > 8 {
 			hash = hash[:8]
 		}
@@ -98,4 +104,53 @@ func scan(in string, terms []term, out io.Writer) (hits, records int) {
 		}
 	}
 	return hits, records
+}
+
+// Only complete file patches with exempt old and new paths are omitted.
+// Commit messages and unrecognized patch formats remain scanned.
+func nonExemptPatch(body string) string {
+	var kept strings.Builder
+	parts := strings.Split("\n"+body, "\ndiff --git ")
+	kept.WriteString(parts[0])
+	for _, part := range parts[1:] {
+		old, next := "", ""
+		for _, line := range strings.Split(part, "\n") {
+			if strings.HasPrefix(line, "@@") {
+				break
+			}
+			if strings.HasPrefix(line, "--- ") {
+				old = patchPath(line[4:])
+			}
+			if strings.HasPrefix(line, "+++ ") {
+				next = patchPath(line[4:])
+			}
+		}
+		if old != "" && next != "" && exemptPatchPath(old) && exemptPatchPath(next) && (old != "/dev/null" || next != "/dev/null") {
+			continue
+		}
+		kept.WriteString("\ndiff --git ")
+		kept.WriteString(part)
+	}
+	return kept.String()
+}
+
+func patchPath(path string) string {
+	if strings.HasPrefix(path, "\"") {
+		decoded, err := strconv.Unquote(path)
+		if err != nil {
+			return ""
+		}
+		path = decoded
+	}
+	if path == "/dev/null" {
+		return path
+	}
+	if !strings.HasPrefix(path, "a/") && !strings.HasPrefix(path, "b/") {
+		return ""
+	}
+	return path[2:]
+}
+
+func exemptPatchPath(path string) bool {
+	return path == "/dev/null" || termscanpolicy.Exempt(path)
 }

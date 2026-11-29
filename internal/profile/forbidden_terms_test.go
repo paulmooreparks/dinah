@@ -10,6 +10,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"studio/internal/termscanpolicy"
 )
 
 // The terms that must not appear in a tracked file are kept outside the repository, because a list of them would
@@ -81,7 +83,7 @@ func scanForbidden(root string, files []string, patterns []*regexp.Regexp) []str
 	var found []string
 	for _, f := range files {
 		slash := filepath.ToSlash(f)
-		if strings.HasPrefix(slash, "vendor/") || strings.Contains(slash, "/vendor/") || strings.HasSuffix(slash, ".min.js") {
+		if termscanpolicy.Exempt(slash) {
 			continue
 		}
 		for i, re := range patterns {
@@ -148,5 +150,40 @@ func TestForbiddenTermsFileWithABadExpressionIsRefused(t *testing.T) {
 	}
 	if _, err := loadForbiddenTerms(list); err == nil || !strings.Contains(err.Error(), "line 2") {
 		t.Fatalf("expected a refusal naming line 2, got %v", err)
+	}
+}
+
+func TestGuardAndCommitScanAgreeOnExemptFiles(t *testing.T) {
+	root := t.TempDir()
+	paths := []string{"vendor/lib.js", "app/vendor/lib.js", "app.min.js", "app/source.js", "vendorish/lib.js", "app.min.css", "Vendor/lib.js", "app.js"}
+	pattern := regexp.MustCompile("quillfeather")
+	var records strings.Builder
+	wantHits := 0
+	for _, path := range paths {
+		full := filepath.Join(root, filepath.FromSlash(path))
+		if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(full, []byte("quillfeather\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		guardHit := len(scanForbidden(root, []string{path}, []*regexp.Regexp{pattern})) > 0
+		if guardHit {
+			wantHits++
+		}
+		fmt.Fprintf(&records, "patch\tdiff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+quillfeather\n\x00", path, path, path, path)
+	}
+	list := filepath.Join(root, "patterns.txt")
+	if err := os.WriteFile(list, []byte("quillfeather\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command("go", "run", "../../tools/termscan", list)
+	cmd.Stdin = strings.NewReader(records.String())
+	output, err := cmd.CombinedOutput()
+	if exit, ok := err.(*exec.ExitError); !ok || exit.ExitCode() != 1 {
+		t.Fatalf("ordinary source must stop the scan: %v, %s", err, output)
+	}
+	if got := strings.Count(string(output), "patch list line 1"); got != wantHits {
+		t.Fatalf("scan hits %d, guard hits %d", got, wantHits)
 	}
 }
