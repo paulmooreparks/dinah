@@ -1,0 +1,15 @@
+# Hidden real-program stress runs
+
+The Stress workflow now accepts kind=hidden and named checks from hidden-checks.json. It builds the window program with desktop,production tags, the command program and the stand-in agent once, then invokes the existing run-hidden.ps1 for each selected check on every round. It never invokes an installed program. Each check retains the harness's new isolated home and machine-wide browser lock.
+
+The supervisor validates the filter before the build and accepts an execution budget of more than zero and at most 60 minutes. It uses a monotonic clock. On deadline or cancellation, it stops the process tree whose root it spawned. The build has a separate 15-minute ceiling; the hosted execution step permits two minutes beyond the maximum execution budget for cleanup. It stops at the first failed check and does not retry the reproduction.
+
+Each completed check and its exit code enter summary.json. A check requires exit zero and a passing receipt. Complete rounds and incomplete final rounds are reported separately. A deadline-interrupted check is never counted as passed. A run with no completed round fails; a run with completed passing rounds and a final budget interruption reports both facts. A completed passing stress run gives a sample count, not proof that an intermittent failure is absent.
+
+Successful homes are deleted after each check to bound disk use. Failure and cutoff evidence is copied through an explicit allowlist: the supervisor's wrapper.log, the selected check's log, receipt.json, failure-page.txt and desktop.log. The upload folder contains only those files and summary.json. Program copies, homes, browser profiles, settings and arbitrary files are never recursively uploaded. Symlink evidence is rejected. The owned scratch directory is deleted after its evidence has been retained.
+
+Five local contracts passed, covering filter/budget validation, first-failure termination and evidence exclusion, round/cutoff accounting, missing receipts and real process-tree termination. The process test proved that a worker and its descendant stopped while a separate process survived. A 30-second real-program trial against existing d6fb5ff0 binaries completed two cold-start checks, then interrupted the third at the budget; it reported 31.758 seconds including cleanup and no failed completed check. This was a local smoke test of supervision, not an hour of reliability measurement. Evidence is under dinah-hidden-stress-real-short in the local temporary directory.
+
+The unchanged workflow guard package and actionlint passed. The private profile guard passed without skips in 37.151 seconds. The guide's failed-check paragraph now shows the hidden option. No hosted stress run, release or install was started.
+
+After adding per-check disk cleanup, all five supervisor contracts passed again. A 15-second bounded control expired before completing a round and correctly returned failure with zero passed checks; its evidence is under dinah-hidden-stress-cleanup-short. The final staged private profile guard passed without skips in 11.865 seconds. No one-hour run was performed.
