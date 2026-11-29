@@ -12,14 +12,15 @@ import (
 	"strings"
 	"time"
 
+	"studio/internal/resource/localfs"
 	"studio/internal/statefile"
 	"studio/internal/workspaces"
 )
 
 var (
-	ErrStale  = errors.New("the operation revision is stale")
-	ErrBusy   = errors.New("another operation owns this target")
-	ErrReused = errors.New("the operation ID belongs to another plan")
+	ErrStale  = &Problem{Code: "stale", Reason: "The operation revision is stale."}
+	ErrBusy   = &Problem{Code: "busy", Reason: "Another operation owns this target."}
+	ErrReused = &Problem{Code: "operation_reused", Reason: "The operation ID belongs to another plan."}
 )
 
 type ItemAttempt struct {
@@ -99,7 +100,7 @@ func (j Journal) locked(run func() error) error {
 }
 
 func (j Journal) path(id string) (string, error) {
-	if !workspaces.ValidTemplateID(id) {
+	if !workspaces.ValidTemplateID(id) || localfs.NameProblem(id+".json") != "" {
 		return "", errors.New("invalid operation ID")
 	}
 	return filepath.Join(j.Dir, id+".json"), nil
@@ -115,7 +116,7 @@ func (j Journal) read(id string) (Record, error) {
 	if err != nil {
 		return r, err
 	}
-	if json.Unmarshal(b, &r) != nil || r.Version != 1 || r.ID != id || r.Rev == 0 || r.Target == "" {
+	if json.Unmarshal(b, &r) != nil || r.ID != id || !validRecord(r) {
 		return Record{}, errors.New("invalid operation record")
 	}
 	return r, nil
@@ -185,6 +186,9 @@ func (j Journal) List(target string) ([]Record, error) {
 }
 
 func (j Journal) write(r Record) error {
+	if !validRecord(r) {
+		return errors.New("invalid operation record")
+	}
 	path, err := j.path(r.ID)
 	if err != nil {
 		return err
@@ -281,4 +285,36 @@ func (j Journal) Change(id string, rev uint64, change func(*Record) error) (Reco
 		return nil
 	})
 	return out, err
+}
+
+func validRecord(r Record) bool {
+	if r.Version != 1 || !workspaces.ValidTemplateID(r.ID) || r.Rev == 0 || r.Target == "" || (r.Kind != "create" && r.Kind != "update" && r.Kind != "team") {
+		return false
+	}
+	switch r.State {
+	case "running", "stopping", "stopped", "needs-attention", "finished":
+	default:
+		return false
+	}
+	seen := map[string]bool{}
+	for _, item := range r.Items {
+		if item.ID == "" || seen[item.ID] {
+			return false
+		}
+		seen[item.ID] = true
+		switch item.Kind {
+		case "workspace", "source", "directory", "file", "role", "group", "budget", "template":
+		default:
+			return false
+		}
+		switch item.State {
+		case "pending", "running", "succeeded", "failed", "unknown", "declined", "skipped":
+		default:
+			return false
+		}
+		if r.State == "finished" && item.State != "succeeded" && item.State != "declined" && item.State != "skipped" {
+			return false
+		}
+	}
+	return true
 }

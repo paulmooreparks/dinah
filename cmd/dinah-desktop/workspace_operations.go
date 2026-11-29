@@ -12,6 +12,7 @@ import (
 	"runtime"
 	"strings"
 	"sync"
+	"time"
 
 	"studio/internal/statefile"
 	"studio/internal/workspaceops"
@@ -104,24 +105,30 @@ func normalizeWorkspaceOperation(req workspaceops.PlanRequest) (workspaceops.Pla
 func (a *App) PlanWorkspaceOperation(in WorkspaceOperationRequest) (workspaceops.Review, error) {
 	req, err := normalizeWorkspaceOperation(in.PlanRequest)
 	if err != nil {
-		return workspaceops.Review{}, err
+		return workspaceops.Review{}, &workspaceops.Problem{Code: "invalid_target", Reason: err.Error()}
 	}
-	return a.operationService().Plan(a.workspaceOperationContext(false), req, in.Package)
+	result, err := a.operationService().Plan(a.workspaceOperationContext(false), req, in.Package)
+	return result, workspaceops.PublicError(err)
 }
 func (a *App) BeginWorkspaceOperation(id, digest, confirmation string) (workspaceops.View, error) {
-	return a.operationService().Begin(a.workspaceOperationContext(true), id, digest, confirmation)
+	result, err := a.operationService().Begin(a.workspaceOperationContext(true), id, digest, confirmation)
+	return result, workspaceops.PublicError(err)
 }
 func (a *App) ReadWorkspaceOperation(id string) (workspaceops.View, error) {
-	return a.operationService().Read(id)
+	result, err := a.operationService().Read(id)
+	return result, workspaceops.PublicError(err)
 }
 func (a *App) ListWorkspaceOperations(target string) ([]workspaceops.Record, error) {
-	return a.operationService().List(target)
+	result, err := a.operationService().List(target)
+	return result, workspaceops.PublicError(err)
 }
 func (a *App) StopWorkspaceOperation(id, token string) (workspaceops.View, error) {
-	return a.operationService().Stop(a.workspaceOperationContext(true), id, token)
+	result, err := a.operationService().Stop(a.workspaceOperationContext(true), id, token)
+	return result, workspaceops.PublicError(err)
 }
 func (a *App) ResumeWorkspaceOperation(id, digest, confirmation string) (workspaceops.View, error) {
-	return a.operationService().Resume(a.workspaceOperationContext(true), id, digest, confirmation)
+	result, err := a.operationService().Resume(a.workspaceOperationContext(true), id, digest, confirmation)
+	return result, workspaceops.PublicError(err)
 }
 
 func (a *App) observeWorkspaceOperation(ctx context.Context, req workspaceops.PlanRequest, pkg *workspaces.TemplatePackage) (workspaceops.Environment, error) {
@@ -187,29 +194,34 @@ func (a *App) observeWorkspaceOperation(ctx context.Context, req workspaceops.Pl
 				env.Applied[id] = workspaceops.AppliedItem{Kind: item.Kind, Key: item.Key, Revision: item.Revision, Resource: item.Resource}
 			}
 		}
-		if pkg != nil {
-			for _, from := range pkg.Template.Sources {
-				exported := from.ExportSource()
-				if kind, ok := workspaces.LookupSourceKind(from.Kind); ok && kind.Read != nil {
-					var err error
-					exported, err = kind.Read(exported)
-					if err != nil {
-						continue
-					}
+
+	}
+	var observed WorkspaceRecord
+	if index >= 0 {
+		observed = records[index]
+	}
+	if pkg != nil {
+		for _, from := range pkg.Template.Sources {
+			exported := from.ExportSource()
+			if kind, ok := workspaces.LookupSourceKind(from.Kind); ok && kind.Read != nil {
+				var err error
+				exported, err = kind.Read(exported)
+				if err != nil {
+					continue
 				}
-				candidate := importedSource(WorkspaceImportSource{Kind: from.Kind, Name: from.Name}, exported)
-				observation := workspaceops.SourceObservation{Incoming: operationSourceRevision(candidate)}
-				for _, have := range r.Sources {
-					if sameWorkspaceSource(have, candidate) {
-						observation.Match = have.ID
-					}
-					if applied := env.Applied[from.ID]; applied.Resource == have.ID {
-						observation.Resource = have.ID
-						observation.Revision = operationSourceRevision(have)
-					}
-				}
-				env.Sources[from.ID] = observation
 			}
+			candidate := importedSource(WorkspaceImportSource{Kind: from.Kind, Name: from.Name}, exported)
+			observation := workspaceops.SourceObservation{Incoming: operationSourceRevision(candidate)}
+			for _, have := range observed.Sources {
+				if sameWorkspaceSource(have, candidate) {
+					observation.Match = have.ID
+				}
+				if applied := env.Applied[from.ID]; applied.Resource == have.ID {
+					observation.Resource = have.ID
+					observation.Revision = operationSourceRevision(have)
+				}
+			}
+			env.Sources[from.ID] = observation
 		}
 	}
 	b, err := json.Marshal(registry)
@@ -291,7 +303,7 @@ func (a *App) attachOperationSource(r workspaceops.Record, item workspaceops.Pla
 	}
 	from := *item.Source
 	source := importedSource(WorkspaceImportSource{Kind: from.Kind, Name: from.Name}, from.ExportSource())
-	var id string
+	var id, removed string
 	err := a.updateSettings(func(s *Settings) error {
 		at := workspaces.Index(s.WorkspaceRecords, r.Workspace)
 		if at < 0 {
@@ -311,17 +323,28 @@ func (a *App) attachOperationSource(r workspaceops.Record, item workspaceops.Pla
 				if operationSourceRevision(have) != item.ExpectedRevision || record.Template == nil || record.Template.Items[item.ID].Resource != have.ID {
 					return errors.New("the source precondition changed")
 				}
-				id = have.ID
-				source.ID, source.MountAlias = have.ID, have.MountAlias
+				source.MountAlias = have.MountAlias
+				source.AliasKey = have.AliasKey
+				if source.AliasKey == "" {
+					source.AliasKey = have.ID
+				}
+				if sameWorkspaceSource(have, source) {
+					source.ID = have.ID
+				} else {
+					// A changed locator is a different mounted resource. Old
+					// resource IDs must fail instead of writing to its replacement.
+					removed = have.ID
+				}
+				id = source.ID
 				record.Sources[index] = source
-				record.Template.Items[item.ID] = workspaces.AppliedTemplateItem{Kind: "source", Key: item.Key, Resource: id, Revision: operationSourceRevision(source), Operation: r.ID}
+				record.Template.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: "source", Key: item.Key, Resource: id, Revision: operationSourceRevision(source), Operation: r.ID}
 				return ensureWorkspaceMountAliases(s.WorkspaceRecords)
 			}
 			return errors.New("the source is no longer attached")
 		}
 		for _, have := range record.Sources {
 			if sameWorkspaceSource(have, source) {
-				if item.Expected != have.ID {
+				if item.Expected != have.ID || item.ExpectedRevision != "" && operationSourceRevision(have) != item.ExpectedRevision {
 					return errors.New("the source precondition changed")
 				}
 				id = have.ID
@@ -339,13 +362,16 @@ func (a *App) attachOperationSource(r workspaceops.Record, item workspaceops.Pla
 		if record.Template.Items == nil {
 			record.Template.Items = map[string]workspaces.AppliedTemplateItem{}
 		}
-		record.Template.Items[item.ID] = workspaces.AppliedTemplateItem{Kind: "source", Key: item.Key, Resource: id, Revision: operationSourceRevision(source), Operation: r.ID}
+		record.Template.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: "source", Key: item.Key, Resource: id, Revision: operationSourceRevision(source), Operation: r.ID}
 		return ensureWorkspaceMountAliases(s.WorkspaceRecords)
 	})
 	if err != nil {
 		return workspaceops.StepResult{}, err
 	}
 	a.emitSettingsChanged()
+	if removed != "" {
+		a.emitWorkspaceMountChanged("source-removed", r.Workspace, removed)
+	}
 	a.emitWorkspaceMountChanged("source-attached", r.Workspace, id)
 	return workspaceops.StepResult{State: "succeeded", Resource: id}, nil
 }
@@ -361,7 +387,7 @@ func (a *App) recordOperationTemplate(r workspaceops.Record, pkg *workspaces.Tem
 		}
 		record := &s.WorkspaceRecords[at]
 		previous := record.Template
-		meta := &workspaces.AppliedTemplate{ID: pkg.Template.ID, Revision: pkg.Template.Revision, Digest: pkg.Digest, Operation: r.ID, Origin: append(json.RawMessage{}, r.Template.Origin...), Items: map[string]workspaces.AppliedTemplateItem{}}
+		meta := &workspaces.AppliedTemplate{AppliedAt: time.Now().UTC(), ID: pkg.Template.ID, Revision: pkg.Template.Revision, Digest: pkg.Digest, Operation: r.ID, Origin: append(json.RawMessage{}, r.Template.Origin...), Items: map[string]workspaces.AppliedTemplateItem{}}
 		if previous != nil {
 			for id, item := range previous.Items {
 				meta.Items[id] = item
@@ -374,15 +400,19 @@ func (a *App) recordOperationTemplate(r workspaceops.Record, pkg *workspaces.Tem
 			}
 		}
 		for _, item := range r.Items {
+			if prior, owned := meta.Items[item.ID]; owned && item.State == "declined" {
+				prior.State = "kept-local"
+				meta.Items[item.ID] = prior
+			}
 			if item.State == "succeeded" && item.Kind == "directory" {
-				meta.Items[item.ID] = workspaces.AppliedTemplateItem{Kind: "directory", Key: item.Key, Resource: item.Resource, Operation: r.ID}
+				meta.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: "directory", Key: item.Key, Resource: item.Resource, Operation: r.ID}
 			}
 			if item.State == "succeeded" && item.Kind == "file" {
 				file, ok := files[item.ID]
 				if !ok {
 					return errors.New("the completed file has no template declaration")
 				}
-				meta.Items[item.ID] = workspaces.AppliedTemplateItem{Kind: "file", Key: item.Key, Revision: file.SHA256, Resource: item.Resource, Operation: r.ID}
+				meta.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: "file", Key: item.Key, Revision: file.SHA256, Resource: item.Resource, Operation: r.ID}
 			}
 		}
 		record.Template = meta
@@ -424,15 +454,32 @@ func (a *App) reconcileWorkspaceOperation(ctx context.Context, r workspaceops.Re
 		return workspaceops.StepResult{State: "pending"}, nil
 	}
 	if item.Kind == "source" && item.Source != nil {
+		// This receipt is atomic with attachment/replacement. A later personal
+		// edit or removal must not cause the recorded effect to run again.
+		if record.Template != nil {
+			owned := record.Template.Items[item.ID]
+			if owned.Operation == r.ID && owned.Resource != "" && owned.Revision == item.Desired {
+				return workspaceops.StepResult{State: "succeeded", Resource: owned.Resource}, nil
+			}
+		}
 		candidate := importedSource(WorkspaceImportSource{Kind: item.Source.Kind, Name: item.Source.Name}, item.Source.ExportSource())
 		for _, source := range record.Sources {
+			if item.Action == "replace-source" && source.ID == item.Expected {
+				revision := operationSourceRevision(source)
+				if revision == item.ExpectedRevision {
+					return workspaceops.StepResult{State: "pending"}, nil
+				}
+				return workspaceops.StepResult{State: "unknown"}, nil
+			}
 			if sameWorkspaceSource(source, candidate) {
-				owned := record.Template != nil && record.Template.Items[item.ID].Operation == r.ID && record.Template.Items[item.ID].Resource == source.ID
-				if owned || item.Expected == source.ID {
+				if item.Expected == source.ID && (item.ExpectedRevision == "" || operationSourceRevision(source) == item.ExpectedRevision) {
 					return workspaceops.StepResult{State: "succeeded", Resource: source.ID}, nil
 				}
 				return workspaceops.StepResult{State: "unknown"}, nil
 			}
+		}
+		if item.Action == "replace-source" {
+			return workspaceops.StepResult{State: "unknown"}, nil
 		}
 		return workspaceops.StepResult{State: "pending"}, nil
 	}
@@ -442,7 +489,7 @@ func (a *App) reconcileWorkspaceOperation(ctx context.Context, r workspaceops.Re
 // operationSourceRevision omits registry routing identities while retaining all
 // editable source fields, including fields supplied by registered kinds.
 func operationSourceRevision(source WorkspaceSource) string {
-	source.ID, source.MountAlias = "", ""
+	source.ID, source.MountAlias, source.AliasKey = "", "", ""
 	b, _ := json.Marshal(source)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:])

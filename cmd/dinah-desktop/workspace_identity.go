@@ -81,7 +81,20 @@ func ensureWorkspaceMountAliases(records []WorkspaceRecord) error {
 		for j := range record.Sources {
 			order[j] = j
 		}
-		sort.Slice(order, func(i, j int) bool { return record.Sources[order[i]].ID < record.Sources[order[j]].ID })
+		sort.Slice(order, func(i, j int) bool {
+			left, right := record.Sources[order[i]], record.Sources[order[j]]
+			leftKey, rightKey := left.AliasKey, right.AliasKey
+			if leftKey == "" {
+				leftKey = left.ID
+			}
+			if rightKey == "" {
+				rightKey = right.ID
+			}
+			if leftKey == rightKey {
+				return left.ID < right.ID
+			}
+			return leftKey < rightKey
+		})
 		for _, j := range order {
 			source := &record.Sources[j]
 			source.MountAlias = workspaces.MountAlias(source.Name, "Source", sources)

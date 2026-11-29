@@ -19,7 +19,7 @@ import (
 	"studio/internal/workspaces"
 )
 
-var ErrNotAuthorized = errors.New("the operation was not confirmed on the person's page")
+var ErrNotAuthorized = &Problem{Code: "not_authorized", Reason: "The operation was not confirmed on the person's page."}
 
 // Ports are trusted host bindings. Authorize must obtain its evidence from the
 // person path; a request's copied plan or claimed identity is never authority.
@@ -86,7 +86,7 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest, data []byte) (Revie
 	}
 	pkg, err := decodePackage(data)
 	if err != nil {
-		return Review{}, err
+		return Review{}, &Problem{Code: "invalid_package", Reason: err.Error()}
 	}
 	p, err := s.build(ctx, req, pkg)
 	if err != nil {

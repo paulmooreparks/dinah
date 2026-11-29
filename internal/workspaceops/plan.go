@@ -105,6 +105,18 @@ type Plan struct {
 // BuildPlan performs structural and registered source checks. It never writes,
 // starts a provider, or asks an agent to interpret the package.
 func BuildPlan(ctx context.Context, req PlanRequest, pkg *workspaces.TemplatePackage, env Environment) (Plan, error) {
+	plan, err := buildPlan(ctx, req, pkg, env)
+	if err == nil {
+		return plan, nil
+	}
+	var classified *Problem
+	if errors.As(err, &classified) || errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return plan, err
+	}
+	return plan, &Problem{Code: "plan_refused", Reason: err.Error()}
+}
+
+func buildPlan(ctx context.Context, req PlanRequest, pkg *workspaces.TemplatePackage, env Environment) (Plan, error) {
 	p := Plan{Request: req, Environment: env, Items: []PlannedItem{}}
 	if len(req.Origin) > 4096 || len(req.Origin) > 0 && !json.Valid(req.Origin) {
 		return p, errors.New("the origin record must be valid JSON within 4 KiB")

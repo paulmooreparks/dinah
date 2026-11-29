@@ -224,3 +224,18 @@ func TestServiceResumeKeepsARecoveredWorkspaceIdentity(t *testing.T) {
 		t.Fatalf("recovered workspace identity lost: %+v", resumed)
 	}
 }
+
+func TestOperationRefusalsExposeStableCodes(t *testing.T) {
+	for _, err := range []error{ErrBusy, ErrStale, ErrReused, ErrNotAuthorized} {
+		var problem *Problem
+		if !errors.As(PublicError(err), &problem) || problem.Code == "" {
+			t.Fatalf("unclassified refusal: %v", err)
+		}
+	}
+	s, _, _ := serviceFixture(t)
+	_, err := s.Plan(context.Background(), PlanRequest{Kind: "create", Target: "target"}, []byte(`{}`))
+	var problem *Problem
+	if !errors.As(err, &problem) || problem.Code != "invalid_package" {
+		t.Fatalf("invalid package refusal: %v", err)
+	}
+}

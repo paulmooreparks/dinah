@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"time"
 
 	"studio/internal/layout"
 )
@@ -20,9 +21,12 @@ import (
 type Source struct {
 	ID         string `json:"id"`
 	MountAlias string `json:"mountAlias"`
-	Kind       string `json:"kind"`
-	Name       string `json:"name"`
-	Path       string `json:"path,omitempty"`
+	// AliasKey preserves the ordering of equal labels when a locator change
+	// replaces ID. It never routes a resource or grants access. Empty uses ID.
+	AliasKey string `json:"aliasKey,omitempty"`
+	Kind     string `json:"kind"`
+	Name     string `json:"name"`
+	Path     string `json:"path,omitempty"`
 	// Extra holds the fields of a source of another kind than a local
 	// folder that this build does not know, such as a web page's address,
 	// so that they are saved again unchanged (extra.go).
@@ -74,6 +78,7 @@ type Record struct {
 // A source item's Operation is written atomically with source attachment so
 // interrupted creation can be settled without claiming a personal source.
 type AppliedTemplate struct {
+	AppliedAt time.Time                      `json:"appliedAt"`
 	ID        string                         `json:"id"`
 	Revision  int                            `json:"revision"`
 	Digest    string                         `json:"digest"`
@@ -83,6 +88,7 @@ type AppliedTemplate struct {
 }
 
 type AppliedTemplateItem struct {
+	State     string `json:"state"`
 	Kind      string `json:"kind"`
 	Key       string `json:"key"`
 	Revision  string `json:"revision,omitempty"`

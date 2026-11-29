@@ -150,3 +150,35 @@ func TestJournalCreationAndUpdateShareOneAdmissionIdentity(t *testing.T) {
 		t.Fatalf("an update ran beside creation of its workspace: %v", err)
 	}
 }
+
+func TestJournalRefusesAnUnrecognisedItemStateWithoutReplacingTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	data := []byte(`{"version":1,"id":"bad-state","kind":"create","target":"folder","rev":1,"state":"running","items":[{"id":"file","kind":"file","state":"unexpected"}]}`)
+	file := filepath.Join(dir, "bad-state.json")
+	if err := os.WriteFile(file, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	j := Journal{Dir: dir}
+	if _, err := j.Read("bad-state"); err == nil {
+		t.Fatal("unrecognised item state accepted")
+	}
+	if _, err := j.Begin(Record{ID: "another", Kind: "create", Target: "folder", PlanDigest: "digest"}); err == nil {
+		t.Fatal("corrupt admission record ignored")
+	}
+	after, _ := os.ReadFile(file)
+	if string(after) != string(data) {
+		t.Fatal("corrupt record was replaced")
+	}
+}
+
+func TestJournalRejectsReservedDeviceFileNames(t *testing.T) {
+	j := Journal{Dir: filepath.Join(t.TempDir(), "operations")}
+	for _, id := range []string{"CON", "NUL", "LPT1", "COM9"} {
+		if _, err := j.path(id); err == nil {
+			t.Errorf("accepted reserved file name %q", id)
+		}
+	}
+	if _, err := os.Stat(j.Dir); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("path validation wrote state")
+	}
+}

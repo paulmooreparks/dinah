@@ -72,6 +72,12 @@ func TestWorkspaceOperationCreatesOnlyAfterPageConfirmation(t *testing.T) {
 	if record.Template.Items["handbook"].Operation != "example-operation" {
 		t.Fatal("source attachment has no atomic ownership receipt")
 	}
+	encoded, _ := json.Marshal(record.Template)
+	var metadata map[string]any
+	_ = json.Unmarshal(encoded, &metadata)
+	if metadata["appliedAt"] == nil || metadata["items"].(map[string]any)["handbook"].(map[string]any)["state"] != "applied" {
+		t.Fatalf("applied metadata lacks state or time: %s", encoded)
+	}
 	again, err := a.BeginWorkspaceOperation("example-operation", review.Plan.Digest, "expired-review")
 	if err != nil || again.Record.Rev != view.Record.Rev {
 		t.Fatalf("repeat Begin: %+v %v", again, err)
@@ -248,11 +254,25 @@ func TestWorkspaceOperationUpdatesOwnedSourceWithoutReplacingLocalEdits(t *testi
 		t.Fatalf("source update: %+v %v", updated, err)
 	}
 	record, _ = a.workspaceSourceRecord(made.Workspace)
-	if len(record.Sources) != 2 || record.Template.Items["handbook"].Resource != originalID {
-		t.Fatalf("source replaced or duplicated: %+v", record)
+	if len(record.Sources) != 2 || record.Template.Items["handbook"].Resource == originalID {
+		t.Fatalf("changed locator reused the old mount identity or duplicated a source: %+v", record)
+	}
+	updatedID := record.Template.Items["handbook"].Resource
+	oldRef := ResourceRef{WorkspaceID: made.Workspace, SourceID: originalID, Path: "."}
+	if _, err := (workspaceVFS{service: a.resourceService()}).resourceSource(oldRef); err == nil {
+		t.Fatal("old resource ID still resolves after locator replacement")
+	}
+	newRef := ResourceRef{WorkspaceID: made.Workspace, SourceID: updatedID, Path: "."}
+	if _, err := (workspaceVFS{service: a.resourceService(), expected: &oldRef}).resourceSource(newRef); err == nil {
+		t.Fatal("old expected mount permits the replacement identity")
 	}
 	for _, source := range record.Sources {
-		if source.ID == originalID && string(source.Extra["key"]) != `"revised"` {
+		if source.ID == originalID {
+			t.Fatal("old resource identity still routes after locator replacement")
+		}
+	}
+	for _, source := range record.Sources {
+		if source.ID == updatedID && string(source.Extra["key"]) != `"revised"` {
 			t.Fatalf("source did not update: %+v", source)
 		}
 	}
@@ -260,7 +280,7 @@ func TestWorkspaceOperationUpdatesOwnedSourceWithoutReplacingLocalEdits(t *testi
 		at := workspaces.Index(s.WorkspaceRecords, made.Workspace)
 		for i := range s.WorkspaceRecords[at].Sources {
 			source := &s.WorkspaceRecords[at].Sources[i]
-			if source.ID == originalID {
+			if source.ID == updatedID {
 				source.Extra["key"] = json.RawMessage(`"local"`)
 			}
 		}
@@ -325,5 +345,98 @@ func TestWorkspaceOperationListsRemovedItemsAndChecksItsTemplateBase(t *testing.
 	}
 	if _, err = a.PlanWorkspaceOperation(req); err == nil {
 		t.Fatal("corrupt applied metadata was trusted")
+	}
+}
+
+func TestWorkspaceOperationSourceRecoveryDoesNotMistakeTheOldNameForAnUpdate(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	root := filepath.Join(t.TempDir(), "created")
+	review, err := a.PlanWorkspaceOperation(WorkspaceOperationRequest{PlanRequest: workspaceops.PlanRequest{Kind: "create", Target: root, CreateFolder: true}, Package: operationPackage(t, 1, "first")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	made, err := a.BeginWorkspaceOperation("rename-base", review.Digest, review.Actions[0].Token)
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, _ := a.workspaceSourceRecord(made.Workspace)
+	var document map[string]any
+	_ = json.Unmarshal(operationPackage(t, 2, "first"), &document)
+	document["sources"].([]any)[0].(map[string]any)["name"] = "Renamed Handbook"
+	bytes, _ := json.Marshal(document)
+	yes := true
+	plan, err := a.PlanWorkspaceOperation(WorkspaceOperationRequest{PlanRequest: workspaceops.PlanRequest{Kind: "update", Target: made.Workspace, Choices: map[string]workspaceops.Choice{"handbook": {Include: &yes}}}, Package: bytes})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg, err := workspaces.ReadTemplate(bytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var source workspaceops.PlannedItem
+	for _, item := range plan.Items {
+		if item.ID == "handbook" {
+			source = item
+		}
+	}
+	r := workspaceops.Record{ID: "rename-update", Workspace: made.Workspace}
+	result, err := a.reconcileWorkspaceOperation(context.Background(), r, source, pkg)
+	if err != nil || result.State != "pending" {
+		t.Fatalf("unchanged old name mistaken for an applied update: %+v %v", result, err)
+	}
+	if record.Template.Items["handbook"].Operation != "rename-base" {
+		t.Fatal("fixture did not retain its original receipt")
+	}
+	oldID := record.Template.Items["handbook"].Resource
+	var alias string
+	for _, item := range record.Sources {
+		if item.ID == oldID {
+			alias = item.MountAlias
+		}
+	}
+	finished, err := a.BeginWorkspaceOperation("rename-update", plan.Digest, plan.Actions[0].Token)
+	if err != nil || finished.State != "finished" {
+		t.Fatalf("label update: %+v %v", finished, err)
+	}
+	updated, _ := a.workspaceSourceRecord(made.Workspace)
+	if updated.Template.Items["handbook"].Resource != oldID {
+		t.Fatal("label-only update rotated its mount ID")
+	}
+	for _, item := range updated.Sources {
+		if item.ID == oldID && (item.Name != "Renamed Handbook" || item.MountAlias == alias) {
+			t.Fatalf("label update lost identity: %+v", item)
+		}
+	}
+	if err := a.updateSettings(func(s *Settings) error {
+		at := workspaces.Index(s.WorkspaceRecords, made.Workspace)
+		for i := range s.WorkspaceRecords[at].Sources {
+			item := &s.WorkspaceRecords[at].Sources[i]
+			if item.ID == oldID {
+				item.Name = "Later personal label"
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err = a.reconcileWorkspaceOperation(context.Background(), r, source, pkg)
+	if err != nil || result.State != "succeeded" {
+		t.Fatalf("atomic receipt lost after later edit: %+v %v", result, err)
+	}
+}
+
+func TestWorkspaceOperationReplacementPreservesEqualLabelAliases(t *testing.T) {
+	records := []WorkspaceRecord{{ID: "workspace", Name: "Example", Sources: []WorkspaceSource{{ID: "a", Name: "Same"}, {ID: "b", Name: "Same"}}}}
+	if err := ensureWorkspaceMountAliases(records); err != nil {
+		t.Fatal(err)
+	}
+	first, second := records[0].Sources[0].MountAlias, records[0].Sources[1].MountAlias
+	records[0].Sources[0].ID = "z"
+	records[0].Sources[0].AliasKey = "a"
+	if err := ensureWorkspaceMountAliases(records); err != nil {
+		t.Fatal(err)
+	}
+	if records[0].Sources[0].MountAlias != first || records[0].Sources[1].MountAlias != second {
+		t.Fatalf("replacement moved another source's alias: %+v", records)
 	}
 }
