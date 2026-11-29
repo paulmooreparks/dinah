@@ -78,8 +78,13 @@ jobs:
         run: |
           npm ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+      - name: Build the owned process-tree supervisor
+        if: inputs.kind == 'hidden'
+        run: go build -o "$env:RUNNER_TEMP/stress-worker.exe" ./tools/stressworker
       - name: Test hidden stress supervision
         if: inputs.kind == 'hidden'
+        env:
+          STRESS_WORKER: ${{ runner.temp }}/stress-worker.exe
         run: |
           node --test scripts/hidden-stress.test.mjs
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
@@ -100,6 +105,7 @@ jobs:
         if: inputs.kind == 'hidden'
         timeout-minutes: 62
         env:
+          STRESS_WORKER: ${{ runner.temp }}/stress-worker.exe
           STRESS_BIN: ${{ runner.temp }}/hidden-stress-bin
           STRESS_OUT: ${{ runner.temp }}/stress-reports
         run: node scripts/hidden-stress.mjs
