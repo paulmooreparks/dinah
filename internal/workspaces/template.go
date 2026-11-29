@@ -126,6 +126,9 @@ func (p *TemplatePackage) File(id string) ([]byte, error) {
 // ReadTemplate has no filesystem or provider side effects. Source-kind checks
 // requiring access belong to planning, after the shared structural validation.
 func ReadTemplate(data []byte) (*TemplatePackage, error) {
+	if err := CheckTemplatePackageSize(len(data)); err != nil {
+		return nil, err
+	}
 	doc := data
 	entries := map[string][]byte{}
 	if zipSignature(data) {
@@ -152,10 +155,23 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 			} else if sum, ok := strings.CutPrefix(name, "files/"); !ok || !fileSum.MatchString(sum) {
 				return nil, errors.New("forbidden template archive entry")
 			}
-			if f.UncompressedSize64 > limit || total > MaxArchiveContents-f.UncompressedSize64 {
+			if f.UncompressedSize64 > limit {
 				return nil, errors.New("template archive exceeds its limits")
 			}
+			if f.UncompressedSize64 > MaxTemplateContentsBytes-total {
+				return nil, templateContentsLimit()
+			}
 			total += f.UncompressedSize64
+		}
+		for _, f := range z.File {
+			name := f.Name
+			if name == "files/" && f.Mode().IsDir() {
+				continue
+			}
+			limit := uint64(resource.MaxFile)
+			if name == "template.json" {
+				limit = MaxExportDocument
+			}
 			r, err := f.Open()
 			if err != nil {
 				return nil, errors.New("unreadable template archive entry")
@@ -194,6 +210,9 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 	}
 	if !ValidTemplateID(t.ID) || t.Revision < 1 || strings.TrimSpace(t.Title) == "" {
 		return nil, errors.New("invalid template identity")
+	}
+	if err := checkTemplateMaterializedSize(len(doc), t.Folder); err != nil {
+		return nil, err
 	}
 	p := &TemplatePackage{Template: t, Document: bytes.Clone(doc), files: map[string][]byte{}, input: bytes.Clone(data)}
 	sum := sha256.Sum256(doc)

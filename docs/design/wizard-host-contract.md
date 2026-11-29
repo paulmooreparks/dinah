@@ -440,6 +440,16 @@ ListingIncluded distinguishes a listing update from an omitted listing. When it 
 
 Arrays remain present even when empty. FolderRevision is always present. A changed source/team selection may therefore update Sources, Team and Freshness without changing the listing the person was browsing. These rules replace the earlier cursor binding to the selected source and lead; they add no filesystem watch or remote source check. Verification must cover selection changes during paging, preparation-only responses, empty replacement pages, changed content under a stable item ID, stale and foreign cursors, and replacement inventories refusing old handles.
 
+### Inventory Selection Updates
+
+The preparation implementation uses the following selection semantics for an existing inventory. A non-null SourceHandles array replaces the complete source selection and LeadHandle together. An empty array clears the source selection, and an empty LeadHandle in that same update clears the selected lead. The host validates and applies this combined update atomically.
+
+Omitted or null SourceHandles preserves the existing source selection. With that omission, a nonempty LeadHandle changes only the lead, while an empty or omitted LeadHandle preserves it. Paging and preparation calls that omit both selection fields preserve the complete selection. To clear only the lead, the caller resubmits the current source set with an empty LeadHandle.
+
+For example, `{"sourceHandles":[],"leadHandle":""}` clears both selections, `{"leadHandle":"lead-handle"}` changes only the lead, and `{"prepareFiles":["file-handle"]}` preserves both selections while preparing the named file. These examples omit the required workspace, inventory and freshness fields for readability. A Go request encoder preserves non-nil empty source slices as explicit JSON arrays despite the field's omitempty tag; nil remains omitted. Tests exercise actual encoding and decoding of omitted, null, empty and populated arrays.
+
+Only an effective selection change creates a new Freshness value. It preserves FolderRevision, stable candidate identities and a valid FolderCursor under the listing-continuity rules above. This clarification changes no frozen request fields or types.
+
 ### Selected File Read
 
 ```go
