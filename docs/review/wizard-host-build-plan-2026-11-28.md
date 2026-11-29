@@ -2,9 +2,17 @@
 
 The accepted contract is `docs/design/wizard-host-contract.md`, received on master `77b85cd4` from contract head `46adbb2d`. Implementation belongs on `engine/wizard-host` in the adjacent `dinah-wizard-host` worktree. The contract remains the source of authority; this record sizes its implementation and does not change it.
 
-## Delivery dates
+## Delivery estimate pending renewed approval
 
-Paul approved the reordered plan on 28 November 2026 with the words, "Yes, approved. Go with the reordered plan." Implementation now proceeds in this order: Stage A handed over by 1 December 2026 at 18:00 Singapore time, the two preparation calls by 2 December at 18:00, and Stage B by 4 December at 18:00. Each is due to be installed by 21:00 on the same day through the integration procedure. The 29 November parser/journal checkpoint stands. The schedule reserves time for restart/recovery testing and correction before each handoff.
+Implementation is paused pending the person's approval of the revised plan on 29 November 2026. The earlier calendar dates below are historical and are superseded by this estimate. Let T be the moment approval reaches Engine, with uninterrupted implementation priority and the current focused local checks followed by hosted full checks.
+
+| Handoff | Elapsed from T | Increment after previous handoff |
+|---|---|---|
+| Stage A | 30 hours | 30 hours |
+| Two preparation calls | 46 hours | 16 hours |
+| Stage B | 72 hours | 26 hours |
+
+These are handoff estimates, not installation promises. Hosted queue time, a red master or a discovered contract gap is reported separately as soon as it threatens a handoff. The first checkpoint is T plus 8 hours, reporting the parser and journal tests and correcting the estimate from that evidence. The faster integration lane removes repeated full local gates; it does not remove recovery or authority checks. The implementation effort ranges remain below because no implementation has yet supplied evidence for reducing them.
 
 | Stage | Deliverable | Estimated implementation and verification effort |
 |---|---|---|
@@ -22,13 +30,13 @@ The estimate assumes these host calls remain the next implementation priority af
 4. Reconcile interrupted local steps, implement Stop admission/cancellation and Resume's fresh plan/confirmation, and expose the six Stage A App calls without a new screen. Required team/group items cannot be marked complete by the Stage A build; they remain explicitly unsupported until Stage B.
 5. Verify stale digests/tokens, two operations on one target, reused operation IDs, interruption before and after each write, restart recovery, changed source identity, unchanged versus edited stock files, unreadable paths and no rollback claims.
 
-The first checkpoint is the parser/plan and journal boundary on 29 November. The second checkpoint is a real-host workspace/file/source create and resumed update on 30 November. The final Stage A gate and handoff are due on 1 December.
+The first checkpoint is the parser/plan and journal boundary at T plus 8 hours. A real-host workspace/file/source create and resumed update precede the Stage A handoff at T plus 30 hours.
 
 ## Preparation sequence
 
 1. Reuse Stage A's package decoder and validator for target-free ValidateWorkspaceTemplate, proving matching item IDs and package-level findings without target or access-check callbacks.
 2. Add InventoryWorkspaceTemplate through the trusted person path, with source selection, bounded relative file choices and existing-team projection. Omit forbidden content, runtime identities and permission modes; read no conversations or legacy remits recovered from messages.
-3. Verify stale inventory, stable IDs, multiple teams, paging, cancellation and no writes before handoff on 2 December. This work does not wait for CreateTeam or Settle.
+3. Verify stale inventory, stable IDs, multiple teams, paging, cancellation and no writes before the preparation handoff at T plus 46 hours. This work does not wait for CreateTeam or Settle.
 
 ## Stage B sequence
 
@@ -38,7 +46,7 @@ The first checkpoint is the parser/plan and journal boundary on 29 November. The
 4. Implement Settle's first-wins revision check and its offered `use-chat`, `not-made` and `leave-out` choices. Reconcile task-host receipts before any allocation retry. Only a proven not-created receipt permits another allocation.
 5. Verify unknown allocation, provider refusal, reconnect, shutdown between each receipt boundary, expiration of a review, deadline renewal, nested teams, equal-title groups, optional-item finish and a settled operation after restart. Prove no created chat takes a turn.
 
-The first Stage B checkpoint is the role-receipt and keyed-group path on 3 December. Settlement/restart verification and the final gate run on 4 December.
+Stage B first verifies the role-receipt and keyed-group path, then settlement and restart recovery before handoff at T plus 72 hours.
 
 ## Reuse and schedule risks
 
@@ -52,11 +60,11 @@ Focused tests run first in the touched packages, followed by the required Go gat
 
 ## Current status
 
-The accepted contract and relevant reuse points have been read. This commit records sizing only. No wizard host call, journal, registration or product screen has been implemented or tested yet. The next implementation step is the template parser and a failing journal/restart test for Stage A.
+The accepted contract and relevant reuse points have been read. This commit records sizing only. No wizard host call, journal, registration or product screen has been implemented or tested yet. Implementation has not started and remains paused pending renewed approval. The branch has been rebased onto published master `5a61d6c8`. Its commits contain this build plan only. The next authorized implementation step, after approval, is the template parser and a failing journal/restart test for Stage A.
 
-## Reorder assessment and approval on 28 November
+## Historical reorder assessment and approval on 28 November
 
-The reorder was first assessed as a conditional alternative on 28 November. The approval quoted under Delivery dates makes it the active implementation order and supersedes the previous Stage B handoff on 3 December and preparation handoff on 4 December.
+The following assessment records the schedule before the stop. The estimate above now governs planning. The reorder was first assessed as a conditional alternative on 28 November. That approval established the implementation order and supersedes the previous Stage B handoff on 3 December and preparation handoff on 4 December.
 
 Preparation fits the twenty-four-hour slot after A at its estimated 10 to 14 focused working hours, including its tests. Target-free validation reuses A's parser and validator. Inventory reads existing team relations and saved settings; it does not depend on B's CreateTeam, group creation or settlement. Its work therefore need not wait for B.
 
