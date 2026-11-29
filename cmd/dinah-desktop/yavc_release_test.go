@@ -4,14 +4,52 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
 )
+
+var yavcPudlPin = regexp.MustCompile(`(?m)^\| PUDL \| ([0-9]+\.[0-9]+\.[0-9]+)[, |]`)
+var pudlReleaseNumber = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
+
+func yavcPudlExact(host, bundled string) (bool, error) {
+	if !pudlReleaseNumber.MatchString(host) || !pudlReleaseNumber.MatchString(bundled) {
+		return false, fmt.Errorf("invalid PUDL release: host %q, bundled %q", host, bundled)
+	}
+	if strings.Join(strings.Split(host, ".")[:2], ".") != strings.Join(strings.Split(bundled, ".")[:2], ".") {
+		return false, fmt.Errorf("PUDL major/minor releases differ: host %s, bundled %s", host, bundled)
+	}
+	return host == bundled, nil
+}
+
+func TestYavcPudlPatchCompatibility(t *testing.T) {
+	for _, tc := range []struct {
+		host, bundled  string
+		exact, allowed bool
+	}{
+		{"0.112.0", "0.112.0", true, true},
+		{"0.112.1", "0.112.0", false, true},
+		{"0.112.0", "0.112.1", false, true},
+		{"0.113.0", "0.112.0", false, false},
+		{"1.112.0", "0.112.0", false, false},
+		{"", "0.112.0", false, false},
+		{"0.112.1-preview", "0.112.0", false, false},
+		{"0.112.0", "0.112", false, false},
+	} {
+		t.Run(tc.host+"/"+tc.bundled, func(t *testing.T) {
+			exact, err := yavcPudlExact(tc.host, tc.bundled)
+			if (err == nil) != tc.allowed || exact != tc.exact {
+				t.Fatalf("exact=%t err=%v", exact, err)
+			}
+		})
+	}
+}
 
 // The yavc.app content release Dinah vendors (frontend/YAVC.md). Changing
 // it means replacing frontend/yavc whole with another reviewed release.
@@ -29,6 +67,22 @@ type yavcAsset struct {
 }
 
 func TestTheVendoredYavcReleaseMatchesItsManifest(t *testing.T) {
+	hostPudl, err := os.ReadFile(filepath.Join("frontend", "pudl", "VERSION"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	record, err := os.ReadFile(filepath.Join("frontend", "YAVC.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pins := yavcPudlPin.FindAllSubmatch(record, -1)
+	if len(pins) != 1 {
+		t.Fatal("YAVC.md must record one bundled PUDL release")
+	}
+	exactPudl, err := yavcPudlExact(strings.TrimSpace(string(hostPudl)), string(pins[0][1]))
+	if err != nil {
+		t.Fatal(err)
+	}
 	data, err := os.ReadFile(filepath.Join("frontend", "yavc", "manifest.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +120,11 @@ func TestTheVendoredYavcReleaseMatchesItsManifest(t *testing.T) {
 		case yavcReleaseOmitted[top]:
 			continue
 		case top == "pudl":
+			// A patch may precede the applet release's own intake. Equal
+			// releases still require the original byte-for-byte check.
+			if !exactPudl {
+				continue
+			}
 			local = filepath.Join("frontend", "pudl", filepath.FromSlash(rest))
 		default:
 			local = filepath.Join("frontend", "yavc", filepath.FromSlash(f.Path))
