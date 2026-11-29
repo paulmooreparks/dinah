@@ -341,3 +341,90 @@ func TestEveryPublishedPlatformHasABlockingSourceScan(t *testing.T) {
 		}
 	}
 }
+
+// GitHub supplies success() unless an explicit status function is present.
+// These cases evaluate the workflow's actual conjunction, including that default.
+func publishCondition(t *testing.T, expression string, cancelled, ancestorsSucceeded bool, build, proof, ref, event string) bool {
+	t.Helper()
+	expression = strings.TrimSpace(strings.TrimSuffix(strings.TrimPrefix(strings.TrimSpace(expression), "${{"), "}}"))
+	if !strings.Contains(expression, "cancelled()") && !ancestorsSucceeded {
+		return false
+	}
+	values := map[string]bool{
+		"!cancelled()":                        !cancelled,
+		"needs.build.result == 'success'":     build == "success",
+		"needs.test-gate.result == 'success'": proof == "success",
+		"github.ref == 'refs/heads/master'":   ref == "refs/heads/master",
+		"github.event_name != 'schedule'":     event != "schedule",
+	}
+	for _, clause := range strings.Split(expression, "&&") {
+		value, ok := values[strings.TrimSpace(clause)]
+		if !ok {
+			t.Fatalf("unrecognized publish clause %q", clause)
+		}
+		if !value {
+			return false
+		}
+	}
+	return true
+}
+
+func TestPublicationAfterReuseStillRequiresBuildsAndProof(t *testing.T) {
+	var workflow struct {
+		Jobs map[string]struct {
+			Needs           needs
+			If              string
+			ContinueOnError bool `yaml:"continue-on-error"`
+			Steps           []struct {
+				ContinueOnError bool `yaml:"continue-on-error"`
+			}
+		}
+	}
+	data, err := os.ReadFile("../../.github/workflows/build.yml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(data, &workflow); err != nil {
+		t.Fatal(err)
+	}
+	job := workflow.Jobs["publish"]
+	for _, id := range []string{"build", "test-gate"} {
+		if !job.Needs.has(id) {
+			t.Fatalf("publish must directly require %s", id)
+		}
+	}
+	for _, clause := range []string{"!cancelled()", "needs.build.result == 'success'", "needs.test-gate.result == 'success'", "github.ref == 'refs/heads/master'", "github.event_name != 'schedule'"} {
+		if !strings.Contains(job.If, clause) {
+			t.Fatalf("missing publish requirement %s", clause)
+		}
+	}
+	if workflow.Jobs["build"].ContinueOnError {
+		t.Fatal("a failed platform build must fail the build job")
+	}
+	for _, step := range workflow.Jobs["build"].Steps {
+		if step.ContinueOnError {
+			t.Fatal("build failures must not be ignored")
+		}
+	}
+	for _, tc := range []struct {
+		name, build, proof, ref, event      string
+		cancelled, ancestorsSucceeded, want bool
+	}{
+		{"fresh master", "success", "success", "refs/heads/master", "push", false, true, true},
+		{"reused jobs skipped", "success", "success", "refs/heads/master", "push", false, false, true},
+		{"one platform failed", "failure", "success", "refs/heads/master", "push", false, false, false},
+		{"proof failed despite successful builds", "success", "failure", "refs/heads/master", "push", false, false, false},
+		{"proof skipped", "success", "skipped", "refs/heads/master", "push", false, false, false},
+		{"build skipped", "skipped", "success", "refs/heads/master", "push", false, false, false},
+		{"cancelled", "success", "success", "refs/heads/master", "push", true, true, false},
+		{"branch", "success", "success", "refs/heads/gate/check", "push", false, true, false},
+		{"nightly", "success", "success", "refs/heads/master", "schedule", false, true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := publishCondition(t, job.If, tc.cancelled, tc.ancestorsSucceeded, tc.build, tc.proof, tc.ref, tc.event)
+			if got != tc.want {
+				t.Fatalf("publish=%v, want %v", got, tc.want)
+			}
+		})
+	}
+}
