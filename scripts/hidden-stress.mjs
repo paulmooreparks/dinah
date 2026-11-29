@@ -14,7 +14,7 @@ export function selectedChecks(filter, manifest) {
 export function retainEvidence(source, target, name) {
   if (lstatSync(source).isSymbolicLink()) throw Error('Evidence source must not be a link.');
   mkdirSync(target, { recursive: true });
-  for (const [from, to] of [['wrapper.log','wrapper.log'], [name+'.log',name+'.log'], ...['receipt.json','failure-page.txt','desktop.log'].map(f => [join(name,f),f])]) {
+  for (const [from, to] of [['wrapper.log','wrapper.log'], [name+'.log',name+'.log'], ...['receipt.json','failure-page.txt','desktop.log','agent.jsonl'].map(f => [join(name,f),f])]) {
     const file = join(source,from);
     if (from.includes(sep) && existsSync(join(source,name)) && lstatSync(join(source,name)).isSymbolicLink()) throw Error('Evidence directory must not be a link.');
     if (existsSync(file)) {
