@@ -360,7 +360,8 @@ func (v workspaceVFS) list(path string, start, limit int) (MountPage, error) {
 		for _, source := range target.record.Sources {
 			child := target
 			child.source = source
-			items = append(items, mountResourceItem(child, workspaceSourceResource(target.record, source)))
+			item, _ := v.service.sourceRootItem(target.record, source)
+			items = append(items, mountResourceItem(child, item))
 		}
 	}
 	sort.Slice(items, func(i, j int) bool { return items[i].Path < items[j].Path })
@@ -411,7 +412,8 @@ func (v workspaceVFS) stat(path string) (MountItem, error) {
 	// A source of a kind this build does not know, and a local folder that
 	// is not on the computer, are described as the source's own row is.
 	if target.ref.Path == "" && target.record.ID != "" && (target.source.Kind != "local-folder" || !folderExists(target.source.Path)) {
-		return mountResourceItem(target, workspaceSourceResource(target.record, target.source)), nil
+		item, _ := v.service.sourceRootItem(target.record, target.source)
+		return mountResourceItem(target, item), nil
 	}
 	if target.source.Kind != "local-folder" {
 		item, err := v.service.statProvider(target.record, *target.ref, target.source)

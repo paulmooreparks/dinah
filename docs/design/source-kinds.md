@@ -27,6 +27,8 @@ The Files applet, the Workspace pane and the mount paths agents and the Terminal
 
 Listing is paged in memory from the provider's whole listing of one folder, with folders before documents and files, by title. The local folder keeps its own path, which opens each entry under its root and governs agents' reads.
 
+A provider source's root advertises `Creates` when its resolved provider implements `resource.DocumentCreator`. Source listings, mount listings and root lookups use one calculation, so Save As receives the same capability through each path. A source whose provider cannot be resolved remains listed without creation support; a direct provider lookup still reports the resolution error. Regression coverage uses neutral creating, read-only and failing providers across all three paths and direct root lookups.
+
 ### Listings Load Whole
 
 Paul ruled on 24 November 2026 that no view offers "Load More". A real file system never shows one, so every window of Dinah lists a folder whole. The pages of `ListWorkspaceMounts` and `ListWorkspaceMountsExpected` stay, since a page bounds each call, but the page fetches every page itself. A page may hold up to 1000 entries (`maxListPage`). Each call to a source other than a folder on the computer lists the whole folder on the source's side and returns a part of it, so the number of calls is what a long listing costs. The applet actions that list for agents keep their limit of 100.

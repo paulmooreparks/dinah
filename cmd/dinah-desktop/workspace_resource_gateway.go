@@ -78,7 +78,8 @@ func (v workspaceVFS) sourceRoots(workspaceID string) (ResourcePage, error) {
 	for _, record := range v.records() {
 		if record.ID == workspaceID {
 			for _, source := range record.Sources {
-				page.Entries = append(page.Entries, workspaceSourceResource(record, source))
+				item, _ := v.service.sourceRootItem(record, source)
+				page.Entries = append(page.Entries, item)
 			}
 			return page, nil
 		}
