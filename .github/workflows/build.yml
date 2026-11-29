@@ -67,7 +67,7 @@ jobs:
 
   vulnerabilities:
     needs: plan
-    if: needs.plan.outputs.reuse != 'true' && needs.plan.outputs.vulnerabilities == 'true'
+    if: needs.plan.outputs.vulnerabilities == 'true'
     name: Check called vulnerabilities on ${{ matrix.goos }}/${{ matrix.goarch }}
     strategy:
       fail-fast: false
@@ -202,7 +202,6 @@ jobs:
 
   go-tests:
     needs: plan
-    if: needs.plan.outputs.reuse != 'true'
     name: Run the full Go suite
     runs-on: windows-latest
     defaults:
@@ -425,7 +424,7 @@ jobs:
 
   build:
     name: Build ${{ matrix.name }}
-    needs: [plan, test-gate]
+    needs: [plan, test-gate, vulnerabilities, guards, guards-linux, go-tests, browser, cold-start]
     if: always() && needs.test-gate.result == 'success' && github.ref == 'refs/heads/master' && github.event_name != 'schedule'
     strategy:
       fail-fast: false

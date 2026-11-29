@@ -39,9 +39,15 @@ try {
     & (Join-Path $PSScriptRoot 'ci-plan.ps1')
     if ($LASTEXITCODE -ne 0) { throw 'A completed plan must return zero, including a proof miss.' }
     $output = Get-Content $env:GITHUB_OUTPUT -Raw
+    if ($output -notmatch '(?m)^vulnerabilities=true\s*$') { throw 'Every master run must scan, including reused trees.' }
     $want = if ($scenario -eq 'same-tree') {'true'} else {'false'}
     if ($output -notmatch "(?m)^reuse=$want\s*$") { throw "Unexpected reuse result for $scenario : $output" }
   }
+  $env:GITHUB_REF = 'refs/heads/gate/test'
+  $env:GITHUB_OUTPUT = Join-Path $root 'gate.txt'
+  & (Join-Path $PSScriptRoot 'ci-plan.ps1')
+  $output = Get-Content $env:GITHUB_OUTPUT -Raw
+  if ($output -notmatch '(?m)^vulnerabilities=false\s*$' -or $output -notmatch '(?m)^reuse=false\s*$') { throw 'An unchanged gate branch must not force scans or reuse master proofs.' }
   'PASS same-tree reuse, different-tree fallback and foreign-repository rejection with no hosted run'
 } finally {
   $absolute = [IO.Path]::GetFullPath($root)

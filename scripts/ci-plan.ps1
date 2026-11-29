@@ -8,6 +8,7 @@ function Read-Api([string]$Endpoint) {
 }
 $policy = (& node (Join-Path $PSScriptRoot 'ci-policy.mjs')) | ConvertFrom-Json
 if ($LASTEXITCODE -ne 0) { throw 'Change selection failed.' }
+if ($env:GITHUB_REF -eq 'refs/heads/master') { $policy.vulnerabilities = $true }
 $tree = (& git rev-parse 'HEAD^{tree}').Trim()
 if ($LASTEXITCODE -ne 0 -or $tree -notmatch '^[a-f0-9]{40}$') { throw 'The checked-out tree is unavailable.' }
 $extension = Read-Api 'repos/paulmooreparks/dinah-extension-go/commits/main'
