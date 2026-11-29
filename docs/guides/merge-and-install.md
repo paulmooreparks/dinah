@@ -41,7 +41,7 @@ Table 1 lists the steps for one merge, in order. Every step must succeed before 
 | 6. Covering tests | `pwsh scripts/go-gate.ps1 <the packages the merge changes> -count=1`, and in `cmd/dinah-desktop/frontend/e2e`: `pwsh ./run.ps1 -Only <suites>` | Exit 0, and every listed suite reports `ok`. |
 | 7. Full checks on GitHub | `git push origin HEAD:refs/heads/gate/<branch>`, `gh workflow run build.yml -R paulmooreparks/dinah --ref gate/<branch>`, then `gh run watch <id> -R paulmooreparks/dinah --exit-status` | Every job of the run succeeds on the merged commit. |
 | 8. Push | `git push origin master`, then `git fetch origin` and compare `git rev-parse HEAD` with `git rev-parse origin/master` | The two hashes are equal. |
-| 9. Install | `CGO_ENABLED=0 go run ./cmd/dinah install`, then add a row to the install record | The last line says where it installed, and the record's new row gives the commit installed before and now. |
+| 9. Install | `CGO_ENABLED=0 go run ./cmd/dinah install`, then add a row to the install record | The start-up check passes, the last line says where it installed, and the record's new row gives the commit installed before and now. |
 | 10. The fork | The fork's own guide | The fork's guide says. |
 | 11. Report | The full report sent directly to Software Director, a reply to the handover, a post in #Dinah Desktop Team, and a short note to Paul in the integrator's own chat | The report gives every guard result, and the lead knows it may remove its worktree and branch. |
 
@@ -109,6 +109,8 @@ On 29 November 2026, Paul approved the shared file exemption: "Yes, skip vendore
 ## How an install works
 
 `CGO_ENABLED=0 go run ./cmd/dinah install` builds the command-line program and the window program (with the `desktop,production` tags) and places them in `%LOCALAPPDATA%\Programs\Dinah` (the user program-files folder on other systems). It then runs the new window program with `--install`, which registers the Start menu entry, the document applications this product's profile asks for, and the user `PATH`. A running program cannot be overwritten, so the installer renames it to `<program>.old-<timestamp>` and puts the new file in its place. Paul's window keeps running the old build until he restarts it.
+
+Before it replaces anything, the installer starts the newly built window program hidden, with a scratch home, and runs the existing cold-start check against it. Only an exit with a passing receipt lets the install go on. A failed check leaves both installed programs untouched and keeps the build and its evidence, and the integrator reports it as a held fix. The check needs the Node, PowerShell and Playwright test prerequisites, and the installer refuses to replace anything without them. docs/design/install-startup-check.md describes the check.
 
 The installer keeps the newest set-aside copy of each program and removes older ones, both at the end of an install and when the window starts. `docs/design/set-aside-programs.md` has the rules. No document describes putting a set-aside copy back into use, so the recovery below never does that. Never make hand copies of the programs before an install; the installer keeps its own fallback, and hand copies (`.before-<label>-<date>`) are never removed automatically.
 
