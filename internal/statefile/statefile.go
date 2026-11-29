@@ -377,6 +377,18 @@ func Update(path string, change func(previous []byte) ([]byte, error)) error {
 	return UpdateWithLock(path, path, change)
 }
 
+// WithLock serializes a protocol spanning several state files. The callback may
+// use Read and Write, but must not acquire this same lock again. All participants
+// in the protocol must use the same lockPath before accessing any of its files.
+func WithLock(lockPath string, run func() error) error {
+	unlock, err := lock(lockPath)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	return run()
+}
+
 // UpdateWithLock is Update with the lock taken on lockPath's lock file
 // rather than path's, for a file kept in a folder the person works in, such
 // as a document's Working Material, where a lock file would be clutter. Every

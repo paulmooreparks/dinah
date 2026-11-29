@@ -159,6 +159,14 @@ An operation runs its steps in a fixed order, and each step writes its intent be
 
 The chat steps run under a task host task whose scope is the new workspace. That task can begin only after step 2 has a receipt, while the person confirmed the whole plan before step 1. The service's `Confirm` hook therefore accepts the team steps' review only when every permit in it appears in the plan the person already confirmed for this operation. Paul approved that rule on 28 November 2026 (Decisions, item 1).
 
+### Source Identity During Updates
+
+A label-only change keeps the attached source's ID; its public alias follows the changed label under the existing namespace rules. A change to the locator or source kind creates a new source ID and replaces the old attachment atomically. When the label is unchanged, the mount alias stays. A local alias-ordering key survives the replacement, so equal-label sources retain their suffixes even though the routing ID changes. A simultaneous label change follows the existing label-based alias policy. The old source ID becomes invalid. A resource opened against that old ID therefore fails its identity check instead of saving to the replacement destination. The operation emits the existing source-removal and source-attachment notifications after the registry write.
+
+The replacement and the template item's source ID, intended-field revision and operation receipt are written in the same registry transaction. Resume uses that receipt to establish that the replacement happened, including when a later personal edit or removal changed what is currently attached. Without that receipt, matching a locator alone cannot prove that a planned rename or replacement completed. An unchanged prior source can be retried only after the remaining plan is confirmed; any other unproved outcome remains unknown.
+
+The person must select a source change explicitly. The default keeps the current attachment, and personal sources remain outside template ownership. These rules apply to the Stage A host calls and are part of the contract downstream callers integrate against.
+
 ### Stock Files and Conflicts
 
 A stock file is classified in the plan and checked again at the moment of writing. A file that exists is never replaced unless the person chose to replace it and its SHA-256 still matches the plan.

@@ -246,11 +246,12 @@ type App struct {
 
 	hmu sync.Mutex // the history file
 
-	appletMu      sync.Mutex
-	appletHost    *host.Service
-	taskServices  taskServiceState
-	serviceChats  serviceChatState
-	taskQuestions taskQuestionState
+	appletMu            sync.Mutex
+	appletHost          *host.Service
+	taskServices        taskServiceState
+	serviceChats        serviceChatState
+	taskQuestions       taskQuestionState
+	workspaceOperations workspaceOperationState
 
 	// notices are the operating system's notifications (host_notices.go).
 	notices hostNotices

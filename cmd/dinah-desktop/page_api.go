@@ -69,7 +69,8 @@ var pageMethods = func() map[string]pageMethodClass {
  ChatEvents ChatStates BeginChatOpen OpenShow PostShow CloseShow StandaloneApplications OpenStandalone
  ChatHistory ChatImageInput ChatWindows HostLocale ModelPrices Notifications
  InstalledPackages OldAttachments PlanPackages PlanPersonalPackages PlanRemovePackages PlanWorkspaceExport PlanWorkspaceImport RestartToUpdate PauseAndRestart`)
-	list(pageWork, `
+	list(pageQuery, `PlanWorkspaceOperation ReadWorkspaceOperation ListWorkspaceOperations`)
+	list(pageWork, `BeginWorkspaceOperation StopWorkspaceOperation ResumeWorkspaceOperation
  AcknowledgeMention
  ApplyOrgChartAction RemoveChats RestoreRemovedChat DeleteRemovedChat EmptyChatRecycleBin
  RemoveSetAsidePrograms
