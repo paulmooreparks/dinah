@@ -45,6 +45,9 @@ func readBatch(ctx context.Context, reader resource.BlobReader, rows []TemplateI
 		if ctx.Err() != nil {
 			return empty, nil, ctx.Err()
 		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return empty, nil, err
+		}
 		return fail(TemplateInventoryFile{}, "stale_inventory", "The workspace or inventory changed. Refresh the inventory and confirm again.")
 	}
 	files := make([]WorkspaceTemplateBytes, 0, len(rows))
@@ -57,6 +60,9 @@ func readBatch(ctx context.Context, reader resource.BlobReader, rows []TemplateI
 		if err != nil {
 			if ctx.Err() != nil {
 				return empty, nil, ctx.Err()
+			}
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return empty, nil, err
 			}
 			if errors.Is(err, resource.ErrNotFound) {
 				return fail(row, "file_missing", "The selected file is no longer available.")
@@ -81,6 +87,9 @@ func readBatch(ctx context.Context, reader resource.BlobReader, rows []TemplateI
 	if err := verify(ctx); err != nil {
 		if ctx.Err() != nil {
 			return empty, nil, ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return empty, nil, err
 		}
 		return fail(TemplateInventoryFile{}, "stale_inventory", "The workspace or inventory changed. Refresh the inventory and confirm again.")
 	}
