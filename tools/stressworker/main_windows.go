@@ -35,7 +35,7 @@ type accounting struct {
 }
 
 func run(s spec) (out outcome, err error) {
-	if s.Milliseconds <= 0 || s.Milliseconds > 3600000 {
+	if s.Milliseconds <= 0 || s.Milliseconds > float64((24*time.Hour)/time.Millisecond) {
 		return out, fmt.Errorf("invalid worker budget")
 	}
 	job, err := windows.CreateJobObject(nil, nil)
@@ -101,7 +101,7 @@ func run(s spec) (out outcome, err error) {
 	cancel := make(chan struct{})
 	go func() {
 		var b [1]byte
-		if n, _ := os.Stdin.Read(b[:]); n > 0 {
+		if n, err := os.Stdin.Read(b[:]); n > 0 || err != nil {
 			close(cancel)
 		}
 	}()

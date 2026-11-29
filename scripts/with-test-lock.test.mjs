@@ -1,0 +1,91 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { spawn } from 'node:child_process';
+import { mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join,resolve } from 'node:path';
+const script=resolve('scripts/with-test-lock.ps1');
+function run(args,options={}) {
+ return new Promise((done,reject)=>{
+  const child=spawn('pwsh',['-NoProfile','-File',script,...args],{windowsHide:true,...options,stdio:['ignore','pipe','pipe']});
+  let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);
+  const timer=setTimeout(()=>{child.kill();reject(Error('wrapper did not finish: '+output));},30000);
+  child.once('error',reject);child.once('close',code=>{clearTimeout(timer);done({code,output});});
+ });
+}
+function fixture(){return mkdtempSync(join(tmpdir(),'dinah-lock-limit-'));}
+
+test('hung owned tree reaches limit, releases its lock and preserves unrelated process',async()=>{
+ const dir=fixture(),pidfile=join(dir,'pids.json'),lock=join(dir,'lock');
+ const unrelated=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'});
+ try{
+  const child=join(dir,'hung.cjs');
+  writeFileSync(child,`const {spawn}=require('node:child_process');const fs=require('node:fs');const c=spawn(process.execPath,['-e','setInterval(()=>{},1000)'],{windowsHide:true,stdio:'ignore'});fs.writeFileSync(process.argv[2],JSON.stringify([process.pid,c.pid]));setInterval(()=>{},1000);`);
+  const result=await run(['-LockPath',lock,'-HoldMinutes','0.03',process.execPath,child,pidfile]);
+  assert.notEqual(result.code,0);assert.match(result.output,/lock hold limit reached/i);assert(existsSync(pidfile),result.output);
+  for(const pid of JSON.parse(readFileSync(pidfile)))assert.throws(()=>process.kill(pid,0));
+  assert.doesNotThrow(()=>process.kill(unrelated.pid,0));
+  const next=await run(['-LockPath',lock,process.execPath,'-e','process.exit(0)']);assert.equal(next.code,0,next.output);
+ }finally{unrelated.kill();rmSync(dir,{recursive:true,force:true});}
+});
+
+test('normal command preserves arguments, working directory, environment and exit code',async()=>{
+ const dir=fixture();try{
+  const receipt=join(dir,'receipt.json'),child=join(dir,'normal.cjs');
+  writeFileSync(child,`require('node:fs').writeFileSync(process.argv[2],JSON.stringify({args:process.argv.slice(3),cwd:process.cwd(),env:process.env.LOCK_FIXTURE}));process.exit(7);`);
+  const result=await run(['-LockPath',join(dir,'lock'),process.execPath,child,receipt,'-e','two words','literal $value'],{cwd:dir,env:{...process.env,LOCK_FIXTURE:'inherited'}});
+  assert.equal(result.code,7,result.output);assert.deepEqual(JSON.parse(readFileSync(receipt)),{args:['-e','two words','literal $value'],cwd:dir,env:'inherited'});
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('caller can raise a short hold limit for a known longer command',async()=>{
+ const dir=fixture();try{
+  const result=await run(['-LockPath',join(dir,'lock'),'-HoldMinutes','0.08',process.execPath,'-e','setTimeout(()=>process.exit(0),2200)']);
+  assert.equal(result.code,0,result.output);assert.doesNotMatch(result.output,/lock hold limit reached/i);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a script file runs in the child with its arguments and exit code',async()=>{
+ const dir=fixture();try{
+  const child=join(dir,'script.ps1'),receipt=join(dir,'receipt.txt');
+  writeFileSync(child,'param($Receipt,$Value)\n[IO.File]::WriteAllText($Receipt,$Value)\nexit 9\n');
+  const result=await run(['-LockPath',join(dir,'lock'),child,receipt,'two words']);
+  assert.equal(result.code,9,result.output);assert.equal(readFileSync(receipt,'utf8'),'two words');
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('default policy is twenty minutes and rejects session-changing commands',async()=>{
+ assert.match(readFileSync(script,'utf8'),/\$holdMinutes\s*=\s*20/);
+ const dir=fixture();try{const result=await run(['-LockPath',join(dir,'lock'),'Set-Location',dir]);assert.notEqual(result.code,0);assert.match(result.output,/external program or script/i);}finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('nested wrapper borrows the ticket and leaves the outer lease held',async()=>{
+ const dir=fixture();try{
+  const lock=join(dir,'lock'),receipt=join(dir,'borrow.json'),child=join(dir,'nested.ps1');
+  const library=resolve('cmd/dinah-desktop/frontend/e2e/lib/browser-lock.ps1').replaceAll("'","''");
+  writeFileSync(child,`param($Wrapper,$Lock,$Node,$Receipt)
+& pwsh -NoProfile -File $Wrapper -LockPath $Lock -HoldMinutes 0.08 $Node -e "require('node:fs').writeFileSync(process.argv[1],JSON.stringify({ticket:process.env.DINAH_BROWSER_TEST_TICKET}))" $Receipt
+if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
+. '${library}'
+if (-not (Test-DinahBrowserTicket $Lock $env:DINAH_BROWSER_TEST_TICKET)) {exit 8}
+`);
+  const result=await run(['-LockPath',lock,'-HoldMinutes','0.2','pwsh','-NoProfile','-File',child,script,lock,process.execPath,receipt]);
+  assert.equal(result.code,0,result.output);assert(JSON.parse(readFileSync(receipt)).ticket);
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('wrapper exit closes its supervisor pipe and ends only the owned tree',async()=>{
+ const dir=fixture(),pids=join(dir,'pids.json'),lock=join(dir,'lock');
+ let wrapper;
+ try{
+  const child=join(dir,'child.cjs');
+  writeFileSync(child,`require('node:fs').writeFileSync(process.argv[2],JSON.stringify([process.pid]));setInterval(()=>{},1000);`);
+  wrapper=spawn('pwsh',['-NoProfile','-File',script,'-LockPath',lock,process.execPath,child,pids],{windowsHide:true,stdio:['ignore','ignore','ignore']});
+  const exited=new Promise(done=>wrapper.once('close',done));
+  const until=async fn=>{const end=Date.now()+15000;while(!fn()){if(Date.now()>end)throw Error('owned process condition did not settle');await new Promise(done=>setTimeout(done,20));}};
+  await until(()=>existsSync(pids));
+  const owned=JSON.parse(readFileSync(pids));wrapper.kill();await exited;
+  await until(()=>owned.every(pid=>{try{process.kill(pid,0);return false;}catch{return true;}}));
+  const next=await run(['-LockPath',lock,process.execPath,'-e','process.exit(0)']);assert.equal(next.code,0,next.output);
+ }finally{if(wrapper?.exitCode===null)wrapper.kill();rmSync(dir,{recursive:true,force:true});}
+});
