@@ -227,7 +227,7 @@ def pin(pudl, bundled):
     need(version(pudl)[:2] == version(bundled)[:2], 'PUDL major.minor differs from the applet release pin')
 
 
-def prepare(library, requested, root, scratch, records):
+def prepare(library, requested, root, scratch, records, paired=False, pudl_payload=None):
     repo, tag = REPOS[library], 'v' + requested
     meta = release(repo, tag); meta['_repo'] = repo
     commit = tag_commit(repo, tag)
@@ -246,7 +246,8 @@ def prepare(library, requested, root, scratch, records):
         need(status == manifest_status, 'PUDL must attest both archive and distribution manifest')
         expected = {name[5:]: row for name, row in listed.items()}
         unpack(archive, expected, payload, prefix='pudl-' + requested + '/dist/', sri=True)
-        pin(requested, records['yavc']['pudlVersion'])
+        if not paired:
+            pin(requested, records['yavc']['pudlVersion'])
         (payload / 'VERSION').write_bytes((requested + '\n').encode('utf-8'))
         need(aggregate(tree_rows(payload, ('VERSION',))) == aggregate([dict(row, path=name) for name, row in expected.items()]), 'Extracted distribution differs')
         records['pudlAttestationRequired'] |= status == 'verified'
@@ -272,10 +273,15 @@ def prepare(library, requested, root, scratch, records):
     need(aggregate(manifest['files']) == manifest['digest'] == package['contentDigest'] and len(listed) == package['fileCount'], 'Applet aggregate digest mismatch')
     unpack(archive, listed, payload, extra=manifest_file.read_bytes())
     pudl_version = release_record['pudl']['version']; pin(records['pudl']['version'], pudl_version)
+    if paired:
+        need(records['pudl']['version'] == pudl_version, 'Combined adoption requires the exact bundled PUDL version')
     if records['pudl']['version'] == pudl_version:
-        current = {r['path']: r for r in tree_rows(root / (FRONT + 'pudl'), ('VERSION',))}
+        current = {r['path']: r for r in tree_rows(pudl_payload if paired else root / (FRONT + 'pudl'), ('VERSION',))}
         packaged = {name[5:]: dict(row, path=name[5:]) for name, row in listed.items() if name.startswith('pudl/')}
         need(current == packaged, 'Equal PUDL versions require identical distribution bytes')
+        if paired:
+            need(all((pudl_payload / name).read_bytes() == (payload / 'pudl' / name).read_bytes() for name in current),
+                 'Combined PUDL payload bytes differ')
     (payload / 'manifest.json').write_bytes(manifest_file.read_bytes())
     old = records['yavc']['digest']; new = manifest['digest']
     for file in list(payload.iterdir()):
@@ -380,28 +386,33 @@ def write_records(stage, records, library, requested, meta, commit, status, new_
             'See `frontend/YAVC.md`, `frontend/PUDL.md` and `frontend/upstream-releases.json` under `cmd/dinah-desktop` for the release records.')
 
 
-def stage_update(root, scratch, payload, records, library, requested, meta, commit, status, new_digest):
+def stage_updates(root, scratch, updates, records):
     stage = scratch / 'checkout'
     run(['git', 'clone', '--quiet', '--shared', root, stage])
     extension = root.parent / 'dinah-extension-go'
     need(extension.is_dir(), 'The local extension source is required to generate notices')
     need(not git(extension, 'status', '--porcelain', '--untracked-files=no'), 'Extension source has tracked changes')
     run(['git', 'clone', '--quiet', '--shared', extension, scratch / 'dinah-extension-go'])
-    destinations = (FRONT + 'pudl', 'internal/web/static/pudl') if library == 'pudl' else (FRONT + 'yavc',)
-    for name in destinations:
-        replace_tree(stage / name, payload, stage)
-    write_records(stage, records, library, requested, meta, commit, status, new_digest)
-    if library == 'pudl':
-        expected = tree_rows(payload)
-        need(all(tree_rows(stage / name) == expected for name in destinations), 'Copied PUDL bundle differs from verified payload')
-        manifest = load((scratch / ('pudl-' + requested + '-dist-manifest.json')).read_bytes())
-        for destination in destinations:
-            for row in manifest['files']:
-                file = stage / destination / row['path'][5:]
-                need('sha384-' + base64.b64encode(hashlib.sha384(file.read_bytes()).digest()).decode('ascii') == row['integrity'], 'Copied PUDL SHA-384 differs')
-    else:
-        need(tree_rows(stage / destinations[0]) == tree_rows(payload), 'Copied applet bundle differs from verified payload')
-    run(['git', 'add', '--', *destinations, RECORD, CONTENT, DIGEST_TEST, FRONT + 'PUDL.md', FRONT + 'YAVC.md'], cwd=stage)
+    all_destinations = []
+    for update in updates:
+        library, requested, payload, old, new_digest, status, meta, commit, artifact_dir = update
+        destinations = (FRONT + 'pudl', 'internal/web/static/pudl') if library == 'pudl' else (FRONT + 'yavc',)
+        for name in destinations:
+            replace_tree(stage / name, payload, stage)
+        if library == 'pudl':
+            expected = tree_rows(payload)
+            need(all(tree_rows(stage / name) == expected for name in destinations), 'Copied PUDL bundle differs from verified payload')
+            manifest = load((artifact_dir / ('pudl-' + requested + '-dist-manifest.json')).read_bytes())
+            for destination in destinations:
+                for row in manifest['files']:
+                    file = stage / destination / row['path'][5:]
+                    need('sha384-' + base64.b64encode(hashlib.sha384(file.read_bytes()).digest()).decode('ascii') == row['integrity'], 'Copied PUDL SHA-384 differs')
+        else:
+            need(tree_rows(stage / destinations[0]) == tree_rows(payload), 'Copied applet bundle differs from verified payload')
+        all_destinations.extend(destinations)
+    for library, requested, payload, old, new_digest, status, meta, commit, artifact_dir in updates:
+        write_records(stage, records, library, requested, meta, commit, status, new_digest)
+    run(['git', 'add', '--', *all_destinations, RECORD, CONTENT, DIGEST_TEST, FRONT + 'PUDL.md', FRONT + 'YAVC.md'], cwd=stage)
     env = dict(os.environ, GOPROXY='off', GOTOOLCHAIN='auto', GOFLAGS='-mod=readonly', GOWORK='off')
     run(['go', 'run', './tools/notices'], cwd=stage, env=env)
     run(['git', 'add', '--', *NOTICES], cwd=stage)
@@ -433,36 +444,59 @@ def apply_update(root, stage, changed):
     run(['git', 'diff', '--cached', '--check'], cwd=root)
 
 
+def adopt(root, library, requested, yavc_version=None, dry_run=False):
+    need((library == 'pudl+yavc') == (yavc_version is not None),
+         'YavcVersion is required only for combined adoption')
+    head = preflight(root)
+    records = read_records(root)
+    previous = {name: record['version'] for name, record in records.items() if name in REPOS}
+    cli = run(['gh', '--version']).decode('utf-8')
+    found = re.match(r'gh version (\d+)\.(\d+)\.(\d+)\b', cli)
+    need(found and tuple(map(int, found.groups())) >= (2, 104, 0), 'GitHub CLI 2.104.0 or later is required')
+    requests = [('pudl', requested), ('yavc', yavc_version)] if library == 'pudl+yavc' else [(library, requested)]
+    for name, value in requests:
+        need(version(value) >= version(records[name]['version']), 'Release downgrade refused')
+    with tempfile.TemporaryDirectory(prefix='dinah-adopt-') as temporary:
+        scratch = Path(temporary)
+        updates, peer = [], None
+        for name, value in requests:
+            artifacts = scratch / name
+            artifacts.mkdir()
+            payload, old, new, status, meta, source_commit = prepare(
+                name, value, root, artifacts, records, paired=library == 'pudl+yavc', pudl_payload=peer)
+            updates.append((name, value, payload, old, new, status, meta, source_commit, artifacts))
+            if name == 'pudl':
+                peer = payload
+        stage, changed = stage_updates(root, scratch, updates, records)
+        receipt = {'library': library, 'version': requested, 'commit': None, 'files': changed}
+        if library == 'pudl+yavc':
+            receipt.update(yavcVersion=yavc_version, previous=previous,
+                           digestOld={u[0]: u[3] for u in updates}, digestNew={u[0]: u[4] for u in updates},
+                           attestation={u[0]: u[5] for u in updates})
+        else:
+            receipt.update(previous=previous[library], digestOld=old, digestNew=new, attestation=status)
+        need(preflight(root) == head, 'Checkout moved during release verification')
+        if not dry_run and changed:
+            apply_update(root, stage, changed)
+            title = ('Adopt PUDL ' + requested + ' and Yavc.App ' + yavc_version if library == 'pudl+yavc'
+                     else 'Adopt ' + ('PUDL' if library == 'pudl' else 'Yavc.App') + ' ' + requested)
+            body = '\n\n'.join(u[6]['url'] + '\nGitHub attestation: ' + u[5] + '.' for u in updates)
+            message = scratch / 'commit.txt'; message.write_text(title + '\n\n' + body + '\n', encoding='utf-8')
+            run(['git', 'commit', '--file', message], cwd=root)
+            receipt['commit'] = git(root, 'rev-parse', 'HEAD')
+        return receipt
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--library', choices=REPOS, required=True)
+    parser.add_argument('--library', choices=(*REPOS, 'pudl+yavc'), required=True)
     parser.add_argument('--version', required=True)
+    parser.add_argument('--yavc-version')
     parser.add_argument('--dry-run', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     need(Path.cwd().resolve() == root, 'Run the command from the repository root')
-    head = preflight(root)
-    records = read_records(root)
-    cli = run(['gh', '--version']).decode('utf-8')
-    found = re.match(r'gh version (\d+)\.(\d+)\.(\d+)\b', cli)
-    need(found and tuple(map(int, found.groups())) >= (2, 104, 0), 'GitHub CLI 2.104.0 or later is required')
-    need(version(args.version) >= version(records[args.library]['version']), 'Release downgrade refused')
-    with tempfile.TemporaryDirectory(prefix='dinah-adopt-') as temporary:
-        scratch = Path(temporary)
-        payload, old, new, status, meta, source_commit = prepare(args.library, args.version, root, scratch, records)
-        stage, changed = stage_update(root, scratch, payload, records, args.library, args.version, meta, source_commit, status, new)
-        receipt = {'library': args.library, 'version': args.version,
-                   'previous': read_records(root)[args.library]['version'], 'commit': None,
-                   'digestOld': old, 'digestNew': new, 'attestation': status, 'files': changed}
-        need(preflight(root) == head, 'Checkout moved during release verification')
-        if not args.dry_run and changed:
-            apply_update(root, stage, changed)
-            title = 'Adopt ' + ('PUDL' if args.library == 'pudl' else 'Yavc.App') + ' ' + args.version
-            body = meta['url'] + '\n\nGitHub attestation: ' + status + '.'
-            message = scratch / 'commit.txt'; message.write_text(title + '\n\n' + body + '\n', encoding='utf-8')
-            run(['git', 'commit', '--file', message], cwd=root)
-            receipt['commit'] = git(root, 'rev-parse', 'HEAD')
-        print(json.dumps(receipt, separators=(',', ':')))
+    print(json.dumps(adopt(root, args.library, args.version, args.yavc_version, args.dry_run), separators=(',', ':')))
 
 
 if __name__ == '__main__':
