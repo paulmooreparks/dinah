@@ -1151,8 +1151,33 @@
               "null"
             ],
             "description": "Null when no document is drawn."
+          },
+          "placeUsed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the place given as data-docs-position at the start was used: true when the instance opened there, false when the text it named is no longer in the document or the string could not be read, and null when none was given or it has not been tried yet."
           }
         }
+      },
+      "capabilities": [],
+      "changes": "none",
+      "replay": "pure"
+    },
+    {
+      "ref": "yavc.docs/settled@1",
+      "title": "Wait Until the Document Has Settled",
+      "description": "Answers when Docs has no work put off: the page's text has reached the Markdown, the page has been read again after a change to the text, the Document view's layout has stopped changing, and Split has shown the last selection in the other pane. It changes nothing. It does not answer while the page is hidden.",
+      "live": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {}
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {}
       },
       "capabilities": [],
       "changes": "none",

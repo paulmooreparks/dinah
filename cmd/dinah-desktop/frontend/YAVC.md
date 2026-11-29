@@ -1,14 +1,20 @@
 # yavc.app content release
 
+<!-- upstream-adoption:start -->
+The current applet release is v0.2.126. Its bundled PUDL version is 0.112.0; the host supplies 0.112.0.
+
+Equal versions require identical PUDL bytes. A patch difference requires the same major and minor versions. Release provenance and attestation status are retained in `upstream-releases.json`; product checks and installation are separate.
+<!-- upstream-adoption:end -->
+
 `yavc/` holds the portable Editor, Docs, Diagrams and Slides applets from yavc.app, as one release set, unchanged. The plan for adopting them is [docs/design/content-applets.md](../../../docs/design/content-applets.md).
 
 | Item | Value |
 | --- | --- |
 | Producer | https://github.com/paulmooreparks/yavc.app |
-| Release | v0.2.125, commit `9754cb632d8d245155a6b1db00cc47780bdbbe57`, downloaded from the release's assets (`yavc-content-v0.2.125.zip`, SHA-256 `95991aea702f7e3bb64b45325f91cd9ad1ac85cfdb9369b2b9c250ea6bf084a1`), checked with yavc.app's `scripts/release_record.py` against the release record pinned on the bus (SHA-256 `2a1a50f8687a7830f4e05f02d624e9ce6d99070b434580565314594128383e08`) and against GitHub's build attestation |
-| Manifest digest | `f62ff278144b260323068277bc75715a868caabfdd7e3d3496c4f93f34825a3b` |
-| Applets | Editor 46.37.57, Docs 1.37.57, Diagrams 0.46.15, Slides 0.65.10 |
-| PUDL | 0.112.0, the release used to build these applets |
+| Release | v0.2.126, commit `88c8a635e4b0f4a34f520b1e644f880e0982f136`, [release](https://github.com/paulmooreparks/yavc.app/releases/tag/v0.2.126); GitHub attestation verified |
+| Manifest digest | `8ba884191a0dc1c31dbc9f5439fe0e580e60f2a83f07b79f8d87b24bee84abae` |
+| Applets | Editor 46.37.66, Docs 1.37.68, Diagrams 0.46.16, Slides 0.65.10 |
+| PUDL | 0.112.0 at applet build; host 0.112.0 |
 
 The release's own `manifest.json` is kept beside it. Dinah ships the release's `content/`, `support/` and `LICENSE`. It leaves out the release's `pudl/`, because the applets load Dinah's copy, and its demonstration hosts (`lab/`, `workspace-lab/`) with their `go.mod` and `go.sum`. `yavc_release_test.go` checks the aggregate digest, and the length and SHA-256 of every file, against Dinah's tree. The PUDL release in the table is compared with `pudl/VERSION`. Their major and minor versions must match. Equal versions also require every bundled PUDL file to match byte for byte; different patch versions do not use the applet release's PUDL hashes. Independent PUDL adoption still verifies the upstream distribution before replacement, and the editor and document smoke suites cover the temporary patch difference.
 

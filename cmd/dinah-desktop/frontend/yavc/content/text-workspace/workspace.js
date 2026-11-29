@@ -983,7 +983,12 @@
             window.yavcUtil.notice(el.tabs, '');
             say('Writing the ' + format.toUpperCase() + ' file…');
             try { var result = await exportDocument(format); download(result.name, result.blob); say('Downloaded ' + result.name + '. ' + result.warnings.join(' ')); }
-            catch (err) { if (err.refusal) { say('Download as ' + format.toUpperCase() + ': ' + err.message, 'warn'); retryButton(false); } else if(err.name!=='AbortError')say('The document could not be exported: ' + err.message, true);else say('Export cancelled.'); }
+            catch (err) { if (err.refusal) {
+                    /* A PDF that cannot be written for right-to-left text can be printed, and the browser's Save as PDF lays it out; a host that has taken Print away gets the plain refusal (decision 192). */
+                    var printable = err.rightToLeft && commandExists('print-document');
+                    say('Download as ' + format.toUpperCase() + ': ' + err.message + (printable ? ' Or print it and choose Save as PDF, which lays Hebrew and Arabic out correctly.' : ''), 'warn');
+                    retryButton(printable && function () { return printDocument(); }, 'Print');
+                } else if(err.name!=='AbortError')say('The document could not be exported: ' + err.message, true);else say('Export cancelled.'); }
         }
 
         /* === Dialogs ====================================================== */
@@ -1447,11 +1452,11 @@
             if(source!==null&&source!==undefined&&unchanged())return liveActions['new@1']({text:source});
         }
         /* A refusal that trying again could change has a Try Again button, which a refusal that it could not change does not. */
-        function retryButton(again) {
+        function retryButton(again, label) {
             var n = el.tabs.previousElementSibling; if (!n || !n.classList.contains('yavc-notice')) { return; }
             n.querySelectorAll('.notice-actions').forEach(function (x) { x.remove(); });
             if (!again) { return; }
-            var actions = document.createElement('div'), button = document.createElement('button'); actions.className = 'notice-actions'; button.type = 'button'; button.className = 'btn'; button.textContent = 'Try Again';
+            var actions = document.createElement('div'), button = document.createElement('button'); actions.className = 'notice-actions'; button.type = 'button'; button.className = 'btn'; button.textContent = label || 'Try Again';
             button.addEventListener('click', function () { again(); }); actions.append(button); n.querySelector('.notice-content').append(actions);
         }
         /* printProblem is the reason the last try printed nothing, for print@1, which must not answer as if it had printed. */
@@ -1476,8 +1481,8 @@
                         await document.fonts.ready;
                         P.fitTables(flow);
                         var frameTitles = P.tagFrames(flow), blocks = P.blocks(flow), layout = P.plan(blocks, page);
-                        if(layout.problem)throw new Error(layout.problem);
-                        if (layout.oversized) { throw new Error('A block is taller than the page. Shorten it or enlarge the page before printing.'); }
+                        /* A page that cannot be laid out is a refusal the person can act on, shown as the other refusals are, in a notice that stays beside the tabs. */
+                        if (layout.problem || layout.oversized) { var tooTall = new Error(layout.problem || 'A block is taller than the page. Shorten it or enlarge the page before printing.'); tooTall.refusal = true; throw tooTall; }
                         var frame = document.createElement('iframe'); frame.className = 'ed-print-frame'; frame.title = 'Document Print'; frame.inert = true; frame.tabIndex = -1; frame.setAttribute('aria-hidden', 'true'); document.body.append(frame); printFrame = frame;
                         var doc = frame.contentDocument;
                         // A static standards-mode shell keeps table typography
@@ -1589,7 +1594,17 @@
             var m = hosted(await mdEngine()), K = await loadKit(), M = await K.macros(), prepared = await M.prepare(m, source, host);
             /* A shared definitions file that cannot be read is said once for each reason, and the document is drawn without it. */
             if (!destroyed && revision === macroRevision && current() === t) { if (prepared.problem && prepared.problem !== t.sharedCodesProblem) { window.yavcUtil.toast(prepared.problem, 'warn'); } t.sharedCodesProblem = prepared.problem || ''; }
-            if (!destroyed && revision === macroRevision && current() === t && view.state.doc.toString() === source) { macroContext = prepared.engine; macroOwner = t; sharedMacros = prepared.shared; }
+            /* Whichever reading is kept and finds the shared definitions of the
+               same document changed asks for the page to be drawn again. The
+               refresh that a change to the file starts used to decide this by
+               itself, comparing the text before and after its own reading, so
+               a Define action or a preview that read the file first left it
+               nothing to compare and the page kept the old definitions. */
+            if (!destroyed && revision === macroRevision && current() === t && view.state.doc.toString() === source) {
+                var sharedChanged = macroOwner === t && sharedMacros !== prepared.shared;
+                macroContext = prepared.engine; macroOwner = t; sharedMacros = prepared.shared;
+                if (sharedChanged) { setTimeout(function () { if (destroyed || current() !== t) { return; } if (pageActive()) { visual.api.textChanged(true); } else if (readsAsPreview()) { schedulePreview(); } }, 0); }
+            }
             return revision === macroRevision ? prepared.engine : m.withMacros(source, macroOwner === t ? sharedMacros : '');
         }
         async function editDefinitions() {
@@ -1659,9 +1674,33 @@
             target.querySelectorAll('[data-critic-raw]').forEach(function(mark){if(mark.querySelector(':scope > .pm-critic-open'))return;var button=document.createElement('button');button.type='button';button.className='btn btn-sm pm-critic-open';button.setAttribute('aria-label','Review annotation');button.title='Review annotation';button.innerHTML='<span class="glyph" data-glyph="comments" aria-hidden="true"></span>';button.addEventListener('click',function(event){event.preventDefault();event.stopPropagation();reviewTools().then(function(controller){return controller.browse(mark.getAttribute('data-critic-raw'));}).catch(function(err){say(err.message,true);});});mark.appendChild(button);});
         }
         function pageActive() { return !!(visual.api && visual.api.active()); }
+        /* === Settled ==========================================================
+           The workspace puts work off: the page's text reaches the text a pause after typing, the page is read again a moment after the text
+           changes, the Document view lays out frame by frame until its layout stops changing, and Split shows a selection in the other pane a
+           moment after it stops moving. Each piece of such work calls busy() when it is put off and the function busy() returned when it is
+           done or cancelled. settled() resolves when none is outstanding and two frames have then been drawn with none starting, which gives the
+           browser the turn in which it reports a change of size made by the last piece of work. The count is the workspace's own bookkeeping,
+           and the promise does not resolve while the page is hidden, since a browser draws no frames then (docs/settled-signal.md). */
+        var settling = { count: 0, waiting: [] };
+        function busy() {
+            var done = false; settling.count++;
+            return function () {
+                if (done) { return; } done = true;
+                if (--settling.count === 0) { var waiting = settling.waiting; settling.waiting = []; waiting.forEach(function (resolve) { resolve(); }); }
+            };
+        }
+        function idle() { return settling.count === 0 ? Promise.resolve() : new Promise(function (resolve) { settling.waiting.push(resolve); }); }
+        function frame() { return new Promise(function (resolve) { requestAnimationFrame(function () { resolve(); }); }); }
+        async function settled() {
+            for (;;) {
+                await idle(); await frame(); await frame();
+                if (settling.count === 0) { return; }
+            }
+        }
         function pageHost() {
             return {
                 signal: styleLifetime.signal,
+                busy: busy,
                 /* The / menu on the page offers the Insert menu's shortcodes. */
                 inserts: function () {
                     var extra = [];
@@ -1765,26 +1804,32 @@
            moved in the text is shown on the page, and one moved on the page is shown in the text, a moment after it stops moving. The page's
            selection is mapped to the text exactly or not at all, and the text's selection is mapped to the page the same way, so no other
            place stands in for one that cannot be mapped. A move that one pane makes in the other is not told back, so the two cannot chase each other. */
-        var mirror = { text: null, page: null, timer: 0, turn: 0, quiet: 0 };
+        var mirror = { text: null, page: null, timer: 0, turn: 0, quiet: 0, held: null };
         function mirrorOn() { return viewMode === 'split' && pageActive() && !!view; }
+        /* The mirror's timer is work that settled() counts. A new move takes the hold before it drops the one of the move it replaces. */
+        function mirrorHold() { var before = mirror.held; mirror.held = busy(); if (before) { before(); } return mirror.held; }
         function mirrorToPage() {
             /* Any change of the text's selection that the mirror did not make is shown, whoever made it: a key, a click, or an action such as Go To or Find Next. */
             if (!mirrorOn()) { return; }
-            clearTimeout(mirror.timer); var turn = ++mirror.turn, tab = current();
+            clearTimeout(mirror.timer); var turn = ++mirror.turn, tab = current(), done = mirrorHold();
             mirror.timer = setTimeout(async function () {
-                if (turn !== mirror.turn || destroyed || !mirrorOn() || current() !== tab) { return; }
-                var main = view.state.selection.main;
-                mirror.page = turn;
-                try { await visual.api.selectAtText(main.from, main.to); } finally { if (mirror.page === turn) { mirror.page = null; } mirror.quiet = Date.now() + 500; }
+                try {
+                    if (turn !== mirror.turn || destroyed || !mirrorOn() || current() !== tab) { return; }
+                    var main = view.state.selection.main;
+                    mirror.page = turn;
+                    /* The half second in which the page's own report of this selection is not told back is counted as work too, so that a
+                       document that has settled follows the next selection made on the page. */
+                    try { await visual.api.selectAtText(main.from, main.to); } finally { if (mirror.page === turn) { mirror.page = null; } mirror.quiet = Date.now() + 500; var quiet = busy(); setTimeout(quiet, 500); }
+                } finally { done(); }
             }, 120);
         }
         function mirrorToText() {
             /* A change of the page's selection is shown in the text whoever made it. While the text has the keyboard, a change that arrives just after the mirror set the page's selection is the
                mirror's own and is not told back, so the two cannot chase each other, and a caret that the page could only show at the start of its line does not move the text's. */
             if (!mirrorOn() || editingPane === 'text' && (mirror.page !== null || Date.now() < mirror.quiet)) { return; }
-            clearTimeout(mirror.timer); var turn = ++mirror.turn, tab = current();
+            clearTimeout(mirror.timer); var turn = ++mirror.turn, tab = current(), done = mirrorHold();
             mirror.timer = setTimeout(async function () {
-                if (turn !== mirror.turn || destroyed || !mirrorOn() || current() !== tab) { return; }
+                if (turn !== mirror.turn || destroyed || !mirrorOn() || current() !== tab) { done(); return; }
                 try {
                     await visual.api.sync();
                     if (turn !== mirror.turn || !mirrorOn() || current() !== tab) { return; }
@@ -1793,7 +1838,7 @@
                     var at = Math.max(0, Math.min(range.from, view.state.doc.length)), to = Math.max(at, Math.min(range.to, view.state.doc.length));
                     mirror.text = turn;
                     try { view.dispatch({ selection: { anchor: at, head: to }, effects: CM.EditorView.scrollIntoView(at, { y: 'nearest' }), userEvent: 'select.mirror' }); } finally { mirror.text = null; }
-                } catch (err) { /* the page changed while it was mapped; the next move maps again */ }
+                } catch (err) { /* the page changed while it was mapped; the next move maps again */ } finally { done(); }
             }, 120);
         }
         function textChangedForPage() {
@@ -1904,10 +1949,8 @@
                 var front = m.front(text), path = ''; (front.entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
                 currentSharedStyle = path ? resolveReference(path, 'stylesheet') : '';
                 await documentStyles.update({ identity: t, inline: m.styles(text).map(function (block) { return block.css; }), stylesheet: currentSharedStyle, reload: reload === true });
-                var oldShared = sharedMacros; await documentEngine();
-                if (!destroyed && revision === styleRevision && oldShared !== sharedMacros) {
-                    if (pageActive()) { visual.api.textChanged(true); } else if (readsAsPreview()) { schedulePreview(); }
-                }
+                /* A change to the shared definitions is drawn by documentEngine. */
+                await documentEngine();
                 if (!destroyed && revision === styleRevision) { if (pagedView(viewMode)) { await configurePages(); if (visual.api) { visual.api.repaginate(); } if (previewPages) { previewPages.refresh(); } } commandsChanged(); }
             } catch (err) { if (!destroyed && revision === styleRevision) { say('Styles could not be applied: ' + err.message, true); } }
         }
@@ -1971,20 +2014,26 @@
         }
         /* A host with several instances asks one of them, since actions go to the instance that started last: it dispatches a yavc-docs-position event on the instance's root, and the
            instance puts the place in event.detail.position. */
-        function onPositionRequest(event) { if (event.detail && typeof event.detail === 'object') { event.detail.position = positionNow(); } }
+        function onPositionRequest(event) { if (event.detail && typeof event.detail === 'object') { event.detail.position = positionNow(); event.detail.placeUsed = placeUsed; } }
         if (isDocs) { root.addEventListener('yavc-docs-position', onPositionRequest); }
         var pendingPlace = readMode ? (root.getAttribute('data-docs-position') || null) : null;
+        /* Whether the place the host gave was used: null when none was given or it has not been tried yet, true when the instance opened there, and false when the text it
+           named is no longer in the document or the string could not be read. The host reads it from position@1 or from the position event, or hears it once in
+           yavc-docs-place on the root (docs/editing-settings-contract.md, "A place in the text"), so that it can say that a note has changed since it was last read. */
+        var placeUsed = null;
+        function placeResult(used) { placeUsed = used; root.dispatchEvent(new CustomEvent('yavc-docs-place', { detail: { used: used } })); }
         function applyPlace() {
             if (pendingPlace === null || !view) { return; }
             var given = /^v1:(\d+):([0-9a-z]+)$/.exec(pendingPlace); pendingPlace = null;
-            if (!given) { return; }
+            if (!given) { placeResult(false); return; }
             var doc = view.state.doc, want = Math.min(Number(given[1]), doc.lines), found = 0;
             if (lineHash(doc.line(want).text) === given[2]) { found = want; }
             else { for (var n = 1; n <= doc.lines; n++) { if (lineHash(doc.line(n).text) === given[2] && (!found || Math.abs(n - want) < Math.abs(found - want))) { found = n; } } }
-            if (!found) { return; }
+            if (!found) { placeResult(false); return; }
             var target = null;
             Array.from(el.page.querySelectorAll('[data-line]')).forEach(function (block) { if (Number(block.getAttribute('data-line')) <= found) { target = block; } });
             if (target) { el.scroll.scrollTop += target.getBoundingClientRect().top - el.scroll.getBoundingClientRect().top; }
+            placeResult(!!target);
         }
         /* Draws preview blocks into an element with the kit's renderer
            (apps/md-editor/kit.js drawBlocks): made safe, diagrams, pictures,
@@ -2366,7 +2415,10 @@
         function onFsChange() {
             // Resource tabs retain their captured revision until an acknowledged save or explicit reopen.
             if (resources) return;
-            refreshStyles(true);
+            /* The stylesheet and the shared definitions are read through the
+               host, so a host that reports its own changes reads them again
+               itself (below, where the workspace starts). */
+            if (!(H.fs && H.fs.onChange)) { refreshStyles(true); }
             tabs.forEach(function (t, i) {
                 if (!t.path || t.readOnly) { return; }
                 var node = F.resolve(F.home(), t.path);
@@ -3270,10 +3322,15 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             /* A host that reports changes to files is also saying that the
                document's pictures may have changed or moved, a web root
                newly chosen say, so the pictures in view are asked for again
-               (content-workspace-contract.md). */
+               (content-workspace-contract.md). The document's stylesheet and
+               shared definitions are read through the same host, so they are
+               read again too. Resource tabs keep their own text until a save
+               or a reopen, but these files are not tabs, and Docs, whose tabs
+               are resources, once never followed a change to either. */
             if (H.fs && H.fs.onChange) {
                 var picturesAgain = null;
                 unwatchPictures = H.fs.onChange(function () {
+                    if (!destroyed) { refreshStyles(true); }
                     clearTimeout(picturesAgain);
                     picturesAgain = setTimeout(function () { if (!destroyed && current() && window.yavcMdEditor) window.yavcMdEditor.loadImages(root, picturesHost(), true); }, 150);
                 });
@@ -3493,7 +3550,9 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         if (!isDocs) ['new-template@1','page-setup@1','header-footer@1','export@1','document-zoom@1','table@1'].forEach(function (id) {if(liveActions[id])liveActions[id]=async function () {throw new Error('This document action moved to yavc.docs/'+id+'. Open the saved document in Docs.');};});
         /* A place in the document, and printing, which a host asks for with an action since its own command may be gone (docs/editing-settings-contract.md). */
         if (isDocs) {
-            liveActions['position@1'] = async function () { docNo(); return { output: { position: positionNow() } }; };
+            liveActions['position@1'] = async function () { docNo(); return { output: { position: positionNow(), placeUsed: placeUsed } }; };
+            /* Resolves when the workspace has no work put off (docs/settled-signal.md). It changes nothing, so a read-only instance has it too. */
+            liveActions['settled@1'] = async function () { await settled(); return { output: {} }; };
             liveActions['print@1'] = async function () { docNo(); await printDocument(); if (printProblem) { throw new Error(printProblem); } return { output: {} }; };
         }
         /* A read-only instance has no action that changes the text, the file or the view, and a host that took the file commands away has none that does their work. */

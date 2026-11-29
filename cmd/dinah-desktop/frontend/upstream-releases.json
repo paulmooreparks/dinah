@@ -1,6 +1,15 @@
 {
   "schema": 1,
   "pudlAttestationRequired": false,
-  "pudl": { "version": "0.112.0" },
-  "yavc": { "version": "0.2.125", "pudlVersion": "0.112.0", "digest": "f62ff278144b260323068277bc75715a868caabfdd7e3d3496c4f93f34825a3b" }
+  "pudl": {
+    "version": "0.112.0"
+  },
+  "yavc": {
+    "version": "0.2.126",
+    "pudlVersion": "0.112.0",
+    "digest": "8ba884191a0dc1c31dbc9f5439fe0e580e60f2a83f07b79f8d87b24bee84abae",
+    "commit": "88c8a635e4b0f4a34f520b1e644f880e0982f136",
+    "recordSha256": "55920e3c1185fbc47364032de4a4197abb7706472c25fadbf287271a4a237bbd",
+    "attestation": "verified"
+  }
 }

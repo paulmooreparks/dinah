@@ -1,5 +1,13 @@
 # Editor, Docs, Diagrams and Slides from yavc.app
 
+<!-- upstream-adoption:start -->
+The current portable applet release is v0.2.126, with manifest digest `8ba884191a0dc1c31dbc9f5439fe0e580e60f2a83f07b79f8d87b24bee84abae`.
+
+The host supplies PUDL 0.112.0; the applet release was built against PUDL 0.112.0. Equal versions require identical distribution bytes. A patch difference requires the same major and minor versions.
+
+See `frontend/YAVC.md`, `frontend/PUDL.md` and `frontend/upstream-releases.json` under `cmd/dinah-desktop` for the release records.
+<!-- upstream-adoption:end -->
+
 Status, 10 November 2026: Editor, Docs, Diagrams and Slides are hosted and drivable by agents, and the yavc.app Editor is Dinah's only Editor. Paul ruled on 9 November that it replaces the built-in Editor, and that all plain text editing uses it; the built-in Editor, its Visual view and their Go support are removed. yavc.app v0.2.55 is pinned; pictures beside a document show, an agent's suggestions are marked in the text, a deck presents full screen with a presenter window on request, and files added to a document are kept with its draft. What remains is listed under "Still to do", most of it for yavc.app or PUDL. Paul's rulings are recorded under "Rulings". The numbered decisions record what was built; "Built" and "Still to do" at the end record the state of the work.
 
 Dinah's built-in Editor is to be replaced by the portable Editor from yavc.app, and Docs, Diagrams and Slides are to be added beside it. Agents in Dinah chats must be able to drive all four applications completely. The rest of Dinah stays as it is. The larger purpose is that Dinah becomes the base a private downstream product is rebuilt on, so the editing stack chosen here is the one that product's document work will eventually sit on.
