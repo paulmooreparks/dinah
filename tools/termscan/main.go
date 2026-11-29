@@ -26,6 +26,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"studio/internal/termscanpolicy"
 )
 
 type term struct {
@@ -150,5 +152,5 @@ func patchPath(path string) string {
 }
 
 func exemptPatchPath(path string) bool {
-	return path == "/dev/null" || strings.HasPrefix(path, "vendor/") || strings.Contains(path, "/vendor/") || strings.HasSuffix(path, ".min.js")
+	return path == "/dev/null" || termscanpolicy.Exempt(path)
 }

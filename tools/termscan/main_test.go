@@ -1,10 +1,12 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+	"studio/internal/termscanpolicy"
 	"testing"
 )
 
@@ -75,5 +77,19 @@ func TestPatchExemptionsKeepOrdinarySourceAndMessagesScanned(t *testing.T) {
 	hits, _ := scan("0123456789\t"+patch("vendor/lib.js", "vendor/lib.js")+"\x00", terms, &out)
 	if hits != 1 {
 		t.Fatal("commit message was exempted")
+	}
+}
+
+func TestSharedExemptSet(t *testing.T) {
+	terms := []term{{line: 1, re: regexp.MustCompile("quillfeather")}}
+	for _, path := range []string{"vendor/lib.js", "app/vendor/lib.js", "app.min.js", "app/source.js", "vendorish/lib.js", "app.min.css", "Vendor/lib.js", "app.js"} {
+		t.Run(path, func(t *testing.T) {
+			body := fmt.Sprintf("patch\tdiff --git a/%s b/%s\n--- a/%s\n+++ b/%s\n@@ -0,0 +1 @@\n+quillfeather\n\x00", path, path, path, path)
+			var out strings.Builder
+			hits, _ := scan(body, terms, &out)
+			if (hits == 0) != termscanpolicy.Exempt(path) {
+				t.Fatalf("scanner disagrees with shared path policy for %s", path)
+			}
+		})
 	}
 }
