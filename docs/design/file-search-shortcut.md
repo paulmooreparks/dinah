@@ -1,6 +1,8 @@
 # Find and Open shortcut choice
 
-The replacement shortcut remains a proposal for approval. No command binding changes in this record. The audit uses host revision `5a61d6c8`, PUDL 0.112.0 and Yavc.App 0.2.126.
+Paul chose the key on 29 November 2026, through Software Director (Decisions request 13917): "Ctrl+Shift+F for file search, and move the Docs and Slides stylesheet keys to another key." Find and Open therefore uses Ctrl+Shift+F, and Command+Shift+F on a Mac, as one `Mod+Shift+F` registry entry. The audit below found that Docs and Slides register their stylesheet commands on that chord, so Yavc.App moves them to a new shared key first. Dinah binds `Mod+Shift+F` only in a build that carries a Yavc.App release with the stylesheet keys moved, so the two never clash in an installed build. The B and T choices below were the original proposal and are kept as the record of the audit.
+
+The original proposal follows. No command binding changes in this record. The audit uses host revision `5a61d6c8`, PUDL 0.112.0 and Yavc.App 0.2.126.
 
 ## Choices
 
@@ -17,7 +19,7 @@ The hidden headless audit reads `dinahCommands.searchable()`, `pudlMenubar.short
 
 Focused editor checks test whether either chord is consumed outside the registry. A real terminal instance records its input events. Chat prompt handlers are checked separately, alongside the host registry. The remaining bundled windows use the shared registry; their local navigation handlers do not claim either chord. No custom extension or user keymap is part of this inventory.
 
-The implementation must use one `Mod+Shift+B` registry entry if the recommendation is approved, or `Mod+Shift+T` if the alternative is chosen. The current Ctrl+P binding stays unchanged until approval. The later regression must exercise opening and closing from a chat prompt, each editor and a terminal, in both ribbon modes, and require no terminal input or unrelated edit. It must run `keyboard` and `host-menus-order` before handoff.
+The implementation uses one `Mod+Shift+F` registry entry, as Paul chose. The current Ctrl+P binding stays unchanged until approval. The later regression must exercise opening and closing from a chat prompt, each editor and a terminal, in both ribbon modes, and require no terminal input or unrelated edit. It must run `keyboard` and `host-menus-order` before handoff.
 
 ## Rejected candidates
 
