@@ -1,6 +1,6 @@
 # Late answers to chat asks
 
-Status: proposal for review. This note authorizes no implementation.
+Approved by Dinah Team Lead, 30 Nov 2026
 
 The cross-project `Architectural Principles.md` at `%USERPROFILE%/OneDrive/Documents/Architectural Principles.md` remains the architectural reference. This proposal extends the existing local host and bus. It adds no screen or network endpoint.
 
@@ -26,4 +26,4 @@ After restart, completed outbox records are reconciled by their stable keys. Inc
 
 ## Review recommendation
 
-Approve this ownership and publication contract before implementation. Verification must cover the answer/deadline race, cancellation before and after bus commit, lost acknowledgements, restart on both sides of publication, queued expiry, closed and removed callers, and caller continuation. The proposed path is additive; the honest deadline wording remains in effect until it exists.
+The wizard preparation calls, due 1 December 2026 at about 18:45 Singapore time, take priority. Late-answer implementation follows their handoff and begins with a failing test. Verification must cover the answer/deadline race, cancellation before and after bus commit, lost acknowledgements, restart on both sides of publication, queued expiry, closed and removed callers, and caller continuation. The proposed path is additive; the honest deadline wording remains in effect until it exists.
