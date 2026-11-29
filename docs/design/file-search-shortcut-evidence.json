@@ -1,0 +1,340 @@
+{
+  "hostCommit": "5a61d6c8",
+  "pudl": "0.112.0",
+  "yavc": "0.2.126",
+  "macExecution": "Modifier branch simulated on Windows",
+  "candidates": [
+    "Mod+Shift+B",
+    "Mod+Shift+T"
+  ],
+  "runs": [
+    {
+      "host": "shared",
+      "mac": false,
+      "editors": [
+        {
+          "app": "docs",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "editor",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "diagrams",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "slides",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        }
+      ],
+      "terminal": [
+        {
+          "key": "Control+Shift+B",
+          "data": []
+        },
+        {
+          "key": "Control+Shift+T",
+          "data": []
+        }
+      ],
+      "chat": {
+        "events": [
+          {
+            "key": "b",
+            "prevented": false
+          },
+          {
+            "key": "t",
+            "prevented": false
+          }
+        ],
+        "draft": "Invented draft"
+      },
+      "registryCollisions": []
+    },
+    {
+      "host": "shared",
+      "mac": true,
+      "editors": [
+        {
+          "app": "docs",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "editor",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "diagrams",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "slides",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        }
+      ],
+      "terminal": [
+        {
+          "key": "Meta+Shift+B",
+          "data": []
+        },
+        {
+          "key": "Meta+Shift+T",
+          "data": []
+        }
+      ],
+      "chat": {
+        "events": [
+          {
+            "key": "b",
+            "prevented": false
+          },
+          {
+            "key": "t",
+            "prevented": false
+          }
+        ],
+        "draft": "Invented draft"
+      },
+      "registryCollisions": []
+    },
+    {
+      "host": "downstream",
+      "mac": false,
+      "editors": [
+        {
+          "app": "docs",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "editor",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "diagrams",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "slides",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        }
+      ],
+      "terminal": [
+        {
+          "key": "Control+Shift+B",
+          "data": []
+        },
+        {
+          "key": "Control+Shift+T",
+          "data": []
+        }
+      ],
+      "chat": {
+        "events": [
+          {
+            "key": "b",
+            "prevented": false
+          },
+          {
+            "key": "t",
+            "prevented": false
+          }
+        ],
+        "draft": "Invented draft"
+      },
+      "registryCollisions": []
+    },
+    {
+      "host": "downstream",
+      "mac": true,
+      "editors": [
+        {
+          "app": "docs",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "editor",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "diagrams",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        },
+        {
+          "app": "slides",
+          "events": [
+            {
+              "key": "B",
+              "prevented": false
+            },
+            {
+              "key": "T",
+              "prevented": false
+            }
+          ]
+        }
+      ],
+      "terminal": [
+        {
+          "key": "Meta+Shift+B",
+          "data": []
+        },
+        {
+          "key": "Meta+Shift+T",
+          "data": []
+        }
+      ],
+      "chat": {
+        "events": [
+          {
+            "key": "b",
+            "prevented": false
+          },
+          {
+            "key": "t",
+            "prevented": false
+          }
+        ],
+        "draft": "Invented draft"
+      },
+      "registryCollisions": []
+    }
+  ]
+}
