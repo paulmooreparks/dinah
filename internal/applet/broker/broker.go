@@ -76,6 +76,7 @@ type Invocation struct {
 }
 
 type execution struct {
+	notice *applet.DeadlineNotice
 	replay string
 	effect string
 	cancel context.CancelFunc
@@ -350,7 +351,8 @@ func (b *Broker) execute(v Invocation) error {
 		}
 	}
 	ctx, cancel := context.WithDeadline(context.Background(), v.Deadline)
-	ex := &execution{cancel: cancel, done: make(chan struct{}), ownerKind: v.OwnerKind, owner: v.OwnerID, workspace: v.Workspace}
+	ctx, notice := applet.WithDeadlineNotice(ctx)
+	ex := &execution{notice: notice, cancel: cancel, done: make(chan struct{}), ownerKind: v.OwnerKind, owner: v.OwnerID, workspace: v.Workspace}
 	if action, err := b.Registry.Describe(v.Action); err == nil {
 		ex.replay, ex.effect = action.Replay, action.Effect
 	}
@@ -443,6 +445,7 @@ func (b *Broker) run(v Invocation, ex *execution, ctx context.Context) {
 		}
 		if errors.Is(actionErr, context.DeadlineExceeded) {
 			v.Status = "timeout"
+			v.Text = ex.notice.Text()
 		}
 		if action, err := b.Registry.Describe(v.Action); err == nil && action.Replay == "once" && (v.Status == "cancelled" || v.Status == "timeout") {
 			v.Error += "; changes may already be saved and are not rolled back; inspect the resource before retrying"
@@ -561,6 +564,9 @@ func (b *Broker) Get(workspace, ownerKind, ownerID, id string) (Invocation, erro
 	}
 	if (v.Status == "running" || v.Status == "waiting") && !time.Now().Before(v.Deadline) {
 		v.Status, v.Error = "timeout", "the applet deadline expired"
+		if active := b.running(key); active != nil {
+			v.Text = active.notice.Text()
+		}
 		if action, err := b.Registry.Describe(v.Action); err == nil && action.Replay == "once" {
 			v.Error += "; changes may already be saved and are not rolled back; inspect the resource before retrying"
 		}

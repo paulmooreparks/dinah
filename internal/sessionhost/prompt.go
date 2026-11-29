@@ -3,8 +3,10 @@ package sessionhost
 import (
 	"context"
 	_ "embed"
+	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"studio/internal/acp"
 )
@@ -29,12 +31,39 @@ type Prompt struct {
 }
 
 type reply struct {
-	mu    *sync.Mutex
-	ctx   context.Context
-	words strings.Builder
-	done  chan struct{}
-	once  sync.Once
-	end   End
+	progress *AskProgress
+	mu       *sync.Mutex
+	ctx      context.Context
+	words    strings.Builder
+	done     chan struct{}
+	once     sync.Once
+	end      End
+}
+
+// AskProgress records this question's admission into a turn, not whether the
+// target happens to be busy with some other work.
+type AskProgress struct{ state atomic.Uint32 }
+type askProgressKey struct{}
+
+func WithAskProgress(ctx context.Context, p *AskProgress) context.Context {
+	return context.WithValue(ctx, askProgressKey{}, p)
+}
+
+func (p *AskProgress) DeadlineText(title string) string {
+	switch p.state.Load() {
+	case 1:
+		return fmt.Sprintf("At the deadline, the chat %q was still working on this request and had not answered. This request will not deliver a later answer.", title)
+	case 2:
+		return fmt.Sprintf("The chat %q finished its turn, but its answer was not returned within the deadline. This request will not deliver a later answer.", title)
+	default:
+		return fmt.Sprintf("Timeout: the chat %q had not taken this request into a turn when the deadline was checked. The queued request is withdrawn. This request will not deliver a later answer.", title)
+	}
+}
+
+func (p Prompt) markStartedLocked() {
+	if p.reply != nil && p.reply.progress != nil {
+		p.reply.progress.state.CompareAndSwap(0, 1)
+	}
 }
 
 // End is a completed turn's result.
@@ -88,6 +117,7 @@ func (p Prompt) AsLateSteer(id, ledgerID int64) Prompt {
 // prompt is published. The mutex is never copied or exposed by this package.
 func (p Prompt) WithReply(ctx context.Context, mu *sync.Mutex) Prompt {
 	p.reply = &reply{mu: mu, ctx: ctx, done: make(chan struct{})}
+	p.reply.progress, _ = ctx.Value(askProgressKey{}).(*AskProgress)
 	return p
 }
 func (p Prompt) Cancelled() bool             { return p.reply != nil && p.reply.ctx.Err() != nil }
@@ -110,6 +140,9 @@ func (p Prompt) appendCaptureLocked(text string) {
 // steering locks. It does not alter capture or cancel the prompt's context.
 func (p Prompt) Resolve(end End) {
 	if p.reply != nil {
+		if p.reply.progress != nil && p.reply.progress.state.Load() == 1 {
+			p.reply.progress.state.Store(2)
+		}
 		p.reply.once.Do(func() { p.reply.end = end; close(p.reply.done) })
 	}
 }

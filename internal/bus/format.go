@@ -282,8 +282,12 @@ func formatHostReport(text string) string {
 		return text
 	}
 	var b strings.Builder
-	fmt.Fprintf(&b, "Request %s is %s.\n", r.InvocationID, r.Status)
-	if r.Error != "" {
+	if r.Status == "timeout" && strings.TrimSpace(r.Text) != "" {
+		fmt.Fprintf(&b, "Request %s reached its deadline.\n", r.InvocationID)
+	} else {
+		fmt.Fprintf(&b, "Request %s is %s.\n", r.InvocationID, r.Status)
+	}
+	if r.Error != "" && !(r.Status == "timeout" && strings.TrimSpace(r.Text) != "") {
 		fmt.Fprintf(&b, "Error: %s\n", r.Error)
 	}
 	switch {
