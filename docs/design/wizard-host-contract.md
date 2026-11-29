@@ -439,3 +439,34 @@ The response contains no absolute path, source registry ID or chat identity. Nei
 ### Effect on Delivery
 
 The selected-read addition is estimated at one to two focused working hours, reusing Stage A's bounded file inspection and hashing. It consumes the preparation stage's remaining reserve. The current handoff targets remain Stage A on 1 December 2026 at about 02:45 Singapore time, preparation on 1 December at about 18:45, and Stage B on 2 December at about 20:45. Stage A's scope is unchanged. The preparation gate adds binary round trips, changed or removed selected files, root retargeting, stale handles, batch limits and no-write tests. Any loss of the remaining reserve is reported immediately.
+
+## In-Process Preparation Port
+
+There is no existing Go entry point that combines binary stock-file reads with the inventory's prepared handles and personal confirmation. `localfs.Folder.ReadBlob` supplies bounded local bytes, and registered window services receive host ports today, but neither is authority to read the person's selected inventory files. `App.CallService` forwards an ordinary context and JSON arguments; it does not carry such a confirmation.
+
+The preparation implementation adds one host-owned read service. The page-path binding and trusted Go adapters both use that service and its existing checks. A registered consumer receives this narrow port through trusted window-service composition:
+
+```go
+type TemplatePreparationFiles interface {
+    ReadWorkspaceTemplateFiles(
+        ctx context.Context,
+        grant string,
+        request ReadWorkspaceTemplateFilesRequest,
+    ) (ReadWorkspaceTemplateFilesResult, error)
+}
+```
+
+The result's Data fields remain `[]byte` in Go. Only the page bridge serializes those fields to base64 when a page explicitly requests bytes. A Go publication adapter calls this port directly and does not send file bodies through the page. The port is bound by the host to the registered consumer's service identity; that identity is not supplied in the read request or taken from a chat.
+
+The authority flow has four steps:
+
+1. The trusted page submits the inventory ID, freshness stamp and prepared file-handle set that the person confirms. The host validates the current inventory and prepared revisions before issuing an unpredictable opaque grant token.
+2. The host keeps the grant in its private window-scoped registry, bound to the registered consumer, workspace, inventory revision and confirmed handle set. It returns only the token to the trusted page. Confirmation is a separate person action; Inventory, Validate, ordinary CallService, agent requests and a copied result cannot issue a grant.
+3. The page forwards that token when invoking its registered adapter. The adapter passes it to its injected Go port. The port looks up the host's registry entry and checks the bound consumer and requested subset. Supplying a string, a boolean, a claimed person identity or a copied receipt never creates authority. A token absent from the host registry is refused.
+4. The common read service revalidates the workspace/root mapping, prepared handles, hashes, exclusions and bounds already specified above. A token permits only the confirmed local reads. Publication, external writes and package storage retain their own authority requirements.
+
+The page read binding takes the same grant separately from the ReadWorkspaceTemplateFilesRequest body. A read without a grant, a grant issued for another consumer, workspace, inventory revision or handle set, and an expired grant all return `not_authorized` with no file bytes. The grant expires after five minutes and is revoked when its inventory is invalidated, the person withdraws it or the window closes. A new inventory freshness stamp requires a fresh confirmation. Ordinary paging does not change the stamp or revoke a valid grant.
+
+One grant can cover several bounded batches within its confirmed handle set. Each batch repeats the freshness and hash checks, including a retry after an uncertain result. The service keeps grant metadata and hashes only; it does not cache returned file bodies. Concurrent calls cannot extend a grant or use it through another registered consumer. Product code can forward a host-issued token but cannot mint a grant by constructing request data. No agent-facing capability or arbitrary-path Go port is added.
+
+This port is part of the selected-file read implementation, rather than a second reader. Its additional effort is estimated at less than one focused hour and stays within the preparation work's current one-to-two-hour allowance for the selected-read addition. Preparation remains targeted for 1 December 2026 at about 18:45 Singapore time. Tests add the Go binary path, missing or forged grants, consumer/workspace/handle mismatch, expiry and revocation, and parity with the page read's checks. Stage A is unchanged.
