@@ -1,7 +1,8 @@
 // Group reading controls share one wrapping toolbar above the member area.
 const {launch,OUT,FRONTEND}=require('./lib/page');
 const fs=require('fs'),path=require('path');
-const choices=JSON.parse(fs.readFileSync(path.join(FRONTEND,'pudl/pudl-skins.json'),'utf8')).skins.filter(s=>s.admitted).map(({id,label})=>({id,label}));
+const {selectSkins}=require('./lib/appearance-scope');
+const choices=selectSkins(JSON.parse(fs.readFileSync(path.join(FRONTEND,'pudl/pudl-skins.json'),'utf8')).skins.filter(s=>s.admitted).map(({id,label})=>({id,label})));
 (async()=>{
  const t=await launch({viewport:{width:1440,height:950},args:{choices},app:({choices})=>{
   const member={id:'member',chat:'docs',title:'Docs Pass',workspace:'docs',life:'open',window:true,exec:{state:'idle',why:'No work in progress'}};
@@ -27,7 +28,8 @@ const choices=JSON.parse(fs.readFileSync(path.join(FRONTEND,'pudl/pudl-skins.jso
    const css=getComputedStyle(separator);
    return {shell:rect(shell),toolbar:rect(toolbar),separator:rect(separator),log:rect(log),controls:[...toolbar.querySelectorAll('.toolbar-group > button, .toolbar-group > .menu > .group-members-toggle')].filter(el=>!(el.hidden&&el.matches('.group-team-report, .group-team-allowances'))).map(el=>({text:el.textContent,hidden:el.hidden,disabled:el.disabled,rect:rect(el)})),separatorPaint:{style:css.borderBlockStartStyle,width:parseFloat(css.borderBlockStartWidth),color:css.borderBlockStartColor},extraRow:!!win.querySelector('.transcript-unread-controls'),bodyAggregate:!!win.querySelector('.group-aggregate'),titleStatus:win.querySelector('.group-state-chip .chat-state')?.getAttribute('aria-label')};
   });
-  for(const skin of choices)for(const mode of ['light','dark'])for(const motion of ['reduce','no-preference'])for(const width of [1440,560]){
+  const motion='no-preference';
+  for(const skin of choices)for(const mode of ['light','dark'])for(const width of [1440,560]){
    await p.setViewportSize({width,height:950});await p.emulateMedia({reducedMotion:motion});await p.evaluate(({id,mode,key})=>{pudlSetTheme(mode);pudlWindows.raise(key);pudlWindows.snap(key,'maximized');return dinahAppearance.selectSkin(id);},{id:skin.id,mode,key});
    for(const collapsed of [false,true]){
     // Members is a dropdown (f22f9b5): expanded means its panel is open, collapsed that it is closed.

@@ -134,6 +134,7 @@ $setAside = @()
 $setAsideFile = Join-Path $here 'set-aside.json'
 if (Test-Path $setAsideFile) { $setAside = @((Get-Content $setAsideFile -Raw | ConvertFrom-Json).checks) }
 $failed = 0
+$guardOutcomes = [ordered]@{}
 # failures.txt in $Out keeps what a failing suite printed, apart from its PASS lines,
 # so a failure seen once is not lost when the screen is closed. It is empty when
 # every suite passes.
@@ -150,6 +151,7 @@ foreach ($r in ($results | Sort-Object Suite)) {
     $excused = @($r.Lines | Where-Object { $line = $_; $line -match '^FAIL ' -and @($mine | Where-Object { ($line.Substring(5) -split ' :: ', 2)[0].TrimEnd() -match $_.check }).Count })
     if ($excused.Count -eq $r.Lines.Count) { $r.Failed = $false }
   }
+  $guardOutcomes[$r.Suite] = if ($r.Failed) { 'fail' } else { 'pass' }
   if ($r.Failed) {
     $failed++; "$($r.Suite) :"; $r.Lines | ForEach-Object { "  $_" }
     $record.Add("$($r.Suite) :")
@@ -160,6 +162,8 @@ foreach ($r in ($results | Sort-Object Suite)) {
 }
 foreach ($entry in ($setAside | Where-Object { $suites -contains $_.suite })) { "Set aside since $($entry.date), owner $($entry.owner): $($entry.suite), $($entry.check)" }
 Set-Content -Path (Join-Path $Out 'failures.txt') -Value $record -Encoding utf8
+$guardShare = if ($Shard) { $share } else { 'all' }
+@{ schema = 1; outcomes = $guardOutcomes } | ConvertTo-Json -Depth 4 | Set-Content (Join-Path $Out ('guard-browser-results-' + $guardShare + '.json')) -Encoding utf8
 $took = [ordered]@{}
 foreach ($r in ($results | Sort-Object Suite)) { $took[$r.Suite] = $r.Seconds }
 Set-Content -Path (Join-Path $Out 'suite-times.json') -Value ($took | ConvertTo-Json) -Encoding utf8

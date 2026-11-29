@@ -13,6 +13,7 @@
 param(
   [ValidateSet('go', 'browser')][string[]]$Skip = @(),
   [switch]$WithoutForbiddenTerms,
+  [string]$Results,
   [string]$Out = (Join-Path ([IO.Path]::GetTempPath()) 'dinah-guards')
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +52,13 @@ try {
     }
   }
   $goos = (& go env GOOS).Trim()
-  if ($Skip -notcontains 'go') {
+  if ($Results) {
+    $arguments = @((Join-Path $PSScriptRoot 'guard-results.mjs'), 'validate', (Join-Path $PSScriptRoot 'guards.json'), $Results)
+    if ($WithoutForbiddenTerms) { $arguments += '--without-forbidden' }
+    & node @arguments
+    if ($LASTEXITCODE -ne 0) { $failures.Add('listed guard outcomes were missing, skipped or failing') }
+  }
+  if (-not $Results -and $Skip -notcontains 'go') {
     foreach ($entry in $manifest.go) {
       $names = @($entry.tests)
       $pattern = '^(' + ($names -join '|') + ')$'
@@ -82,7 +89,7 @@ try {
       }
     }
   }
-  if ($Skip -notcontains 'browser') {
+  if (-not $Results -and $Skip -notcontains 'browser') {
     $e2e = Join-Path $repo 'cmd/dinah-desktop/frontend/e2e'
     & pwsh -NoProfile (Join-Path $e2e 'run.ps1') -Only (@($manifest.browser) -join ',') -Out (Join-Path $Out 'browser')
     if ($LASTEXITCODE -ne 0) { $failures.Add("browser guard suites failed; see $(Join-Path $Out 'browser')") }

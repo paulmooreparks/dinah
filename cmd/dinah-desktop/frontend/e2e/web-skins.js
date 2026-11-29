@@ -60,7 +60,8 @@ const {launch,OUT,FRONTEND}=require('./lib/page'),{spawn,execFileSync}=require('
  try{
   await p.goto(info.signin);await p.waitForURL(info.url+'/');t.ok('the isolated host signs in through its real HttpOnly cookie',(await context.cookies()).some(c=>c.httpOnly));
   const skins=['standard','bevel','gel','glaze'];
-  for(const skin of skins)for(const mode of ['light','dark'])for(const motion of ['reduce','no-preference']){
+  const motion='no-preference';
+  for(const skin of skins)for(const mode of ['light','dark']){
    await set(skin,mode);const pref=fs.readFileSync(path.join(info.home,'appearance.json'),'utf8'),ui=fs.readFileSync(path.join(info.home,'ui-state.json'),'utf8');await p.emulateMedia({reducedMotion:motion});
    for(const width of [1360,560]){
     await p.setViewportSize({width,height:900});

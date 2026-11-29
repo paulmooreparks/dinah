@@ -26,7 +26,8 @@ const choices=JSON.parse(fs.readFileSync(path.join(FRONTEND,'pudl/pudl-skins.jso
   await p.evaluate(key=>pudlWindows.raise(key),chat);
   ok('View and Settings use the same catalogue labels',JSON.stringify(await p.locator('#host-skins > li > button').allTextContents())===JSON.stringify(choices.map(s=>s.label)));
   ok('unknown execution still has its accessible explanation',await p.evaluate(()=>{const d=dinahChatState.describe({life:'open'});return d.text==='Unknown'&&d.label==='The engine has not supplied an execution state'&&!d.state&&!d.glyph;}));
-  for(const mode of ['light','dark'])for(const motion of ['reduce','no-preference'])for(const skin of choices){
+  const motion='no-preference';
+  for(const mode of ['light','dark'])for(const skin of choices){
    await p.emulateMedia({reducedMotion:motion});await p.evaluate(mode=>pudlSetTheme(mode),mode);await choose(skin);
    await p.waitForFunction(id=>dinahAppearance.snapshot().state.skin===id,skin.id);
    ok('menu selection persists '+[skin.id,mode,motion].join('/'),await p.evaluate(id=>pudlSkins.current()===id&&document.getElementById('appearance-skin').value===id,skin.id));

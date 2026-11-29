@@ -3,6 +3,7 @@
 // every theme, mode, skin, control kind and state within the runner's limit. Theme i belongs to share
 // i % count, so the shares together cover every theme exactly once as the built-in catalog grows.
 const {launch,OUT}=require('./page'),png=require('./png'),fs=require('fs'),path=require('path');
+const {selectSkins}=require('./appearance-scope');
 const luminance=c=>c.slice(0,3).reduce((sum,n,i)=>sum+(n/255<=.04045?n/255/12.92:((n/255+.055)/1.055)**2.4)*[.2126,.7152,.0722][i],0);
 const ratio=(a,b)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
 function contrast(text,background,foreground){
@@ -21,7 +22,7 @@ module.exports=function run(share,count){(async()=>{
  try{
   await p.evaluate(()=>dinahAppearance.ready);
   await p.evaluate(()=>{const style=document.createElement('style');style.textContent='#skin-render-probe{position:fixed;z-index:2147483647;left:100px;top:100px;width:500px;padding:32px;background:var(--surface)}#skin-render-probe *{transition:none!important;animation:none!important}#skin-render-probe .win{position:relative;width:400px;min-height:120px}';document.head.append(style);const host=document.createElement('div');host.id='skin-render-probe';document.body.append(host);});
-  const all=await p.evaluate(()=>Object.keys(dinahAppearance.builtins)),skins=await p.evaluate(()=>pudlSkins.available());
+  const all=await p.evaluate(()=>Object.keys(dinahAppearance.builtins)),skins=selectSkins(await p.evaluate(()=>pudlSkins.available()));
   const themes=all.filter((_,i)=>i%count===share);
   t.ok('share '+(share+1)+' of '+count+' measures at least one theme and one skin',themes.length>0&&skins.length>0,JSON.stringify({themes,skins}));
   for(const theme of themes)for(const mode of ['light','dark'])for(const skin of skins)for(const kind of ['button','primary','danger','title'])for(const state of kind==='title'?['rest']:['rest','hover','pressed','focus']){

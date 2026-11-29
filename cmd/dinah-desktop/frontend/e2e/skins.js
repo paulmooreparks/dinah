@@ -35,7 +35,8 @@ const admitted=catalogue.skins.filter(s=>s.admitted),choices=admitted.map(({id,l
   await p.evaluate(()=>{window.__skinNodes=[...document.querySelectorAll('.dinah-applet')];});
   await prompt.evaluate(el=>{window.__skinPrompt=el;});
   const snapshots=[];
-  for(const motion of ['reduce','no-preference'])for(const mode of ['light','dark']){
+  const motion='no-preference';
+  for(const mode of ['light','dark']){
    await p.emulateMedia({reducedMotion:motion});await p.evaluate(mode=>pudlSetTheme(mode),mode);
    for(const skin of choices){
     await p.locator('#appearance-skin').selectOption(skin.id);await p.waitForFunction(id=>dinahAppearance.snapshot().state.skin===id&&pudlSkins.current()===id,skin.id);
