@@ -166,4 +166,142 @@ class Verification(unittest.TestCase):
             g('checkout','master');(root/'go.mod').write_text('changed')
             with self.assertRaisesRegex(ValueError,'clean'):a.preflight(root)
 
+class Combined(unittest.TestCase):
+    def fixture(self, base, mismatch=False):
+        import base64, hashlib
+        root = base / 'root'; root.mkdir()
+        assets = base / 'assets'; assets.mkdir()
+        def put(name, data):
+            file = root / name; file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_bytes(data if isinstance(data, bytes) else data.encode())
+        old_digest = '0' * 64
+        records = {'schema': 1, 'pudlAttestationRequired': True,
+                   'pudl': {'version': '0.112.0'},
+                   'yavc': {'version': '0.2.126', 'pudlVersion': '0.112.0', 'digest': old_digest}}
+        put('.gitattributes', '* text=auto eol=lf\n/cmd/dinah-desktop/frontend/pudl/** -text\n/internal/web/static/pudl/** -text\n/cmd/dinah-desktop/frontend/yavc/** -text\n')
+        put('go.mod', 'module studio\n')
+        put(a.RECORD, json.dumps(records))
+        for folder in (a.FRONT + 'pudl/', 'internal/web/static/pudl/'):
+            put(folder + 'VERSION', '0.112.0\n'); put(folder + 'pudl.css', 'old')
+        put(a.FRONT + 'yavc/manifest.json', json.dumps({'digest': old_digest}))
+        put(a.DIGEST_TEST, 'const yavcReleaseDigest = "' + old_digest + '"\n')
+        put(a.FRONT + 'PUDL.md', '# Library\n')
+        put(a.FRONT + 'YAVC.md', '# Applets\n' + '\n'.join('| ' + k + ' | ' + v + ' |' for k, v in
+            [('PUDL', '0.112.0'), ('Release', 'old'), ('Manifest digest', 'old'), ('Applets', 'old')]) + '\n')
+        put(a.CONTENT, '# Content\n')
+        for name in a.NOTICES: put(name, 'old notices\n')
+        def init(folder):
+            folder.mkdir(exist_ok=True)
+            for args in [('init', '-b', 'master'), ('config', 'user.email', 'fixture@example.invalid'), ('config', 'user.name', 'Fixture')]:
+                a.git(folder, *args)
+            (folder / 'fixture.txt').write_text('fixture')
+            a.git(folder, 'add', '.'); a.git(folder, 'commit', '-m', 'Fixture')
+        init(root); init(base / 'dinah-extension-go')
+        head = a.git(root, 'rev-parse', 'HEAD'); a.git(root, 'update-ref', 'refs/remotes/origin/master', head)
+        data = b'verified distribution'
+        pudl_files = {'pudl.css': data, 'pudl-windows.js': b'window fixture'}
+        rows = [{'path': 'dist/' + n, 'bytes': len(d), 'sha256': a.sha(d),
+                 'integrity': 'sha384-' + base64.b64encode(hashlib.sha384(d).digest()).decode()} for n, d in pudl_files.items()]
+        (assets / 'pudl-0.113.0-dist-manifest.json').write_text(json.dumps({'version': '0.113.0', 'tag': 'v0.113.0', 'commit': 'a' * 40, 'files': rows}))
+        archive = assets / 'pudl-0.113.0.zip'
+        with zipfile.ZipFile(archive, 'w') as z:
+            for n, d in pudl_files.items(): z.writestr('pudl-0.113.0/dist/' + n, d)
+        (assets / (archive.name + '.sha256')).write_text(a.hash_file(archive) + '  ' + archive.name + '\n')
+        bundled = {'pudl/' + n: d for n, d in pudl_files.items()}
+        if mismatch: bundled['pudl/pudl.css'] = b'different validly manifested distribution'
+        for name in ('editor', 'docs', 'diagrams', 'slides'):
+            bundled['content/' + name + '/applet.json'] = json.dumps({'version': '1.0.0'}).encode()
+        bundled['LICENSE'] = b'fixture license'
+        files = [{'path': n, 'bytes': len(d), 'sha256': a.sha(d)} for n, d in bundled.items()]
+        digest = a.aggregate(files)
+        manifest = {'kind': 'portable-content-release-set', 'version': 1, 'profile': 'full', 'files': files, 'digest': digest}
+        mf = assets / 'yavc-content-v0.2.999.manifest.json'; mf.write_text(json.dumps(manifest))
+        archive = assets / 'yavc-content-v0.2.999.zip'
+        with zipfile.ZipFile(archive, 'w') as z:
+            for n, d in bundled.items(): z.writestr(n, d)
+            z.writestr('manifest.json', mf.read_bytes())
+        (assets / 'yavc-content-v0.2.999.sha256').write_text(a.hash_file(archive) + '  ' + archive.name + '\n' + a.hash_file(mf) + '  ' + mf.name + '\n')
+        record = {'schema': 1, 'version': 'v0.2.999', 'commit': 'b' * 40, 'pudl': {'version': '0.113.0'}, 'packages': {'full': {
+            'fileName': archive.name, 'manifestFileName': mf.name, 'sha256': a.hash_file(archive), 'manifestSha256': a.hash_file(mf),
+            'size': archive.stat().st_size, 'contentDigest': digest, 'fileCount': len(files)}}}
+        rf = assets / 'yavc-release-v0.2.999.json'; rf.write_text(json.dumps(record))
+        (assets / (rf.name + '.sha256')).write_text(a.hash_file(rf) + '  ' + rf.name + '\n')
+        return root, assets, head
+
+    def perform(self, root, assets, dry=False, missing=None):
+        import shutil
+        original = a.run
+        verified = []
+        def command(args, cwd=None, env=None):
+            if args[:2] == ['gh', '--version']: return b'gh version 2.104.0\n'
+            if args[:3] == ['gh', 'attestation', 'verify']:
+                verified.append(Path(args[3]).name); return b'verified'
+            if args[:3] == ['go', 'run', './tools/notices']:
+                for name in a.NOTICES: (cwd / name).write_text('new notices\n')
+                return b''
+            return original(args, cwd, env)
+        def asset(meta, name, folder):
+            dest = folder / name; shutil.copyfile(assets / name, dest); return dest
+        missing_hash = a.hash_file(assets / missing) if missing else None
+        def api(endpoint, missing=False):
+            return None if endpoint.endswith('sha256:' + str(missing_hash)) else {'attestations': [{}]}
+        with patch.object(a, 'run', side_effect=command), patch.object(a, 'asset', side_effect=asset), \
+             patch.object(a, 'release', side_effect=lambda repo, tag: {'url': 'https://example.invalid/' + repo + '/' + tag}), \
+             patch.object(a, 'tag_commit', side_effect=lambda repo, tag: ('a' if repo == a.REPOS['pudl'] else 'b') * 40), \
+             patch.object(a, 'api', side_effect=api):
+            receipt = a.adopt(root, 'pudl+yavc', '0.113.0', '0.2.999', dry)
+        return receipt, verified
+
+    def snapshot(self, root):
+        return {p.relative_to(root).as_posix(): p.read_bytes() for p in root.rglob('*') if p.is_file() and '.git' not in p.relative_to(root).parts}
+
+    def test_matching_pair_writes_both_in_one_commit_and_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, assets, head = self.fixture(Path(tmp))
+            receipt, verified = self.perform(root, assets)
+            self.assertEqual(a.git(root, 'rev-list', '--count', head + '..HEAD'), '1')
+            self.assertEqual(receipt['commit'], a.git(root, 'rev-parse', 'HEAD'))
+            self.assertEqual(receipt['library'], 'pudl+yavc')
+            self.assertEqual(receipt['attestation'], {'pudl': 'verified', 'yavc': 'verified'})
+            self.assertEqual(len(verified), 4)
+            self.assertEqual((root / (a.FRONT + 'pudl/VERSION')).read_text().strip(), '0.113.0')
+            self.assertEqual(a.read_records(root)['yavc']['pudlVersion'], '0.113.0')
+            self.assertEqual((root / (a.FRONT + 'pudl/pudl.css')).read_bytes(), (root / 'internal/web/static/pudl/pudl.css').read_bytes())
+            self.assertTrue(all(a.allowed(name) for name in receipt['files']))
+            self.assertEqual(a.git(root, 'status', '--porcelain'), '')
+
+    def test_combined_mismatched_bytes_refuses_without_writes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, assets, head = self.fixture(Path(tmp), mismatch=True); before = self.snapshot(root)
+            with self.assertRaisesRegex(ValueError, 'identical distribution bytes'): self.perform(root, assets)
+            self.assertEqual(self.snapshot(root), before)
+            self.assertEqual(a.git(root, 'rev-parse', 'HEAD'), head)
+            self.assertEqual(a.git(root, 'status', '--porcelain'), '')
+
+    def test_missing_attestation_on_either_release_refuses_without_writes(self):
+        for subject in ('pudl-0.113.0.zip', 'pudl-0.113.0-dist-manifest.json', 'yavc-content-v0.2.999.zip', 'yavc-release-v0.2.999.json'):
+            with self.subTest(subject=subject), tempfile.TemporaryDirectory() as tmp:
+                root, assets, head = self.fixture(Path(tmp)); before = self.snapshot(root)
+                with self.assertRaisesRegex(ValueError, 'attestation is missing'): self.perform(root, assets, missing=subject)
+                self.assertEqual(self.snapshot(root), before)
+                self.assertEqual(a.git(root, 'rev-parse', 'HEAD'), head)
+                self.assertEqual(a.git(root, 'status', '--porcelain'), '')
+
+    def test_combined_dry_run_checks_every_subject_and_writes_nothing(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root, assets, head = self.fixture(Path(tmp)); before = self.snapshot(root)
+            receipt, verified = self.perform(root, assets, dry=True)
+            self.assertIsNone(receipt['commit'])
+            self.assertEqual(len(verified), 4)
+            self.assertTrue(receipt['files'])
+            self.assertEqual(self.snapshot(root), before)
+            self.assertEqual(a.git(root, 'rev-parse', 'HEAD'), head)
+            self.assertEqual(a.git(root, 'status', '--porcelain'), '')
+
+    def test_combined_version_argument_is_required_only_for_pair(self):
+        for library, peer in [('pudl+yavc', None), ('pudl', '0.2.999'), ('yavc', '0.2.999')]:
+            with self.subTest(library=library), self.assertRaisesRegex(ValueError, 'YavcVersion'):
+                a.adopt(Path('.'), library, '0.113.0', peer)
+
+
 if __name__=='__main__':unittest.main()
