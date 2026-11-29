@@ -1,5 +1,5 @@
 {
-  "digest": "85c9c8e6c69bfd16b6c6659d113230fb5c4a0a8f6e08fb918a39714f698d97d5",
+  "digest": "e1c7264c75e28a27e14ce88d8a00e9c2f615bb7bb51344e0c66ffe07fd6cf338",
   "entries": [
     "content/editor/applet.json",
     "content/docs/applet.json",
@@ -2482,6 +2482,11 @@
       "path": "support/doc-tabs.js",
       "bytes": 6704,
       "sha256": "246c5d491e6b930138d92e832a23f7d464c0717ccac97efcab048d09af5a3f2e"
+    },
+    {
+      "path": "support/document-windows.js",
+      "bytes": 4068,
+      "sha256": "e8d219245f287e2f27897833ddc992d4afb9d51169d6cc4740cb634f73139210"
     },
     {
       "path": "support/glyphs.css",

@@ -9,11 +9,11 @@
     "attestation": "verified"
   },
   "yavc": {
-    "version": "0.2.127",
+    "version": "0.2.128",
     "pudlVersion": "0.113.0",
-    "digest": "85c9c8e6c69bfd16b6c6659d113230fb5c4a0a8f6e08fb918a39714f698d97d5",
-    "commit": "a2dc08b4d85e2e7b7a605a8b7613a4a735758deb",
-    "recordSha256": "73336ce57274999e90bbf9d478f56ea7ed1cea8b16d9f07e980d01cf8aef548a",
+    "digest": "e1c7264c75e28a27e14ce88d8a00e9c2f615bb7bb51344e0c66ffe07fd6cf338",
+    "commit": "394e53347ae2d001f7592716c8bc2081a07182aa",
+    "recordSha256": "f7beb0b1f5f428e8df6615c3bc95199ca1d0c007e8474494270b02e5da122326",
     "attestation": "verified"
   }
 }
