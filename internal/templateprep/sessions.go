@@ -3,6 +3,7 @@ package templateprep
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"time"
 
 	"studio/internal/workspaceops"
@@ -201,11 +202,21 @@ func preparedRows(inv *inventoryState, handles []string) ([]TemplateInventoryFil
 
 func (s *Service) observeBoundInventory(ctx context.Context, inv *inventoryState) (Observation, error) {
 	observation, err := s.observe(ctx, inv.View.WorkspaceID)
-	if err != nil {
-		return Observation{}, err
-	}
-	if observation.Folder == nil || observation.Mapping != inv.Mapping || observation.MetadataRevision != inv.Metadata {
-		return Observation{}, problem("stale_inventory", "The workspace mapping changed.")
+	if err != nil || observation.Folder == nil || observation.Mapping != inv.Mapping || observation.MetadataRevision != inv.Metadata {
+		// Cancellation alone does not establish that the source changed.
+		if ctx.Err() != nil {
+			return Observation{}, ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return Observation{}, err
+		}
+		s.mu.Lock()
+		if s.inventories[inv.View.InventoryID] == inv {
+			inv.View.Freshness = rand.Text()
+			s.retireSupersededLocked(inv.View.InventoryID, inv.View.Freshness)
+		}
+		s.mu.Unlock()
+		return Observation{}, problem("stale_inventory", "The workspace mapping changed or is unavailable. Refresh and confirm again.")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -260,6 +271,9 @@ func (s *Service) ConfirmForRegistration(caller context.Context, registration st
 	if err != nil || observation.Folder == nil {
 		if ctx.Err() != nil {
 			return WorkspaceTemplateFileReadGrant{}, ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return WorkspaceTemplateFileReadGrant{}, err
 		}
 		return WorkspaceTemplateFileReadGrant{}, problem("stale_inventory", "The primary folder is unavailable. Refresh the inventory.")
 	}
@@ -433,6 +447,9 @@ func (p preparationFiles) ReadWorkspaceTemplateFiles(caller context.Context, tok
 	if err != nil || observation.Folder == nil {
 		if ctx.Err() != nil {
 			return empty, ctx.Err()
+		}
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return empty, err
 		}
 		return empty, problem("stale_inventory", "The primary folder is unavailable. Refresh and confirm again.")
 	}
