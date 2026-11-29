@@ -38,6 +38,10 @@ type Service struct {
 	stop, done chan struct{}
 	qmu        sync.Mutex
 	questions  map[int64]bool
+	// qmu also protects the last successful orphan sweep's input revision.
+	orphanBus     *bus.Bus
+	orphanSeen    int64
+	orphanChecked bool
 	// These caches are owned by the single watcher.
 	known    map[string]string
 	reported map[string]bool
@@ -215,6 +219,16 @@ func (s *Service) DropQuestion(id int64) {
 }
 func (s *Service) WithdrawOrphans(ctx context.Context, b *bus.Bus) {
 	s.qmu.Lock()
+	revision, err := b.ChangeCounter(ctx)
+	if err != nil {
+		s.qmu.Unlock()
+		s.log("error", "reading the bus revision before orphan cleanup: %v", err)
+		return
+	}
+	if s.orphanChecked && s.orphanBus == b && s.orphanSeen == revision {
+		s.qmu.Unlock()
+		return
+	}
 	ids, err := b.WaitingQuestions(ctx)
 	if err != nil {
 		s.qmu.Unlock()
@@ -233,6 +247,11 @@ func (s *Service) WithdrawOrphans(ctx context.Context, b *bus.Bus) {
 		if err := b.WithdrawQuestion(ctx, id); err != nil {
 			problems = append(problems, problem{id, err})
 		}
+	}
+	if len(problems) == 0 {
+		// Keep the input revision. A question arriving during this sweep, or
+		// our own withdrawals, causes another pass; neither can be skipped.
+		s.orphanBus, s.orphanSeen, s.orphanChecked = b, revision, true
 	}
 	s.qmu.Unlock()
 	for _, p := range problems {

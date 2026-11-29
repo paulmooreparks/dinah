@@ -103,8 +103,8 @@ func (b *Bus) WithdrawQuestion(ctx context.Context, id int64) error {
 // WaitingQuestions returns the questions that have been neither taken nor
 // withdrawn, oldest first.
 func (b *Bus) WaitingQuestions(ctx context.Context) ([]int64, error) {
-	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT d.message_id FROM deliveries d JOIN messages m ON m.id = d.message_id
-		WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND m.kind = '`+QuestionKind+`' ORDER BY d.message_id`)
+	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT message_id FROM bus_pending_deliveries
+		WHERE kind='`+QuestionKind+`' ORDER BY message_id`)
 	if err != nil {
 		return nil, err
 	}

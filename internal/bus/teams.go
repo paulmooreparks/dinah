@@ -613,8 +613,8 @@ type Assignment struct {
 // LastAssignment is the newest message the lead sent that mentions the member, and false when it sent none.
 func (b *Bus) LastAssignment(ctx context.Context, lead, member string) (Assignment, bool, error) {
 	var a Assignment
-	err := b.db.QueryRowContext(ctx, `SELECT id, room, text FROM messages WHERE from_session = ? AND kind = 'text' AND mentions LIKE '%,' || ? || ',%'
-		ORDER BY id DESC LIMIT 1`, lead, member).Scan(&a.Message, &a.Room, &a.Text)
+	err := b.db.QueryRowContext(ctx, `SELECT m.id,m.room,m.text FROM message_mentions a JOIN messages m ON m.id=a.message_id
+		WHERE a.lead=? AND a.member=? ORDER BY a.message_id DESC LIMIT 1`, lead, member).Scan(&a.Message, &a.Room, &a.Text)
 	if errors.Is(err, sql.ErrNoRows) {
 		return Assignment{}, false, nil
 	}
