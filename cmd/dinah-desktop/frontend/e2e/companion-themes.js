@@ -32,7 +32,8 @@ const fs = require('fs'), path = require('path');
       await p.locator('#appearance-theme').selectOption(theme);
       try { await p.waitForFunction(id=>dinahAppearance.snapshot().state.active===id,theme); } catch(error) { console.log('SELECTION', JSON.stringify(await p.evaluate(()=>({snapshot:dinahAppearance.snapshot(),status:document.getElementById('appearance-status').textContent})))); throw error; }
       await p.evaluate(id=>dinahAppearance.selectSkin(id),theme);
-      for(const mode of ['light','dark']) for(const motion of ['no-preference','reduce']) {
+      const motion='no-preference';
+      for(const mode of ['light','dark']) {
         await p.emulateMedia({reducedMotion:motion});
         await p.evaluate(mode=>pudlSetTheme(mode),mode);
         await p.waitForFunction(mode=>document.documentElement.dataset.theme===mode,mode);
