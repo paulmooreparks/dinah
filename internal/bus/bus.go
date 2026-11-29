@@ -629,8 +629,8 @@ func (b *Bus) replyInThread(ctx context.Context, from Sender, root int64, text s
 }
 
 // replyTarget is where a reply to a message goes: its room, the person, the
-// session that sent it while that session is open, or else its workspace,
-// whose next session receives it.
+// session that sent it while it is open or can reopen in the window, or else
+// its workspace, whose next session receives it.
 func (b *Bus) replyTarget(t *sql.Tx, from Sender, id int64) (resolved, error) {
 	var fromSession, fromWS, room, kind string
 	err := t.QueryRow(`SELECT from_session, from_workspace, room, kind FROM messages WHERE id = ?`, id).
@@ -656,8 +656,13 @@ func (b *Bus) replyTarget(t *sql.Tx, from Sender, id int64) (resolved, error) {
 	case fromSession == "":
 		return b.resolve(t, from, Human)
 	}
-	var live bool
-	if t.QueryRow(`SELECT ended_at IS NULL FROM sessions WHERE id = ?`, fromSession).Scan(&live) == nil && live {
+	var reachable bool
+	err = t.QueryRow(`SELECT (s.ended_at IS NULL OR s.id LIKE ?) AND s.removed_at IS NULL
+		FROM sessions s WHERE s.id = ?`, WindowSessionPrefix+"%", fromSession).Scan(&reachable)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return resolved{}, err
+	}
+	if err == nil && reachable {
 		title, err := sessionLabel(t, fromSession)
 		if err != nil {
 			return resolved{}, err
