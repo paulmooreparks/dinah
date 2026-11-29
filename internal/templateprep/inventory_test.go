@@ -1,0 +1,108 @@
+package templateprep
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"studio/internal/resource/localfs"
+	"studio/internal/workspaces"
+)
+
+func inventoryFixture(t *testing.T) (*Service, *Observation) {
+	t.Helper()
+	root := t.TempDir()
+	for n := range 5 {
+		if err := os.WriteFile(filepath.Join(root, fmt.Sprintf("file%d.bin", n)), []byte{byte(n)}, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	observation := &Observation{Mapping: "mapping1", MetadataRevision: "metadata1", Folder: &localfs.Folder{Root: root}, Sources: []SourceCandidate{{Key: "private-source", Source: workspaces.TemplateSource{ID: "source1", Kind: "web", Name: "Invented", Locator: map[string]json.RawMessage{}}}}, Teams: []TeamCandidate{{Key: "private-team", Title: "Invented lead", Team: workspaces.TemplateTeam{Lead: workspaces.TemplateRole{ID: "lead", Title: "Invented lead", Remit: "Invented work", Provider: "invented"}}}}}
+	s := NewService(context.Background(), func(_ context.Context, workspace string) (Observation, error) {
+		if workspace != "workspace" {
+			return Observation{}, fmt.Errorf("private missing workspace detail")
+		}
+		return *observation, nil
+	})
+	t.Cleanup(func() { _ = s.Shutdown(context.Background()) })
+	return s, observation
+}
+
+func TestInventorySelectionPreservesListingCursorAndIdentities(t *testing.T) {
+	s, _ := inventoryFixture(t)
+	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", PageSize: 2})
+	if err != nil || len(first.Files) != 2 || first.NextCursor == "" {
+		t.Fatalf("first page: %+v %v", first, err)
+	}
+	changed, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness, SourceHandles: []string{first.Sources[0].Handle}, LeadHandle: first.Teams[0].Handle, FolderCursor: first.NextCursor, PageSize: 2})
+	if err != nil || changed.Freshness == first.Freshness || changed.FolderRevision != first.FolderRevision || changed.Team == nil || len(changed.Files) != 2 || changed.Files[0].ItemID == first.Files[0].ItemID {
+		t.Fatalf("selection changed listing identity: %+v %v", changed, err)
+	}
+	preserved, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: changed.Freshness, FolderCursor: first.NextCursor, PageSize: 2})
+	if err != nil || preserved.Freshness != changed.Freshness || preserved.Team == nil || preserved.Files[0].Handle != changed.Files[0].Handle {
+		t.Fatal("paging changed selection or handles")
+	}
+	cleared, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: changed.Freshness, SourceHandles: []string{}, PageSize: 2})
+	if err != nil || cleared.Team != nil || cleared.Sources[0].Selected || cleared.FolderRevision != first.FolderRevision || cleared.Files[0].Handle != first.Files[0].Handle {
+		t.Fatal("atomic clearing lost stable listing")
+	}
+}
+
+func TestInventoryForeignCursorRecoversOnlyExplicitWorkspace(t *testing.T) {
+	s, _ := inventoryFixture(t)
+	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", PageSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness, FolderCursor: "foreign", PageSize: 2})
+	if err != nil || !got.ListingIncluded || len(got.Files) != 2 || len(got.Findings) != 1 || got.Findings[0].Code != "folder_cursor_invalid" || got.Files[0].Handle != first.Files[0].Handle {
+		t.Fatalf("cursor recovery: %+v %v", got, err)
+	}
+}
+
+func TestInventoryPreparationKeepsListingAndRefusesChangedRevision(t *testing.T) {
+	s, observation := inventoryFixture(t)
+	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", PageSize: 2})
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := first.Files[0]
+	prepared, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness, PrepareFiles: []string{file.Handle}})
+	if err != nil || prepared.ListingIncluded || len(prepared.Files) != 0 || len(prepared.PreparedFiles) != 1 || !prepared.PreparedFiles[0].Prepared || prepared.FolderRevision != first.FolderRevision || prepared.Freshness == first.Freshness {
+		t.Fatalf("preparation replaced listing: %+v %v", prepared, err)
+	}
+	if err = os.WriteFile(filepath.Join(observation.Folder.Root, file.RelativePath), []byte{99}, 0600); err != nil {
+		t.Fatal(err)
+	}
+	changed, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: prepared.Freshness, PrepareFiles: []string{file.Handle}})
+	if err != nil || !changed.ListingIncluded || len(changed.PreparedFiles) != 0 || len(changed.Findings) != 1 || changed.Findings[0].Code != "file_changed" || changed.Files[0].Handle == file.Handle || changed.Files[0].ItemID != file.ItemID || changed.Files[0].Prepared {
+		t.Fatalf("changed version refreshed silently: %+v %v", changed, err)
+	}
+}
+
+func TestInventoryMetadataBudgetIsSharedAndRefusalKeepsExistingState(t *testing.T) {
+	s, observation := inventoryFixture(t)
+	value, _ := json.Marshal(strings.Repeat("x", 7<<20))
+	observation.Sources[0].Source.Locator["large"] = value
+	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"}); err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"})
+	assertCode(t, err, "limit_exceeded")
+	s.mu.Lock()
+	count := len(s.inventories)
+	retained := s.metadataBytes
+	exists := s.inventories[first.InventoryID] != nil
+	s.mu.Unlock()
+	if count != 2 || !exists || retained > 16<<20 {
+		t.Fatalf("refusal altered retained inventories: %d %d", count, retained)
+	}
+}

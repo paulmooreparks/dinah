@@ -141,3 +141,65 @@ func TestPlanningPortEncodedBoundaryAndNoReviewOnRefusal(t *testing.T) {
 		t.Fatal("equality did not retain exactly one review")
 	}
 }
+
+func TestLargePlanCancellationReleasesSharedBindingSlots(t *testing.T) {
+	entered := make(chan struct{}, 2)
+	s := NewService(t.TempDir(), Ports{Observe: func(ctx context.Context, _ PlanRequest, _ *workspaces.TemplatePackage) (Environment, error) {
+		entered <- struct{}{}
+		<-ctx.Done()
+		return Environment{}, ctx.Err()
+	}})
+	a := NewPlanningBinding(context.Background(), s.Plan)
+	b := NewPlanningBinding(context.Background(), s.Plan)
+	t.Cleanup(func() { _ = a.Shutdown(context.Background()); _ = b.Shutdown(context.Background()) })
+	data := paddedPlanningPackage(t, (16<<20)+1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 2)
+	for _, port := range []PlanningPort{a.Port(), b.Port()} {
+		go func() {
+			_, err := port.PlanWorkspaceOperation(ctx, PlanRequest{Kind: "create", Target: "target"}, data)
+			done <- err
+		}()
+	}
+	for range 2 {
+		select {
+		case <-entered:
+		case <-time.After(5 * time.Second):
+			cancel()
+			for range 2 {
+				<-done
+			}
+			t.Fatal("large plans did not enter")
+		}
+	}
+	third := make(chan error, 1)
+	go func() {
+		_, err := b.Port().PlanWorkspaceOperation(ctx, PlanRequest{Kind: "create", Target: "target"}, data)
+		third <- err
+	}()
+	var err error
+	select {
+	case err = <-third:
+	case <-time.After(5 * time.Second):
+		cancel()
+		<-third
+		for range 2 {
+			<-done
+		}
+		t.Fatal("third large plan bypassed shared admission")
+	}
+	var p *Problem
+	if !errors.As(err, &p) || p.Code != "large_plan_busy" {
+		t.Errorf("shared binding admission: %v", err)
+	}
+	cancel()
+	for range 2 {
+		if err = <-done; !errors.Is(err, context.Canceled) {
+			t.Error(err)
+		}
+	}
+	if s.largePlans != 0 || s.activePlans != 0 || len(s.reviews) != 0 {
+		t.Fatal("cancelled plans retained slots or reviews")
+	}
+}
