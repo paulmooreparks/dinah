@@ -7,9 +7,10 @@
 // counts, a chat running in another window does not, and the value follows
 // the engine's states as a turn ends. The attribute is written only when its
 // value changes.
-const { launch } = require('./lib/page');
+const { launch, PAGE } = require('./lib/page');
+const path = require('node:path');
 (async () => {
-  const t = await launch({ viewport: { width: 1440, height: 950 }, app: () => {
+  const t = await launch({ goto: false, viewport: { width: 1440, height: 950 }, app: () => {
     const alpha = 'C:/Alpha', beta = 'C:/Beta';
     const chat = (id, cwd) => ({ sessionId: id, title: id, cwd, provider: 'codex', open: true, updatedAt: '2026-11-26T00:00:00Z' });
     const lists = { [alpha]: [chat('turn', alpha), chat('task', alpha), chat('asks', alpha), chat('quiet', alpha)], [beta]: [chat('far-turn', beta), chat('far-quiet', beta)] };
@@ -29,7 +30,11 @@ const { launch } = require('./lib/page');
       ChatStates: async () => snapshot() };
   } });
   const { page: p, ok } = t;
-  const settle = () => p.evaluate(() => new Promise(r => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(r)), 50)));
+  const settle = async () => {
+    await t.settled();
+    await t.deadline('PUDL layout to settle', p.evaluate(() => pudlSettled()));
+    await t.settled();
+  };
   const read = () => p.evaluate(() => {
     const w = dinahHelpers.windowOf('chat-browser');
     return { has: w.hasAttribute('data-win-count'), count: w.getAttribute('data-win-count'), label: w.getAttribute('data-win-count-label'),
@@ -63,6 +68,8 @@ const { launch } = require('./lib/page');
     return read();
   };
   try {
+    await t.context.addInitScript({ path: path.resolve(__dirname, '../pudl/pudl-settle.js') });
+    await p.goto(PAGE); await t.waitReady();
     // A chat busy before the window opens is counted as it opens.
     await p.evaluate(() => { if (dinahHelpers.windowOf('chat-browser')) pudlWindows.close('chat-browser'); });
     await p.evaluate(() => __busy({ turn: { state: 'working', why: 'working' } }));
