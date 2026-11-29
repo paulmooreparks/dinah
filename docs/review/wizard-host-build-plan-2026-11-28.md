@@ -4,7 +4,7 @@ The accepted contract is `docs/design/wizard-host-contract.md`, received on mast
 
 ## Delivery estimate pending renewed approval
 
-Implementation is paused pending the person's approval of the revised plan on 29 November 2026. The earlier calendar dates below are historical and are superseded by this estimate. Let T be the moment approval reaches Engine, with uninterrupted implementation priority and the current focused local checks followed by hosted full checks.
+The person approved starting on 29 November 2026 at about 20:43 Singapore time. Implementation is proceeding in the order below. The earlier calendar dates below are historical and are superseded by this estimate. T is 29 November 2026 at 20:45 Singapore time for scheduling, with uninterrupted implementation priority and the current focused local checks followed by hosted full checks.
 
 | Handoff | Elapsed from T | Increment after previous handoff |
 |---|---|---|
@@ -60,7 +60,11 @@ Focused tests run first in the touched packages, followed by the required Go gat
 
 ## Current status
 
-The accepted contract and relevant reuse points have been read. This commit records sizing only. No wizard host call, journal, registration or product screen has been implemented or tested yet. Implementation has not started and remains paused pending renewed approval. The branch has been rebased onto published master `5a61d6c8`. Its commits contain this build plan only. The next authorized implementation step, after approval, is the template parser and a failing journal/restart test for Stage A.
+Stage A implementation started after approval. The package reader now handles bare JSON and bounded archives, verifies stock bytes and portable paths, retains additive fields, and rejects duplicate keys, runtime/authority fields, private archive entries and invalid role topology. Source-kind and program-option validation still belong to the remaining planner integration.
+
+The journal stores per-operation state through `statefile`, with revision checks and a common cross-process lock for target admission. Tests cover persisted running intent, stale receipts, concurrent admission, pending-write recovery, corrupt-state preservation and refusal to resume onto an occupied target. The parser and journal tests first failed on the absent implementation, then passed. The pending-write fixture initially used raw JSON instead of statefile's byte encoding; correcting the fixture made its recovery check pass.
+
+The App calls, confirmation binding, planner, local step execution, update reconciliation and Stop/Resume orchestration are not built yet. This checkpoint is not a Stage A handoff. No product screen, installed program or personal settings have been changed.
 
 ## Historical reorder assessment and approval on 28 November
 
