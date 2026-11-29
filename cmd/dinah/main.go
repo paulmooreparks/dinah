@@ -444,7 +444,7 @@ func HookConfig(exe string) map[string]any {
 		"SessionStart":     command(),
 		"SessionEnd":       command(),
 		"UserPromptSubmit": deliver("UserPromptSubmit"),
-		"PostToolUse":      deliver("PostToolUse"),
+		"PostToolUse":      command(),
 		"Stop":             deliver("Stop"),
 		"SubagentStart":    deliver("SubagentStart"),
 		"SubagentStop":     deliver("SubagentStop"),

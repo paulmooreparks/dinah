@@ -1,7 +1,7 @@
-// Package hooks handles Dinah's command hooks, SessionStart and SessionEnd,
+// Package hooks handles Dinah's command hooks, SessionStart, SessionEnd and PostToolUse,
 // which Claude Code runs as `dinah hook` with the hook's input on standard
-// input. The other hooks call the MCP server's hook_deliver tool instead,
-// because only those calls reach the session's own server process.
+// input. The other hooks call the MCP server's hook_deliver tool instead.
+// PostToolUse reads the complete input to distinguish a parent from its helpers.
 package hooks
 
 import (
@@ -24,6 +24,7 @@ type Input struct {
 	HookEventName string `json:"hook_event_name"`
 	Source        string `json:"source"`
 	SessionTitle  string `json:"session_title"`
+	AgentID       string `json:"agent_id"`
 }
 
 // Run handles one hook call and writes the hook's output to w.
@@ -34,6 +35,14 @@ func Run(ctx context.Context, b *bus.Bus, r io.Reader, w io.Writer) error {
 	}
 	if in.SessionID == "" {
 		return fmt.Errorf("the hook input has no session_id")
+	}
+	if in.HookEventName == "PostToolUse" {
+		out, err := mcpserver.ClaudeToolHook(ctx, b, in.SessionID, in.Cwd, in.AgentID)
+		if err != nil {
+			return err
+		}
+		_, err = io.WriteString(w, out+"\n")
+		return err
 	}
 	// An agent in Dinah's window is on the bus as the window's chat, so its
 	// own session ID must not join as a second session.
@@ -48,7 +57,7 @@ func Run(ctx context.Context, b *bus.Bus, r io.Reader, w io.Writer) error {
 		_ = b.ForgetSubagents(ctx, in.SessionID)
 		return b.EndSession(ctx, in.SessionID)
 	default:
-		return fmt.Errorf("%s hook handles SessionStart and SessionEnd, not %q", profile.Current().CommandProgram, in.HookEventName)
+		return fmt.Errorf("%s hook handles SessionStart, SessionEnd and PostToolUse, not %q", profile.Current().CommandProgram, in.HookEventName)
 	}
 }
 
