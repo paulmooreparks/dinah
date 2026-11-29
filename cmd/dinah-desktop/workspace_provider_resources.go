@@ -58,6 +58,22 @@ func creates(p any) bool {
 	return ok
 }
 
+// sourceRootItem gives listings and lookups the same creation capability.
+// A listing can keep the source's metadata when its provider is unavailable,
+// but must not offer creation without a resolved DocumentCreator.
+func (s workspaceResourceService) sourceRootItem(record WorkspaceRecord, source WorkspaceSource) (ResourceItem, error) {
+	item := workspaceSourceResource(record, source)
+	if source.Kind == "local-folder" {
+		return item, nil
+	}
+	p, err := s.providerOf(source)
+	if err != nil {
+		return item, err
+	}
+	item.Creates = creates(p)
+	return item, nil
+}
+
 // statusOf is an entry's status as the page draws it, or nil when the entry
 // has none. A status without words is no status, and a state the badge does
 // not have is drawn as the plain badge.
@@ -184,14 +200,12 @@ func providerSortName(e resource.Entry) string {
 // statProvider describes one entry of a source through its provider: the
 // source's own row at the root, else the entry as its folder lists it.
 func (s workspaceResourceService) statProvider(record WorkspaceRecord, ref ResourceRef, source WorkspaceSource) (ResourceItem, error) {
+	if ref.Path == "" || ref.Path == "." {
+		return s.sourceRootItem(record, source)
+	}
 	p, err := s.providerOf(source)
 	if err != nil {
 		return ResourceItem{}, err
-	}
-	if ref.Path == "" || ref.Path == "." {
-		item := providerSourceItem(record, source)
-		item.Creates = creates(p)
-		return item, nil
 	}
 	lister, ok := p.(resource.Lister)
 	if !ok {
