@@ -791,16 +791,15 @@ func (b *Bus) room(ctx context.Context, key, title string) (Room, error) {
 		return r, err
 	}
 	err = b.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(created_at), ''),
-		(SELECT COUNT(*) FROM deliveries d JOIN messages x ON x.id = d.message_id
-			WHERE d.recipient_kind = ? AND d.delivered_at IS NULL AND d.cancelled_at IS NULL AND x.room = ?)
-		FROM messages WHERE room = ?`, humanRoom, key, key).Scan(&r.LastAt, &r.Unread)
+		COALESCE((SELECT unread FROM bus_room_unread WHERE room=?),0)
+		FROM messages WHERE room = ?`, key, key).Scan(&r.LastAt, &r.Unread)
 	if err != nil {
 		return r, err
 	}
 	if r.Unread > 0 {
 		var newest int64
-		err = b.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(d.message_id), 0) FROM deliveries d JOIN messages x ON x.id = d.message_id
-			WHERE d.recipient_kind = ? AND d.delivered_at IS NULL AND d.cancelled_at IS NULL AND x.room = ? AND x.kind = 'text'`, humanRoom, key).Scan(&newest)
+		err = b.db.QueryRowContext(ctx, `SELECT COALESCE(MAX(message_id),0) FROM bus_pending_deliveries
+			WHERE room=? AND recipient_kind=? AND kind='text'`, key, humanRoom).Scan(&newest)
 		if err != nil {
 			return r, err
 		}

@@ -1,0 +1,27 @@
+# Bus status query read cost
+
+The status refresh paths repeatedly scanned message history. Rooms computed per-room MAX timestamps from message pages; LastAssignment combined a sender predicate with a mentions LIKE; WaitingQuestions joined deliveries and messages on each orphan poll. A read-only file-I/O trace identified the bus database as the dominant requested-read source. This change addresses those SQL paths, independently of transcript storage and renderer retention.
+
+## Implementation and migration
+
+Rooms uses a covering room/time index for the existing timestamp result. Its unread count comes from a maintained room count, and its newest unread text comes from an indexed pending-delivery relation. LastAssignment uses normalized mention rows indexed by lead, literal member identity and descending message ID. The lookup retains SQLite's ASCII case folding. WaitingQuestions reads only indexed pending-question membership, rather than traversing unread ordinary messages.
+
+Database triggers maintain mention rows, pending classification and room counts in the same transaction as message and delivery insertion, update or deletion. This covers current sends, imports and older running application writers without requiring a process-local SQL function. No message text is copied into those indexes or aggregates. Returned message content remains in the messages table.
+
+OpenAt performs one immediate transaction after existing column upgrades. It creates the new tables, indexes and triggers, streams legacy mention fields into the normalized relation, backfills pending deliveries and counts, and writes a status-v1 completion marker. The marker and derived state commit together. Failure rolls back the schema and backfill; a later open can retry the migration. Concurrent openers serialize on the existing SQLite writer lock and recheck the marker. A completed migration does not rescan history on subsequent opens. Original message and delivery rows are retained.
+
+This migration holds a writer lock while building indexes and backfilling. Other writers retain the existing ten-second busy policy and receive an error if they cannot obtain admission; there is no silent success or timer-based retry. Fixture timings are evidence about the tested corpus and machine, not a promise that a live migration cannot reach that timeout. No live database was migrated during implementation.
+
+The orphan sweep records the bus revision at the start of its successful scan and skips subsequent scans of that same revision. It deliberately keeps the input revision, so a question arriving during the sweep or a withdrawal committed by the sweep causes another pass. The question ownership mutex still serializes posting and withdrawal. An error does not publish a successful sweep revision. Team state is already driven by agent/notification events with a one-second coalescer; its cadence is preserved because live usage changes still need those updates. The repaired indexed reads remove its history-size cost.
+
+## Regressions and measured limits
+
+The test uses the SQLite driver's documented read-only fs.FS VFS. A wrapper counts bytes returned by file reads to SQLite, including first and repeated calls with a 256 KiB SQLite page cache. These are database-file reads, not physical disk traffic or process-wide pipe counters. Invented fixtures include a small database, one over 140 MiB, and another with 20,000 unread ordinary messages plus one pending question. Every call must return the expected results and stay below fixed budgets: 256 KiB for Rooms, 128 KiB for LastAssignment and 64 KiB for WaitingQuestions.
+
+Before the repair, warm calls on a 187,338,752-byte database requested 21,635,136 bytes for Rooms, 174,104,592 for LastAssignment and 6,483,984 for WaitingQuestions. A partial pending index alone was insufficient: the unread-backlog fixture still required 10,747,920 bytes to find one question. The maintained pending classification removes that scan.
+
+After the repair, the 192,397,312-byte unread-backlog fixture requested 86,176 bytes for its first Rooms call, 24,592 for LastAssignment and 8,208 for WaitingQuestions. Repeated calls requested 160, 16 and 16 bytes respectively. All budgets passed. These figures do not establish installed-process growth rates.
+
+Additional fixtures compare maintained state with the original source joins after delivery, cancellation, kind, room and recipient changes; verify rollback and legacy SQL writers; compare trigger and backfill token parsing; migrate an invented database larger than the live database; check repeated open; and force a schema collision to verify rollback and recovery. The orphan regression failed before change-counter gating because an unchanged bus still queried questions; it passes after the repair, including a later orphan created by a bus change.
+
+The full machine-locked gate passed bus in 97.349 seconds and bushost in 2.364 seconds. After adding the new helpers to the compiled-source digest inventory and finalizing the fixture's file wrapper, the focused cost and large-migration cases passed again in 28.499 seconds. The migration with 20,000 unread legacy deliveries completed in 550 milliseconds in that run. This is a fixture measurement, not a live-database guarantee. The handoff records focused caller checks, the concurrency race check, uncached guard, commit/patch scan and dirty state. Hosted checks and installation belong to integration. No live state, installed program or settings were changed.
