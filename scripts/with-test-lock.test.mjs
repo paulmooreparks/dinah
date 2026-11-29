@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { spawn } from 'node:child_process';
-import { mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync } from 'node:fs';
+import { mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 const script=resolve('scripts/with-test-lock.ps1');
@@ -34,7 +34,10 @@ test('normal command preserves arguments, working directory, environment and exi
   const receipt=join(dir,'receipt.json'),child=join(dir,'normal.cjs');
   writeFileSync(child,`require('node:fs').writeFileSync(process.argv[2],JSON.stringify({args:process.argv.slice(3),cwd:process.cwd(),env:process.env.LOCK_FIXTURE}));process.exit(7);`);
   const result=await run(['-LockPath',join(dir,'lock'),process.execPath,child,receipt,'-e','two words','literal $value'],{cwd:dir,env:{...process.env,LOCK_FIXTURE:'inherited'}});
-  assert.equal(result.code,7,result.output);assert.deepEqual(JSON.parse(readFileSync(receipt)),{args:['-e','two words','literal $value'],cwd:dir,env:'inherited'});
+  assert.equal(result.code,7,result.output);
+  const actual=JSON.parse(readFileSync(receipt));
+  assert.deepEqual({...actual,cwd:realpathSync.native(actual.cwd)},{args:['-e','two words','literal $value'],cwd:realpathSync.native(dir),env:'inherited'});
+  assert.doesNotMatch(result.output,/System\.Threading\.Tasks\.VoidTaskResult/);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 

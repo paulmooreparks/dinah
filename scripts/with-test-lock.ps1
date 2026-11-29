@@ -59,8 +59,8 @@ try {
   $stdout = $worker.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
   $stderr = $worker.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
   $worker.WaitForExit()
-  $stdout.GetAwaiter().GetResult()
-  $stderr.GetAwaiter().GetResult()
+  $null = $stdout.GetAwaiter().GetResult()
+  $null = $stderr.GetAwaiter().GetResult()
   if ($worker.ExitCode -ne 0 -or -not (Test-Path -LiteralPath $result)) { throw 'The lock supervisor did not confirm process-tree exit.' }
   $outcome = Get-Content -LiteralPath $result -Raw | ConvertFrom-Json
   if (-not $outcome.treeExited) { throw 'The lock command process tree has not exited.' }
