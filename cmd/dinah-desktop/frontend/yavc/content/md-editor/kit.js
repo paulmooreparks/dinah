@@ -124,8 +124,8 @@
     var stylesReady = null;
     function styles() {
         if (!stylesReady) {
-            if (!document.querySelector('link[data-md-styles-ui]')) { var css = document.createElement('link'); css.rel = 'stylesheet'; css.href = HERE + 'styles.css' + STAMP; css.setAttribute('data-md-styles-ui', ''); document.head.appendChild(css); }
-            stylesReady = Promise.all([loadScript(HERE + 'document-style.js' + STAMP), loadScript(HERE + 'styles-ui.js' + STAMP)]).then(function () { return window.yavcDocumentStyle; }).catch(function (err) { stylesReady = null; throw err; });
+            /* The tools are ready when their stylesheet has loaded too, so nothing is drawn while the page is still waiting for it. */
+            stylesReady = Promise.all([window.yavcUtil.loadStyle(HERE + 'styles.css' + STAMP, { 'data-md-styles-ui': '' }), loadScript(HERE + 'document-style.js' + STAMP), loadScript(HERE + 'styles-ui.js' + STAMP)]).then(function () { return window.yavcDocumentStyle; }).catch(function (err) { stylesReady = null; throw err; });
         }
         return stylesReady;
     }

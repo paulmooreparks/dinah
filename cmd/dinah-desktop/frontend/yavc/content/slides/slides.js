@@ -1766,7 +1766,7 @@
                 cmd('deck-stylesheet', 'Stylesheet File…', 'file', function () {
                     askText('Deck Stylesheet', 'Stylesheet File', function () { return deck.front.stylesheet || ''; },false,{browse:true,accept:'.css',maxBytes:256*1024,help:'Leave empty to use the deck theme.'}).then(function (v) { if (v != null) { setFront('stylesheet', v.trim()); } });
                 }),
-                cmd('deck-style-block', 'Edit Style Blocks…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+F' }),
+                cmd('deck-style-block', 'Edit Style Blocks…', 'code', function () { return editStyles(false); }, { shortcut: 'Mod+Shift+B' }),
                 cmd('custom-shortcodes', 'Custom Shortcodes…', 'code', editDefinitions),
                 cmd('deck-shared-stylesheet', 'Edit Shared Stylesheet…', 'file', function () { return editStyles(true); }, {
                     disabled: function () { return !(H.fs && H.fs.writeText && window.yavcStyleTools && /^~\/.+\.css$/i.test(deck.front.stylesheet ? resolveReference(deck.front.stylesheet, 'stylesheet') : '')); },
@@ -1903,7 +1903,12 @@
             await loadScript(HERE + 'history.js' + STAMP);
             await loadScript(HERE + 'present.js' + STAMP);
             md = await engine();
-            await kit();
+            /* The deck's styles need the kit's stylesheet, so it has loaded
+               before any deck is opened and drawn, and the page is not
+               changed while it waits for that sheet. A sheet that fails to
+               load is reported when the deck's styles are applied. */
+            var bootKit = await kit();
+            await bootKit.styles().catch(function () { });
             if (destroyed) { return; }
             await loadScript(resourceAsset('resource-session.js'));
             resourceSession = await window.yavcResourceSession.open(H, function (file) { return loadScript(resourceAsset(file)); });

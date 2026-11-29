@@ -1,5 +1,5 @@
 {
-  "digest": "8ba884191a0dc1c31dbc9f5439fe0e580e60f2a83f07b79f8d87b24bee84abae",
+  "digest": "85c9c8e6c69bfd16b6c6659d113230fb5c4a0a8f6e08fb918a39714f698d97d5",
   "entries": [
     "content/editor/applet.json",
     "content/docs/applet.json",
@@ -111,7 +111,7 @@
     {
       "path": "content/diagrams/applet.json",
       "bytes": 743,
-      "sha256": "ce8b5afce845d1e68fd1e02cce2bbeae9d52683bfc2faff9c8084fe3574e9489"
+      "sha256": "ff270ccd5d0c8a9220c44c62e8e44f24676d7f330ad043c9af999a68e9aad44c"
     },
     {
       "path": "content/diagrams/canvas-model.js",
@@ -135,8 +135,8 @@
     },
     {
       "path": "content/diagrams/diagrams.js",
-      "bytes": 243998,
-      "sha256": "eb95925b1cc588bba8a55011700c79051b776bc2368bc44825f501dd0a2fbe65"
+      "bytes": 244848,
+      "sha256": "03b32f37d2706f69061326ae3a9d4a4507e6ac7cd94e88b578df2c7e4756f5af"
     },
     {
       "path": "content/diagrams/icon.svg",
@@ -156,7 +156,7 @@
     {
       "path": "content/docs/applet.json",
       "bytes": 654,
-      "sha256": "c7cd0ef392c68f881e293ff7a2f5e1addb7b88d9fc9f8d7be9d075fc61ef7f0c"
+      "sha256": "82d19bb9fb5dcfb2295b26a76aa016f19b42c0ba9f71bb894c46dfd96b5adb3f"
     },
     {
       "path": "content/docs/docs.css",
@@ -186,7 +186,7 @@
     {
       "path": "content/editor/applet.json",
       "bytes": 687,
-      "sha256": "fde9978187df75f0385ffa207ea43dd5a1d265940eb5eca341ba77a711cc137b"
+      "sha256": "068c2c840924c2082d5b944b618e3b84092f2bd40f243e37f97412d37886dd0a"
     },
     {
       "path": "content/editor/editor.css",
@@ -280,8 +280,8 @@
     },
     {
       "path": "content/md-editor/kit.js",
-      "bytes": 169709,
-      "sha256": "27d4ee4d89d5e362fe14c295a2bb58120d7f8da9931f18b5acfc2a81541e244e"
+      "bytes": 169677,
+      "sha256": "9ba37e00d08b40c1c9b88ff866f7bd3bb4db0e56dd3a2471f3b6442184136fa2"
     },
     {
       "path": "content/md-editor/language-service/README.md",
@@ -375,8 +375,8 @@
     },
     {
       "path": "content/md-editor/page-view.js",
-      "bytes": 176746,
-      "sha256": "2a4e0e9858e505a9f0d6002387db0d8521f4d94c47fecc6ba4c56c0f4229a5bd"
+      "bytes": 176676,
+      "sha256": "13bb44c538dc9c58b3e75b5af71e135a4144df5c76a511f77f0389ff6ca16263"
     },
     {
       "path": "content/md-editor/pages.js",
@@ -1341,7 +1341,7 @@
     {
       "path": "content/slides/applet.json",
       "bytes": 777,
-      "sha256": "71967e0a43ae85364603d44062a91895b068468e857eb2595802134643f2f041"
+      "sha256": "9b68d7a3021ce152f681fcf955db7b03b9d2d580561f9525c91d04f52a17086b"
     },
     {
       "path": "content/slides/export-pdf.js",
@@ -1390,8 +1390,8 @@
     },
     {
       "path": "content/slides/slides.js",
-      "bytes": 167617,
-      "sha256": "e3d92188432c7342cf9115b49ba88396b891e0e3f377b315297c79bd18f4eca3"
+      "bytes": 167986,
+      "sha256": "ad91bcefae18f3eccd8f203a94b5aeda89bb3bfb806a190be7e130b10f70c1ad"
     },
     {
       "path": "content/slides/vendor/jszip-3.10.1/LICENSE.markdown",
@@ -1436,7 +1436,7 @@
     {
       "path": "content/text-workspace/workspace.js",
       "bytes": 297877,
-      "sha256": "af44d55514bc0ccedda760abc4eb7641f4065e01a7a44f752adc1abb92c83e65"
+      "sha256": "c6bc8a06d8434484845303a76172ac82d0592875605856b2ff492a23bc3fc879"
     },
     {
       "path": "go.mod",
@@ -1685,13 +1685,13 @@
     },
     {
       "path": "pudl/min/pudl-annotations.js",
-      "bytes": 6354,
-      "sha256": "c2f1ff28eb0403040c0dfc8cdf27aad6a318a2059a803547ba9b9e759de6d5e3"
+      "bytes": 6476,
+      "sha256": "d76488c89209505b0c26312e1feab50d897220b43257acbb62bff328c59b9a5b"
     },
     {
       "path": "pudl/min/pudl-annotations.js.map",
-      "bytes": 7914,
-      "sha256": "298c3352f3276c78035d850ed56c9a5f8696e536b1adf6e1b2b01039a39c17ac"
+      "bytes": 8152,
+      "sha256": "40869091e4a47473243f32ef3d2c8dd3fca698f1f9ea59e104aea5c7838c2d7c"
     },
     {
       "path": "pudl/min/pudl-applets.js",
@@ -1705,23 +1705,23 @@
     },
     {
       "path": "pudl/min/pudl-code.js",
-      "bytes": 4488,
-      "sha256": "140dbfefbf9e6a3eb3176a14f83a5fa234e68d2c0dd6de4d4bc043be84d15212"
+      "bytes": 4556,
+      "sha256": "cec3440ad29def4278dc914cbbcf239fd49ad26fe8b6cd6b4a19582f667a12c5"
     },
     {
       "path": "pudl/min/pudl-code.js.map",
-      "bytes": 4834,
-      "sha256": "f10fab434b319d04446b2570ecb7a5fa7a1a27123f066453040f32d8a30abb45"
+      "bytes": 4966,
+      "sha256": "1b1733e4711aff6d837736a42983c8cd60932296b25d25d01efca31d5e84c675"
     },
     {
       "path": "pudl/min/pudl-combo.js",
-      "bytes": 24411,
-      "sha256": "c0e5ce6eb375fde31ee4810a769d846093e13170b65e67db52119be1fb08e421"
+      "bytes": 24484,
+      "sha256": "f7de4c9f3d9739f51915e02c988a8f7e3850c8e84f227371a478704d281bfa47"
     },
     {
       "path": "pudl/min/pudl-combo.js.map",
-      "bytes": 31714,
-      "sha256": "c76a0fa188390f133e4eedd62277d9c460f49c2be95406b9047c4698442e5e0a"
+      "bytes": 31845,
+      "sha256": "c1fbc44887d69098d21645940cdf96975d09c57a577e4e3ca05d06b5e6fa64a9"
     },
     {
       "path": "pudl/min/pudl-commands.js",
@@ -1745,13 +1745,13 @@
     },
     {
       "path": "pudl/min/pudl-dialog.js",
-      "bytes": 1971,
-      "sha256": "10d788dc7706733a968d7996d5cdb09d2ab3b66a3b172232a6a46876f42bdc25"
+      "bytes": 2049,
+      "sha256": "d82f7d1779ba5a2f20c6c9dab241f935155bbf5878f1b2d8be798ae83aa81be4"
     },
     {
       "path": "pudl/min/pudl-dialog.js.map",
-      "bytes": 2287,
-      "sha256": "843d60fedf61d2832f543625728a429ae9c10d353953b9c00ebd086824d32ebf"
+      "bytes": 2426,
+      "sha256": "a0bbaa2909d4fe610a06c7a393a4279ce8d4633b377254b6c007de4e08df2d05"
     },
     {
       "path": "pudl/min/pudl-disclose.js",
@@ -1765,13 +1765,13 @@
     },
     {
       "path": "pudl/min/pudl-fields.js",
-      "bytes": 12840,
-      "sha256": "763171811906fba194b3d6ef8ab6d5dea2e0223c5c75a6dec47c50912f046d14"
+      "bytes": 12912,
+      "sha256": "e000f2e0aa49a62158ba451b9860069a48a2083c5f9b71ba03066b5c2e45a5c2"
     },
     {
       "path": "pudl/min/pudl-fields.js.map",
-      "bytes": 17149,
-      "sha256": "7442746c69e002d1acaf9308cd5d5f72ea30da9074342903af8e4dc0563cab56"
+      "bytes": 17276,
+      "sha256": "33f05c8637ce8e001c1f6152d21731bef59f0850a506c5a39c24128fe9271eff"
     },
     {
       "path": "pudl/min/pudl-fonts-full.css",
@@ -1815,53 +1815,53 @@
     },
     {
       "path": "pudl/min/pudl-launcher.js",
-      "bytes": 18511,
-      "sha256": "029db7d018e0ac8a77a8ecfb36cecf26bbefd2d06aecb5b1c496152725a9ef44"
+      "bytes": 18635,
+      "sha256": "47e075f1e468e80539b93da5fa29ece7a8db26999dea13a7330eaa6461d28fd5"
     },
     {
       "path": "pudl/min/pudl-launcher.js.map",
-      "bytes": 23694,
-      "sha256": "2cf08554f8f1fd5f4c173aa0ce61df84d78aabcf3f0e25fcac5761dcad717e15"
+      "bytes": 24024,
+      "sha256": "06220c6607d237142350904ea460db77cee73cabf97f40372f0ef3adad994150"
     },
     {
       "path": "pudl/min/pudl-listbox.js",
-      "bytes": 13183,
-      "sha256": "d9e6385c4e3dd5d297ae39acd56e67e62b038985516df6ae9847adca43c1df3c"
+      "bytes": 13251,
+      "sha256": "7af262b15b67e3ef9a60211fbd663c5e68875bce21df8b6637cc0df424199672"
     },
     {
       "path": "pudl/min/pudl-listbox.js.map",
-      "bytes": 17306,
-      "sha256": "8f6483981377b939c798cb07ed9900936de635689988387b564084c6d8634a60"
+      "bytes": 17437,
+      "sha256": "32019596db9047e016b01ca2c7b6fe2a677f4a60a93a1f66b5733fa53369bfaf"
     },
     {
       "path": "pudl/min/pudl-md.js",
-      "bytes": 18990,
-      "sha256": "d100f245028d23adb95e3b2b7a87e81c24eb2c5c499f9d883a2016d58f6f607d"
+      "bytes": 19315,
+      "sha256": "9e198f8062c243599d2c45b440d9d33c8df6840ce2418f0632fc4529d28cd251"
     },
     {
       "path": "pudl/min/pudl-md.js.map",
-      "bytes": 22457,
-      "sha256": "9a7ccd953c164538bab6b2734d012c9efaecb075e11f06d14fac281905d6d634"
+      "bytes": 23065,
+      "sha256": "c8b42a9b7fdb27797f35568d8b75d9f807558ffa6b76f3efabb116fb694c8586"
     },
     {
       "path": "pudl/min/pudl-menu.js",
-      "bytes": 35336,
-      "sha256": "9989e1b2cade8aede8ea65d18047307e0a574b23f419e7d89b85d7a4c84e8fea"
+      "bytes": 35384,
+      "sha256": "c83601a679a2082afb3319547d7d117d7fc266a4b3728891493a043b5ced7456"
     },
     {
       "path": "pudl/min/pudl-menu.js.map",
-      "bytes": 42445,
-      "sha256": "f14ce87b20f4886d9373967fe78ef6aac16bddb55e29d5960e1ece8b0e5b8089"
+      "bytes": 42578,
+      "sha256": "7580efdff2046553e8bb1114e033073e7d6a4448a7f990002f56c10697d90544"
     },
     {
       "path": "pudl/min/pudl-menubar.js",
-      "bytes": 69401,
-      "sha256": "f6e5dbe85ff8996c383167307417da3444528e774c68e60b3d564dc1545ea3cf"
+      "bytes": 69567,
+      "sha256": "b6786033433afdf09e670efcd7c728384f5b8e5e39b4ade9a30262c37e2a3727"
     },
     {
       "path": "pudl/min/pudl-menubar.js.map",
-      "bytes": 90107,
-      "sha256": "552e0fb6ec61256b49c913029e1e454ec47fc7b60139167ac1beae606fdabe1e"
+      "bytes": 90448,
+      "sha256": "5d4422e5506ca7558f18e8607f970253da96ebf0b3ed0b958850a21c694103ca"
     },
     {
       "path": "pudl/min/pudl-native.js",
@@ -1875,23 +1875,23 @@
     },
     {
       "path": "pudl/min/pudl-regions.js",
-      "bytes": 6492,
-      "sha256": "75597f2455e0a92568b3c84a6f5f264987ca855b768323ff387198153d4dbf19"
+      "bytes": 6560,
+      "sha256": "e62b5dd54a178324ddbd90da11c35b03a5993d2d0ee3ada5a3d70d49f297824d"
     },
     {
       "path": "pudl/min/pudl-regions.js.map",
-      "bytes": 7803,
-      "sha256": "7628e3d70def497f999e58ef656ed95399f9f4e91885bb7d952c01752c97c304"
+      "bytes": 7894,
+      "sha256": "80774347017dcc33d4b0a19a5faf5fb8bf2c609578cd2e2b38f53a1f891c018a"
     },
     {
       "path": "pudl/min/pudl-reorder.js",
-      "bytes": 8851,
-      "sha256": "270607cee2b1e767d01f435dc0b7597ed5d8190d9326327d6ae20be4585136ad"
+      "bytes": 8923,
+      "sha256": "246e540eedbad99df0da0628205fe4346553f4553e030d9f9d2e65870e4f3ae3"
     },
     {
       "path": "pudl/min/pudl-reorder.js.map",
-      "bytes": 11471,
-      "sha256": "6ef0585e4f0b640cd9e9387130ef1fafc9cc35d9c274a7a5a57b92c8215a7438"
+      "bytes": 11601,
+      "sha256": "619514409b031b977d507eb7700efb8d9275f5921440f3628e8a57c52505af2b"
     },
     {
       "path": "pudl/min/pudl-rows.js",
@@ -1904,114 +1904,124 @@
       "sha256": "3b4611b23d61ebbcd839420c455bad7f3caf6808487eed3195645e4e4ae9bb6e"
     },
     {
+      "path": "pudl/min/pudl-settle.js",
+      "bytes": 1494,
+      "sha256": "f5a5f04977bddf0bc377ab82703a789de1a119771a2f7b8febee78072cb74ca5"
+    },
+    {
+      "path": "pudl/min/pudl-settle.js.map",
+      "bytes": 2421,
+      "sha256": "542fe06580e73df4c6a6f9e73f266a0e502de1f007c0574cdcb18fcf6a427341"
+    },
+    {
       "path": "pudl/min/pudl-skin-alloy-bold.css",
-      "bytes": 3306,
-      "sha256": "3bccb7b9f05420fc41b3bb85e609443e0c301ee6582407d8f1c68f9f024e0e22"
+      "bytes": 3346,
+      "sha256": "f1aeda791ff075818a02e137bba031df85b7fcec11c9fde4ff414ae8132cc237"
     },
     {
       "path": "pudl/min/pudl-skin-alloy-bold.css.map",
-      "bytes": 2762,
-      "sha256": "8471639fdf302a73127ebce33e82b831539dcc77f8fae2dcc6d2127d9b90d116"
+      "bytes": 2790,
+      "sha256": "ea34f357c1989d6c75ceec4cd4c3ed742e6f5a75d6372e85dd533964b2b6fae9"
     },
     {
       "path": "pudl/min/pudl-skin-alloy.css",
-      "bytes": 3515,
-      "sha256": "ff9f93c58dd5a24943a6bb503d9e05348d1cc7c5b3ae5d713949fcf6550e7346"
+      "bytes": 3550,
+      "sha256": "583d73a4bb2be9acbb9a014300c13d45593a56a68d5b0622cac78c5ff2258600"
     },
     {
       "path": "pudl/min/pudl-skin-alloy.css.map",
-      "bytes": 2934,
-      "sha256": "10d3652caade6d3137fe79b913e7e46da54dfb7ccf21f5158b3865b4a3834af3"
+      "bytes": 2962,
+      "sha256": "f2972d78733c5b353e2420b67317282ea5cf311485278f4e53c4463910e41e94"
     },
     {
       "path": "pudl/min/pudl-skin-bevel.css",
-      "bytes": 2450,
-      "sha256": "13567f0fc2cb036947e2f18abab1d7014c0b499f5314af97980e464b6260ea3b"
+      "bytes": 2485,
+      "sha256": "b089c2e2339a61ab77285621a52746295fbdfd3f97ee95cfa25df5e670bd1b8b"
     },
     {
       "path": "pudl/min/pudl-skin-bevel.css.map",
-      "bytes": 1958,
-      "sha256": "09bc86db330b8926a67d09fd9f157c8637019d03d99f27238f836a6b53c262fa"
+      "bytes": 1986,
+      "sha256": "92264dc8ff1658baa0a76b49bfa4ef3f8f153e1593c01c7b66b937095bc03f22"
     },
     {
       "path": "pudl/min/pudl-skin-gel.css",
-      "bytes": 2416,
-      "sha256": "b22b8a5cc850f1530283643517326c7624011549eb58c92b163fc8d721c496ac"
+      "bytes": 2449,
+      "sha256": "cdeb552c5d4835451c8d7c99e29e7bde71df5fb0bc421a1590d13052da51f85e"
     },
     {
       "path": "pudl/min/pudl-skin-gel.css.map",
-      "bytes": 1946,
-      "sha256": "4da9642d0c84c87e729063f652842be46205360241d36919d15487df8b50fef6"
+      "bytes": 1974,
+      "sha256": "49cc17ebebd28dd4a2869c6565f9d5edb6c67fc844b3fede59072fba108c086e"
     },
     {
       "path": "pudl/min/pudl-skin-glass.css",
-      "bytes": 4768,
-      "sha256": "4ad04815296191f85aafe7e123928eea2859f654a86c319b007671bf3e96cb31"
+      "bytes": 4803,
+      "sha256": "ab889ad3229a6926f5e89677753bd730a03103fe7e284bb2b47cb5ff7accf075"
     },
     {
       "path": "pudl/min/pudl-skin-glass.css.map",
-      "bytes": 4074,
-      "sha256": "7d4c6ef0c38bf7b6318666d68053884309c666ea03c80476f8e6810188b98bd0"
+      "bytes": 4102,
+      "sha256": "df6cc80fc356030ff935e8625d244e8e93516fd5275f7cd6296ea674afabe417"
     },
     {
       "path": "pudl/min/pudl-skin-glaze.css",
-      "bytes": 2326,
-      "sha256": "d3a487573c794b2d10afef8cbaa1ea13b229944285dc21f83b15a42aad83c345"
+      "bytes": 2361,
+      "sha256": "f77d848e1efa69c01a904ad3c7e8a5bb718c92e31f8f679c58fb73ff130456cb"
     },
     {
       "path": "pudl/min/pudl-skin-glaze.css.map",
-      "bytes": 1824,
-      "sha256": "8ffb0852a1f2543f2a47b25044beba0aecec05bbcb8db8246de85169b8f440fe"
+      "bytes": 1852,
+      "sha256": "b3f59c27e31a19bf8a4f192b2ed5e057538516cfb30846b0848f4b3eec53f458"
     },
     {
       "path": "pudl/min/pudl-skin-ink.css",
-      "bytes": 2065,
-      "sha256": "c9ad69abe9baba0023b375082d4bbd75f40fb47582f14285c50ef0ed2194808d"
+      "bytes": 2098,
+      "sha256": "a9d620824ef9126ed9303aa9ef00f339e31205bc89194b618969c715b09a0640"
     },
     {
       "path": "pudl/min/pudl-skin-ink.css.map",
-      "bytes": 1522,
-      "sha256": "b295df20f39798498432ce82280891621f62534826f49d644306d4a4b62b34df"
+      "bytes": 1550,
+      "sha256": "8cae1b2177a284d99376effc41e515da97ab8a59059956114e93a64a9f2f5974"
     },
     {
       "path": "pudl/min/pudl-skin-matte.css",
-      "bytes": 2819,
-      "sha256": "df905f383463e7cf00d783ad10991e20db4907614d86ea16b76470d5adeccf4d"
+      "bytes": 2854,
+      "sha256": "786d98830a9e3d7da22131e98a70aea6e3217fd71aaa3bdf68e9151d0807fcee"
     },
     {
       "path": "pudl/min/pudl-skin-matte.css.map",
-      "bytes": 2217,
-      "sha256": "4640a6ec785b9f4174eb84f4867bf3546c1362325e7510dcdd7f69b33453f1f4"
+      "bytes": 2245,
+      "sha256": "5cffc174c0434b7fa272408e26d82ef344ccb74a3f1b6335ccd5da563d7e14b3"
     },
     {
       "path": "pudl/min/pudl-skins.js",
-      "bytes": 2472,
-      "sha256": "18ea66c5463e2d3e5ea2bc6de4a4cc3eab2071a0b7f64eab46069f81f040b89e"
+      "bytes": 2817,
+      "sha256": "2127ca891e9a64549be027877a660795f06b6dfcd3116da46107a56bf01dda63"
     },
     {
       "path": "pudl/min/pudl-skins.js.map",
-      "bytes": 3019,
-      "sha256": "8419303eba441611fb22f84e8c3d7a4d3e25391f1bf7b43c4a1dd8660b19154e"
+      "bytes": 3468,
+      "sha256": "f9850540cd0cf48eb4c20d5553e7b771169eb3d831d1020a37e7b860022ba3d3"
     },
     {
       "path": "pudl/min/pudl-split.js",
-      "bytes": 5212,
-      "sha256": "ab4205fe1a44cd77f174576418929694d8d70e80a0f17468682dda08272c11b3"
+      "bytes": 5402,
+      "sha256": "46f0f09564a831d4ecf58799a11f1ea0fac40b66ca6d871b67c64e2bef91d19f"
     },
     {
       "path": "pudl/min/pudl-split.js.map",
-      "bytes": 6989,
-      "sha256": "bdf811dfea15a35fbdfed424d4807c94ab3b72fab11aa84a3e5fb121dfa88832"
+      "bytes": 7574,
+      "sha256": "f2af448251516914135fde2719344aacbb15c6ed74ee7798ed1fee048cf27112"
     },
     {
       "path": "pudl/min/pudl-start.js",
-      "bytes": 7583,
-      "sha256": "f562ca4918c678ccf34459d94aa79eb8beda22162b06b4f839158fc3317cddec"
+      "bytes": 8719,
+      "sha256": "39d7968c4512be6035ceef5e721ac1625c3b3741e29b1fbdfdf2ed1266f2834d"
     },
     {
       "path": "pudl/min/pudl-start.js.map",
-      "bytes": 9952,
-      "sha256": "9c7185246bd1dd0c882e397d307e40aaedf6cd9db62715584c950b49e15177ae"
+      "bytes": 11123,
+      "sha256": "44ec56544be91988738e1a05a0ce0f626e7cee1e30714d645e7eea0d1aea9dce"
     },
     {
       "path": "pudl/min/pudl-tabs.js",
@@ -2065,23 +2075,23 @@
     },
     {
       "path": "pudl/min/pudl-toast.js",
-      "bytes": 5301,
-      "sha256": "18b4ff34c638fdc0a319774c4907ccbb9794d7e0b3b61a0c6ef6c35a498cb54f"
+      "bytes": 5351,
+      "sha256": "8603ebdb6b8a2827f19b81c6f792d6b7f075607c5e5108e8320dcc648ab1fb5a"
     },
     {
       "path": "pudl/min/pudl-toast.js.map",
-      "bytes": 5920,
-      "sha256": "6c17595d6051c5cc55e83fe5d23cc4b1a5743d3ae8e473d46dc2a193bde853c0"
+      "bytes": 6052,
+      "sha256": "93400882b711c15047455faaee7d750060747ad4ec6f2b35a95a6bd4ae184222"
     },
     {
       "path": "pudl/min/pudl-toolbar.js",
-      "bytes": 30192,
-      "sha256": "64993a81e4db1486c849f130c500ed922d26368ab5001fe42ea393337ffe9003"
+      "bytes": 30302,
+      "sha256": "e0109df09a69727823a87951c13c63b4ab500a63679f80c9aec40022ccd5727f"
     },
     {
       "path": "pudl/min/pudl-toolbar.js.map",
-      "bytes": 35018,
-      "sha256": "3a4becd94115d62727012eed319374ace8fb5e65d400b51344c88f2eb2c2f5b4"
+      "bytes": 35360,
+      "sha256": "89bf4d7ed849d596a32a0f4bc10dbcaf79664d1d080d31995ca50ac11e0565de"
     },
     {
       "path": "pudl/min/pudl-tooltip.js",
@@ -2105,33 +2115,33 @@
     },
     {
       "path": "pudl/min/pudl-windows.css",
-      "bytes": 47371,
-      "sha256": "eff5d6bf66907abd26bb34baea2b3bdfc83ec7874fd4df00c95a399eacd2ac84"
+      "bytes": 47557,
+      "sha256": "eb95d39b5436861aa54b0919800107007740b28312a6b7376ecf33aa0f6067af"
     },
     {
       "path": "pudl/min/pudl-windows.css.map",
-      "bytes": 41164,
-      "sha256": "ea2bf2777c8d7a35da7f3a6168a743f4d25d10b0ed949df46bb9624f4af1b513"
+      "bytes": 41324,
+      "sha256": "36e21cf07e9246588c37d7397e4ab75f8429d02d9c2583e79bdf94e2db97347b"
     },
     {
       "path": "pudl/min/pudl-windows.js",
-      "bytes": 183894,
-      "sha256": "405e86badf13f1213e2c0b4679aaa36382be5a6f2ea9d4c4bc4291a798fd274c"
+      "bytes": 186171,
+      "sha256": "050657dc2542dcf76910762704d27219dea6708c96f46d53c501a7ae1a587f50"
     },
     {
       "path": "pudl/min/pudl-windows.js.map",
-      "bytes": 258254,
-      "sha256": "a2f050938ea4b2772d78cc8ab305240069f1671296478145b90f423bbe22f271"
+      "bytes": 261668,
+      "sha256": "545c83b59e33fae5141e415d587a26cc631991a18b10cf7e69b6c5375cc80fd8"
     },
     {
       "path": "pudl/min/pudl-zoom.js",
-      "bytes": 4420,
-      "sha256": "45e05ced72c274175cc0845fe7f5489a4b397d2870e241ac0537174c43c8ba87"
+      "bytes": 4498,
+      "sha256": "48942b3490e351b84112a6e35a0c47dda6fae54101eca80dc81f31903e032bdd"
     },
     {
       "path": "pudl/min/pudl-zoom.js.map",
-      "bytes": 6048,
-      "sha256": "a53c07934997a4be46edaaef5f5d96affe909ccabb79a17d13ce32f659ee377a"
+      "bytes": 6189,
+      "sha256": "21ebca22e72fe2fa54fed0225c942799fcc5489ec70a215aa190decce17287fe"
     },
     {
       "path": "pudl/min/pudl.css",
@@ -2155,8 +2165,8 @@
     },
     {
       "path": "pudl/pudl-annotations.js",
-      "bytes": 10172,
-      "sha256": "c20ff122b95f768364dd3a19d87fa0110d46b43b62a522c009723f31b4b29d24"
+      "bytes": 10667,
+      "sha256": "717ed3b5e2c1a15416312f0e9d07a8d2a4e1bce22b47c43818a4260b6ea5b95e"
     },
     {
       "path": "pudl/pudl-applets.js",
@@ -2165,13 +2175,13 @@
     },
     {
       "path": "pudl/pudl-code.js",
-      "bytes": 7871,
-      "sha256": "ebd015ac479915bd56dabb5c6d5381af33050a98ac7660592b7b8313b6332416"
+      "bytes": 8201,
+      "sha256": "9c384d385a9b26bdc6deafedd7f6f11888fa25f435eae1387eacb6a4465d0dc2"
     },
     {
       "path": "pudl/pudl-combo.js",
-      "bytes": 54530,
-      "sha256": "1fe74baeee56814da03e64ff6c4116895d7bcbe6534388888cfaed79ccdf338e"
+      "bytes": 54860,
+      "sha256": "7e7486ce3de3331aebd0fd3d0f62bb6268cd80a9051faff6873467f2ab2f4fc1"
     },
     {
       "path": "pudl/pudl-commands.js",
@@ -2190,8 +2200,8 @@
     },
     {
       "path": "pudl/pudl-dialog.js",
-      "bytes": 4715,
-      "sha256": "ca72ee71cfd97cdb99f865deafa75cf2ae9f6ad18b048fe332fb996162cfacef"
+      "bytes": 5092,
+      "sha256": "bc5131eef2382410e16b3a17904b2537bf8703e1c0d4a0aa93fdba38ffc8a3ff"
     },
     {
       "path": "pudl/pudl-disclose.js",
@@ -2200,8 +2210,8 @@
     },
     {
       "path": "pudl/pudl-fields.js",
-      "bytes": 32093,
-      "sha256": "3609cffdc376bbb6177b5e57e8344e4ae2527cdea6f0548dd4f9335c2da7f4a9"
+      "bytes": 32423,
+      "sha256": "504b85d6e13f2055bb32f66c793d9d81b92972d3f8a3502cd1850b5a3f496c26"
     },
     {
       "path": "pudl/pudl-fonts-full.css",
@@ -2225,28 +2235,28 @@
     },
     {
       "path": "pudl/pudl-launcher.js",
-      "bytes": 33845,
-      "sha256": "15766263bf38276dfd6248a20167ec8b86b82b61b9c67b7ab65b8237eaaee851"
+      "bytes": 34443,
+      "sha256": "c2ff88514b2b92b1fa5adddf396c95eb7ceadd935bc40a4724f8dcbfe0037f96"
     },
     {
       "path": "pudl/pudl-listbox.js",
-      "bytes": 29678,
-      "sha256": "eeec95bbb9c6b8592ccb0b8723b70b1fdbff8603cfb1656f0fb01aa630a48d68"
+      "bytes": 30008,
+      "sha256": "0e282f4ad685146ead9e640caf41f982068c7419cba68c7f69714ee946d26c54"
     },
     {
       "path": "pudl/pudl-md.js",
-      "bytes": 32656,
-      "sha256": "e66403746508892777b7fd9e61f5d3f5fb830062ea8132e7e501d2429224295c"
+      "bytes": 33800,
+      "sha256": "e0a24f08cb59f7b6653c109a0bfee89008eda275f00391d8b04df65790a09df8"
     },
     {
       "path": "pudl/pudl-menu.js",
-      "bytes": 70354,
-      "sha256": "6a60306400b3de8e81cd30925b3ed9e781fcae4a07664e96ba8069c53a642392"
+      "bytes": 70728,
+      "sha256": "adb6f728d78519d4506fac825299f3d9926e90c4bcc43fe850ba409470c4d745"
     },
     {
       "path": "pudl/pudl-menubar.js",
-      "bytes": 135301,
-      "sha256": "fa69700ad52f86fdf30390eaeddb9c4b9da86e2495f88dcb9983e24fc5bcd720"
+      "bytes": 135892,
+      "sha256": "ca9b0d9f65db6fd49ffc0cc6cb827cd14bed1946e4328fffbe4df1730fd9c01a"
     },
     {
       "path": "pudl/pudl-native.js",
@@ -2255,13 +2265,13 @@
     },
     {
       "path": "pudl/pudl-regions.js",
-      "bytes": 16105,
-      "sha256": "69b5be094fafa8db91b9ece0d9afdddce2576248528188a876f6f8629cf75544"
+      "bytes": 16493,
+      "sha256": "5b09f76ea50b558a5964751f0c4afb4cb62b6d4937dad8005fd184e016a02d23"
     },
     {
       "path": "pudl/pudl-reorder.js",
-      "bytes": 18657,
-      "sha256": "4b2a17fdc3e5c2457c8960c853991ae141d9dcd747609bee38c8cc744db3ae55"
+      "bytes": 18987,
+      "sha256": "9ac5358a646960bcdd826003464701d723f52425de1e99f0afc8501bfac622af"
     },
     {
       "path": "pudl/pudl-rows.js",
@@ -2269,64 +2279,69 @@
       "sha256": "3c5b3941c7fd847c8bc33309af4c8a60cb2f93c92c0628551b012e87b3a340fb"
     },
     {
+      "path": "pudl/pudl-settle.js",
+      "bytes": 4042,
+      "sha256": "f20084dff67b274e7728466f786cd18191d04240b46ee2d046dfa785d133df13"
+    },
+    {
       "path": "pudl/pudl-skin-alloy-bold.css",
-      "bytes": 3376,
-      "sha256": "c68ce257c012822cfc29a37e2050be1c1380441c2b3d8f17149239fdd848955d"
+      "bytes": 3423,
+      "sha256": "ae5feb286fe60fc7e6d0a58c149cec8f8795e26bab694994e2496ce14433504f"
     },
     {
       "path": "pudl/pudl-skin-alloy.css",
-      "bytes": 3604,
-      "sha256": "c62fd11e99c0278664c897dece48bbbda0bf429aba93caaa6beb5b365555e155"
+      "bytes": 3646,
+      "sha256": "7166c77b0f1c2666065c167b3bf259249ebe11d84f535e0a8cdd3b7cd5c15255"
     },
     {
       "path": "pudl/pudl-skin-bevel.css",
-      "bytes": 2533,
-      "sha256": "b53aed80c2ed88019e0431bb1acb151a30d23404d2d0e9b29ab91d91d1125057"
+      "bytes": 2575,
+      "sha256": "fc918cda89723c9d5c25505f464cd0d3c48e24f3e572d763ad3b7297891a7e41"
     },
     {
       "path": "pudl/pudl-skin-gel.css",
-      "bytes": 2464,
-      "sha256": "ba5ee07b9342c11620998faf5c8f6d3117660b3fa1ec3978e3270e168c6126a4"
+      "bytes": 2504,
+      "sha256": "81496b6842a8ca76d277a4f049128225b321a4b05ded1d5028e97a917369f562"
     },
     {
       "path": "pudl/pudl-skin-glass.css",
-      "bytes": 5151,
-      "sha256": "3b89d92a98c57c09c9df2833a006da47332158807cd1f6a9009c675e15711993"
+      "bytes": 5193,
+      "sha256": "cd19e0df63ab46aea36df106ac43a0a1e1741489c2d78f4ea2ef65b14fc1b3f9"
     },
     {
       "path": "pudl/pudl-skin-glaze.css",
-      "bytes": 2398,
-      "sha256": "2ed6de7ffc5d8ab7c388414df00613bf13993e969dce4f8a0f54087f039e2b4b"
+      "bytes": 2440,
+      "sha256": "44679bb3dc55b46581390d1461acb865a1fad5d5b242e7b4386821786b80d414"
     },
     {
       "path": "pudl/pudl-skin-ink.css",
-      "bytes": 2161,
-      "sha256": "4365295fd6cdadb961fdc64d09611425a0cc2f40d2034527eccde0120e02e60d"
+      "bytes": 2201,
+      "sha256": "5749a89eee8023eca399c2266cd61ba84519db6f7385d255db1caf58a77f85e5"
     },
     {
       "path": "pudl/pudl-skin-matte.css",
-      "bytes": 2908,
-      "sha256": "e9503d2c96d009afa7b4d64638824af5322a3c344fa22760594a638aaa72f2fe"
+      "bytes": 2950,
+      "sha256": "1d19fb998df323d7b6f9c7350c54e5af5107c04cb5f5c5299bec105c3e7d5808"
     },
     {
       "path": "pudl/pudl-skins.js",
-      "bytes": 4465,
-      "sha256": "b9a0253940c2d6180dff37f86547be88bcccb085148ee3c1fe4740c7f286a61f"
+      "bytes": 6033,
+      "sha256": "9cb4287b92ba247bdd2b456a115d0bf947801cad45ebc2b517f044b6acac9da5"
     },
     {
       "path": "pudl/pudl-skins.json",
       "bytes": 1816,
-      "sha256": "352cf0ea28bfba4a9025438ef6f9eda561820eb620802370050bb515549a5f1d"
+      "sha256": "4504bfdc917e48be39001854c1803c839efa5328f5b42c9ce294407510960414"
     },
     {
       "path": "pudl/pudl-split.js",
-      "bytes": 10439,
-      "sha256": "5f9933aa369aa57d53ba510edebc52d6e9e63d89da9dbc5a3bd8cf5d2146bf1c"
+      "bytes": 11221,
+      "sha256": "80d7d42b698c6f9d6f237a283f8a8b648f5716558da67376baddcee86e762102"
     },
     {
       "path": "pudl/pudl-start.js",
-      "bytes": 12327,
-      "sha256": "527732d710e935c8b40aca1e63d54b9dfb12ee382d97df57ea58b2030264bd83"
+      "bytes": 14057,
+      "sha256": "894332718fe376a526539ffabde2e70b0c034bdfd3fd1fec59b0fb8364f35fdf"
     },
     {
       "path": "pudl/pudl-tabs.js",
@@ -2355,13 +2370,13 @@
     },
     {
       "path": "pudl/pudl-toast.js",
-      "bytes": 10646,
-      "sha256": "a6690c6889220f8edab4f77e1073ce9a23ff735c6a010eef34920935e0776603"
+      "bytes": 10966,
+      "sha256": "5f588a25ac2d87418aa103e9ac339cdf32fd09918190b9210801da3c31427401"
     },
     {
       "path": "pudl/pudl-toolbar.js",
-      "bytes": 58966,
-      "sha256": "b0dff61de791b3dcc86464d63c61a2696000315cd75904588bfdc68effdd3894"
+      "bytes": 59557,
+      "sha256": "4e26c97e8c4c01164477a02e4555cbda3732af61877726b91991be00a7adf433"
     },
     {
       "path": "pudl/pudl-tooltip.js",
@@ -2375,23 +2390,23 @@
     },
     {
       "path": "pudl/pudl-windows.css",
-      "bytes": 70090,
-      "sha256": "864086e1d647143f2c0b82a07fd48976ffc907590be5c8e0f1ce917f30738a9d"
+      "bytes": 70289,
+      "sha256": "43eb3709f79cbe63aef214ed69c8b5fca3263775c270ca1667a8587c05527a5a"
     },
     {
       "path": "pudl/pudl-windows.js",
-      "bytes": 364853,
-      "sha256": "0311a73447cd0f5cadc01218594430f24bff3660b096b9c0f2af854d878a227a"
+      "bytes": 369739,
+      "sha256": "39e786b1953262b7d98858e0e99961629835781a655ec15b1e44c873ce7c65e7"
     },
     {
       "path": "pudl/pudl-zoom.js",
-      "bytes": 8754,
-      "sha256": "399eb946d42b1de0baeb9d0865c589e58a3170c62321b8fc77c3a0b67f6df379"
+      "bytes": 9131,
+      "sha256": "701d385ac3f716c6ba85782537f9e089c9f9e15c34937e0e63a886f48c91173b"
     },
     {
       "path": "pudl/pudl.css",
       "bytes": 267915,
-      "sha256": "316ab103bcf63dd0439b369cfaeb5246f050a2bf6e78288bdf73a611668326de"
+      "sha256": "bac5d67a7b694b9e5aae7c6e744002f0271c92a11554f1d2e02d0fba54e2bc16"
     },
     {
       "path": "pudl/vendor/cfworker-json-schema-4.1.1/NOTICE.txt",
@@ -2485,8 +2500,8 @@
     },
     {
       "path": "support/yavc-util.js",
-      "bytes": 19750,
-      "sha256": "b0c1cbb128619dd49dae1ba7e2dcb1d6a98c54b9d1f0ab2521db6d668200e228"
+      "bytes": 21256,
+      "sha256": "47284a5cc0134ddc26b01c7501c1754381de1c99fb274f12a271f2f83dc70355"
     },
     {
       "path": "workspace-lab/host.css",

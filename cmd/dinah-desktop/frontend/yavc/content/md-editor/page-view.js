@@ -20,18 +20,13 @@
   function loadProseMirror() {
     if (window.PM && window.PM.EditorView) return Promise.resolve(window.PM);
     if (!pmReady) {
-      pmReady = new Promise(function (resolve, reject) {
-        // tables.css is not loaded: it gives tables fixed column widths, and
-        // the page draws them as the preview does (editor-applet.css).
-        ['prosemirror.css', 'gapcursor.css'].forEach(function (name) {
-          var link = document.createElement('link');
-          link.rel = 'stylesheet';
-          link.href = BASE + 'vendor/prosemirror-1.42/' + name;
-          document.head.appendChild(link);
-        });
-        window.yavcUtil.loadScript(BASE + 'vendor/prosemirror-1.42/prosemirror.js?v=2').then(function () { resolve(window.PM); },
-          function () { pmReady = null; reject(new Error('The page editor could not be loaded.')); });
-      });
+      // tables.css is not loaded: it gives tables fixed column widths, and
+      // the page draws them as the preview does (editor-applet.css). The
+      // editor is ready when its stylesheets have loaded as well as its
+      // script, so it is never drawn while the page waits for them.
+      var U = window.yavcUtil, files = BASE + 'vendor/prosemirror-1.42/';
+      pmReady = Promise.all([U.loadStyle(files + 'prosemirror.css'), U.loadStyle(files + 'gapcursor.css'), U.loadScript(files + 'prosemirror.js?v=2')])
+        .then(function () { return window.PM; }, function () { pmReady = null; throw new Error('The page editor could not be loaded.'); });
     }
     return pmReady;
   }

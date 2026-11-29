@@ -66,6 +66,29 @@
         }
         return loading[src];
     }
+    /* A stylesheet the page adds while it runs. The promise settles when the
+       sheet has loaded, so a caller can wait for it before drawing what it
+       styles, and is rejected when the sheet does not load. A sheet already
+       loaded from the same address is not added again. A link that has not
+       loaded is not waited for, since one that has already failed never
+       fires again, so a new link is added and the cached sheet is used. */
+    var styling = {};
+    function loadStyle(href, attributes) {
+        var url = new URL(href, document.baseURI).href;
+        if (!styling[url]) {
+            styling[url] = new Promise(function (resolve, reject) {
+                var loaded = Array.prototype.some.call(document.querySelectorAll('link[rel="stylesheet"]'), function (l) { return l.href === url && l.sheet; });
+                if (loaded) { resolve(); return; }
+                var link = document.createElement('link');
+                link.rel = 'stylesheet'; link.href = href;
+                Object.keys(attributes || {}).forEach(function (name) { link.setAttribute(name, attributes[name]); });
+                link.addEventListener('load', function () { resolve(); }, { once: true });
+                link.addEventListener('error', function () { delete styling[url]; link.remove(); reject(new Error(href + ' did not load')); }, { once: true });
+                document.head.appendChild(link);
+            });
+        }
+        return styling[url];
+    }
     function loadGlobal(src, name) {
         if (window[name]) { return Promise.resolve(window[name]); }
         return loadScript(src).then(function () {
@@ -298,5 +321,5 @@
     paintGlyphs(document.documentElement);
     if (typeof MutationObserver === 'function') { new MutationObserver(function (records) { records.forEach(function (r) { Array.prototype.forEach.call(r.addedNodes, paintGlyphs); }); }).observe(document, { childList: true, subtree: true }); }
 
-    window.yavcUtil = Object.freeze({ clipboard: clipboard, nonce: nonce, glyph: glyph, hostPath: hostPath, fontChoices: fontChoices, documentCommands: documentCommands, esc: esc, versioned: versioned, loadScript: loadScript, loadGlobal: loadGlobal, siteFs: siteFs, download: download, shortcut: shortcut, notice: notice, toast: toast, modalFocus: modalFocus, commandState: commandState, commandChanges: commandChanges, version: V });
+    window.yavcUtil = Object.freeze({ clipboard: clipboard, nonce: nonce, glyph: glyph, hostPath: hostPath, fontChoices: fontChoices, documentCommands: documentCommands, esc: esc, versioned: versioned, loadScript: loadScript, loadStyle: loadStyle, loadGlobal: loadGlobal, siteFs: siteFs, download: download, shortcut: shortcut, notice: notice, toast: toast, modalFocus: modalFocus, commandState: commandState, commandChanges: commandChanges, version: V });
 })();

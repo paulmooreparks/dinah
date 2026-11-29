@@ -206,8 +206,18 @@
             el.body.style.setProperty('--split-a', 'calc(100% - ' + width + 'px - ' + handle + 'px)');
             positionInlineText();
         }
-        var inspectorWhole = 0, inspectorLastWidth = 0;
-        var inspectorSize = new ResizeObserver(function () {
+        var inspectorWhole = 0, inspectorLastWidth = 0, inspectorFrame = 0;
+        /* When a ResizeObserver report changes the size of a watched element
+           that is no deeper than the shallowest one just reported, the change
+           cannot be delivered in the same rendering update, and the browser
+           raises "ResizeObserver loop completed with undelivered
+           notifications". Fitting the inspector changes the
+           inspector and the stage, which this observer and the canvas view
+           watch, so the report only asks for the next animation frame and
+           the fitting is done there. Its changes are then reported at the
+           next update like any other. */
+        function inspectorResized() {
+            inspectorFrame = 0;
             if (destroyed || el.inspector.hidden || el.body.clientWidth <= 0) { return; }
             if (el.body.clientWidth !== inspectorWhole) {
                 inspectorWhole = el.body.clientWidth; fitInspector(); inspectorLastWidth = el.inspector.getBoundingClientRect().width;
@@ -216,7 +226,9 @@
                 if (Math.abs(width - inspectorLastWidth) > 0.5) { settings.inspectorWidth = width; inspectorLastWidth = width; }
                 positionInlineText(); growFields();
             }
-        }); inspectorSize.observe(el.body); inspectorSize.observe(el.inspector);
+        }
+        var inspectorSize = new ResizeObserver(function () { if (!inspectorFrame) { inspectorFrame = requestAnimationFrame(inspectorResized); } });
+        inspectorSize.observe(el.body); inspectorSize.observe(el.inspector);
         /* Failed commands use toasts. Parse and recovery warnings remain
            beside their content; confirmations use the status line. */
         function say(msg, kind) {
@@ -2947,7 +2959,7 @@
                 destroyed = true;
                 if (unwatchHostCommands) { unwatchHostCommands(); unwatchHostCommands = null; }
                 lifetime.abort();
-                finishInlineText(false); inspectorSize.disconnect();
+                finishInlineText(false); inspectorSize.disconnect(); cancelAnimationFrame(inspectorFrame);
                 modeWatch.disconnect();
                 if (darkQuery) { darkQuery.removeEventListener('change', modeChanged); }
                 tabs.forEach(function (t) { if (t.canvas) { t.canvas.destroy(); } if (t.cv) { t.cv.destroy(); } });
