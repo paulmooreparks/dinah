@@ -446,15 +446,7 @@ There is no existing Go entry point that combines binary stock-file reads with t
 
 The preparation implementation adds one host-owned read service. The page-path binding and trusted Go adapters both use that service and its existing checks. A registered consumer receives this narrow port through trusted window-service composition:
 
-```go
-type TemplatePreparationFiles interface {
-    ReadWorkspaceTemplateFiles(
-        ctx context.Context,
-        grant string,
-        request ReadWorkspaceTemplateFilesRequest,
-    ) (ReadWorkspaceTemplateFilesResult, error)
-}
-```
+The complete `TemplatePreparationFiles` interface, including grant redemption and session reads, is defined under Single Redemption and the Go Port below.
 
 The result's Data fields remain `[]byte` in Go. Only the page bridge serializes those fields to base64 when a page explicitly requests bytes. A Go publication adapter calls this port directly and does not send file bodies through the page. The port is bound by the host to the registered consumer's service identity; that identity is not supplied in the read request or taken from a chat.
 
@@ -462,11 +454,91 @@ The authority flow has four steps:
 
 1. The trusted page submits the inventory ID, freshness stamp and prepared file-handle set that the person confirms. The host validates the current inventory and prepared revisions before issuing an unpredictable opaque grant token.
 2. The host keeps the grant in its private window-scoped registry, bound to the registered consumer, workspace, inventory revision and confirmed handle set. It returns only the token to the trusted page. Confirmation is a separate person action; Inventory, Validate, ordinary CallService, agent requests and a copied result cannot issue a grant.
-3. The page forwards that token when invoking its registered adapter. The adapter passes it to its injected Go port. The port looks up the host's registry entry and checks the bound consumer and requested subset. Supplying a string, a boolean, a claimed person identity or a copied receipt never creates authority. A token absent from the host registry is refused.
+3. The page forwards that token when invoking its registered adapter. The adapter redeems it through its injected Go port for a bounded read session. The port looks up the host's registry entry and checks the bound consumer and selected set. Supplying a string, a boolean, a claimed person identity or a copied receipt never creates authority. A token absent from the host registry is refused.
 4. The common read service revalidates the workspace/root mapping, prepared handles, hashes, exclusions and bounds already specified above. A token permits only the confirmed local reads. Publication, external writes and package storage retain their own authority requirements.
 
-The page read binding takes the same grant separately from the ReadWorkspaceTemplateFilesRequest body. A read without a grant, a grant issued for another consumer, workspace, inventory revision or handle set, and an expired grant all return `not_authorized` with no file bytes. The grant expires after five minutes and is revoked when its inventory is invalidated, the person withdraws it or the window closes. A new inventory freshness stamp requires a fresh confirmation. Ordinary paging does not change the stamp or revoke a valid grant.
+The page and Go bindings redeem the same kind of grant and then pass the read session separately from the ReadWorkspaceTemplateFilesRequest body. A read without a valid session returns no bytes. A grant issued for another consumer, workspace, inventory revision or handle set cannot be redeemed. The five-minute redemption deadline and the started session's thirty-minute lifetime are specified below. A new inventory freshness stamp requires a fresh confirmation. Ordinary paging does not change the stamp or revoke a valid grant or session.
 
-One grant can cover several bounded batches within its confirmed handle set. Each batch repeats the freshness and hash checks, including a retry after an uncertain result. The service keeps grant metadata and hashes only; it does not cache returned file bodies. Concurrent calls cannot extend a grant or use it through another registered consumer. Product code can forward a host-issued token but cannot mint a grant by constructing request data. No agent-facing capability or arbitrary-path Go port is added.
+One read session covers bounded batches within the grant's confirmed handle set. Each batch repeats the freshness and hash checks. Consumed handles cannot be retried, as specified below. The service keeps grant metadata and hashes only; it does not cache returned file bodies. Concurrent calls cannot extend a grant or use it through another registered consumer. Product code can forward a host-issued token but cannot mint a grant by constructing request data. No agent-facing capability or arbitrary-path Go port is added.
 
 This port is part of the selected-file read implementation, rather than a second reader. Its additional effort is estimated at less than one focused hour and stays within the preparation work's current one-to-two-hour allowance for the selected-read addition. Preparation remains targeted for 1 December 2026 at about 18:45 Singapore time. Tests add the Go binary path, missing or forged grants, consumer/workspace/handle mismatch, expiry and revocation, and parity with the page read's checks. Stage A is unchanged.
+
+## Confirmation and Bounded Read Sessions
+
+This section refines the grant lifecycle above. One confirmation covers the complete selected set. Its grant is redeemed once to open a read session; it is not reused as a token on individual read calls. The five-minute limit is the deadline to open that session. A started session has its own fixed thirty-minute deadline and ends earlier when all its handles have been returned successfully. These rules replace the earlier statement that each batch uses the original grant for five minutes.
+
+### Grant Issuance
+
+The exact page call is `ConfirmWorkspaceTemplateFileRead`. It is available only through the trusted page confirmation path and has the following request and result:
+
+```go
+type ConfirmWorkspaceTemplateFileReadRequest struct {
+    Consumer       string   `json:"consumer"`
+    WorkspaceID    string   `json:"workspaceId"`
+    InventoryID    string   `json:"inventoryId"`
+    Freshness      string   `json:"freshness"`
+    FileHandles    []string `json:"fileHandles"`
+}
+
+type WorkspaceTemplateFileReadGrant struct {
+    Grant          string `json:"grant"`
+    InventoryID    string `json:"inventoryId"`
+    Freshness      string `json:"freshness"`
+    RedeemBy       string `json:"redeemBy"`
+    SelectedCount  int    `json:"selectedCount"`
+}
+```
+
+Consumer is a registered trusted service identity with the injected preparation port. The host validates it against the confirmation path's registered consumer binding. It never takes a consumer identity from an agent invocation or a claimed person field. All handles must be distinct, current and prepared within that inventory. The selected set is bounded by the existing 2,000-candidate inventory limit and the package's aggregate limits, rather than by one read call's 200-handle or 100 MiB limits. Invalid input issues no grant. RedeemBy is the host-recorded UTC RFC 3339 deadline, five minutes after issuance; callers cannot supply or extend it.
+
+The person's activation of a confirmation control in the trusted page is the authority. A single Continue action after selecting stock files can confirm the whole selected set. There is no prompt for each file or batch. The host-owned confirmation handler issues the grant for that action; page load, timers, selection changes or ordinary scripted calls do not confirm anything. No request field named confirmed, person or equivalent is accepted as evidence. Ordinary agent, applet and service-call surfaces expose no grant issuer. The Go read port cannot issue a grant.
+
+This is the application's trusted-page authority boundary. It does not claim to prove that operating-system input was physically generated by a human rather than automation. No browser event flag is treated as that stronger proof. Product code implementing the trusted confirmation handler remains inside the trust boundary, as it does for the existing person-only page operations.
+
+### Single Redemption and the Go Port
+
+The exact page call to redeem a grant is `BeginWorkspaceTemplateFileRead`. The injected Go port has the same method, preserving typed results without page serialization:
+
+```go
+type BeginWorkspaceTemplateFileReadRequest struct {
+    Grant          string `json:"grant"`
+    WorkspaceID    string `json:"workspaceId"`
+    InventoryID    string `json:"inventoryId"`
+    Freshness      string `json:"freshness"`
+}
+
+type WorkspaceTemplateFileReadSession struct {
+    Session        string `json:"session"`
+    InventoryID    string `json:"inventoryId"`
+    Freshness      string `json:"freshness"`
+    ReadBy         string `json:"readBy"`
+    Remaining      int    `json:"remaining"`
+}
+
+type TemplatePreparationFiles interface {
+    BeginWorkspaceTemplateFileRead(
+        ctx context.Context,
+        request BeginWorkspaceTemplateFileReadRequest,
+    ) (WorkspaceTemplateFileReadSession, error)
+
+    ReadWorkspaceTemplateFiles(
+        ctx context.Context,
+        session string,
+        request ReadWorkspaceTemplateFilesRequest,
+    ) (ReadWorkspaceTemplateFilesResult, error)
+}
+```
+
+Redemption atomically changes the private grant from issued to redeemed and returns an unpredictable session token bound to that same consumer and exact handle set. Two consumers or concurrent requests cannot redeem it twice. A repeated redemption returns `grant_used`; an unissued, expired or mismatched grant returns `not_authorized`. The host never takes a session deadline or an extended selection from the caller. ReadBy is fixed at thirty minutes after successful redemption, expressed in UTC RFC 3339. Expiry of RedeemBy after successful redemption has no effect on the session.
+
+The page binding and Go adapter pass the returned session token separately from the existing read request. Every read contains at most 200 handles and at most 100 MiB of decoded bytes. The common service checks that every handle belongs to the confirmed set and has not already been read or reserved by an in-flight batch. It reserves the batch atomically, revalidates the inventory, source/root mapping, file exclusions and prepared content hashes, and returns Files only if the whole batch succeeds. A successful batch marks every returned handle consumed before returning. A consumed handle returns `already_read`; a handle in another active batch returns `busy`. Handles outside the confirmed set are refused. No caller value resets these states.
+
+A failed batch returns no bytes and consumes no successful handle. Cancellation releases its reservations. A stale inventory, changed source/root mapping or explicit withdrawal revokes the session. A failed file freshness check requires renewed inventory and confirmation for that file; no failure silently refreshes its hash. If a caller loses a successful response after handles were consumed, those handles cannot be read again through that session. The caller needs a fresh confirmation; the host does not retain file bodies to replay a response.
+
+Completion, thirty-minute expiry, withdrawal or window close ends the session. The session and grant are private window state, are not exported or included in diagnostics, and cannot survive a restart. Reads check the fixed host deadline and remaining handles on every call. The service keeps only metadata, hashes and consumed/reserved handle state, never returned file bodies.
+
+### Ownership of Returned Bytes and Delivery
+
+After a successful read, the Go caller owns the returned byte slices and the SHA-256 hashes Dinah checked. The caller may retain those bytes unchanged for later package assembly or publication. Expiry or revocation of a grant or session does not withdraw bytes already returned, and the caller must not silently replace them with a later reread. Publication remains a separately authorised operation. This read session grants no external write authority.
+
+The session model supports a selection larger than one read call without extra prompts. It adds no file-format restriction and changes no Stage A work. The preparation target remains 1 December 2026 at about 18:45 Singapore time; the selected-read estimate includes the bounded host-owned session bookkeeping. Verification adds concurrent redemption, concurrent or repeated handle reads, fixed expiry, successful-byte retention and multi-batch selection. This section supersedes incompatible grant retry or lifetime wording earlier in the addendum.
