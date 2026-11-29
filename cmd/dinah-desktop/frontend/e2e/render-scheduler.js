@@ -69,7 +69,8 @@ test('document visibility and cancellation preserve the lifecycle', () => {
   document.hidden = true;
   scheduler.enqueue(key, view, () => { value++; });
   assert.equal(frames.size, 0);
-  document.hidden = false; events.visibilitychange(); frame(); assert.equal(value, 1);
+  document.hidden = false; events.visibilitychange(); assert.equal(value, 1);
+  assert.equal(frames.size, 0, 'the revealed state is complete before a frame');
   scheduler.enqueue(key, view, () => { value++; }); scheduler.cancel(key);
   assert.equal(frames.size, 0); assert.equal(watched.size, 0); assert.equal(value, 1);
 });

@@ -15,7 +15,8 @@
   });
   // A resync rereads state only after the agent events queued before it are applied.
   events.drainer(function () { return drainAgentEvents(); });
-  var agentEvents = [], agentEventHead = 0, agentEventKey = {};
+  var agentEvents = [], agentEventHead = 0, agentEventKey = {}, agentEventBytes = 0, drainingAgentEvents = false;
+  var AGENT_EVENT_LIMIT = 256, AGENT_EVENT_BYTES = 1024 * 1024;
   /* A numbered chat event goes through the sequencer (chat-sequence.js), which
      applies each chat's events in order, once; everything else is delivered. */
   // The events that say the whole of some state are applied only if no newer
@@ -32,10 +33,19 @@
     events.dispatch(name, data);
   }
   function queueAgentEvent(name, data, done) {
-    agentEvents.push({ name: name, data: data, done: done, index: 0 });
-    window.dinahRender.enqueue(agentEventKey, null, function (deadline) {
+    var bytes = data ? new TextEncoder().encode(JSON.stringify(data)).byteLength : 0;
+    if (!drainingAgentEvents && (agentEvents.length - agentEventHead >= AGENT_EVENT_LIMIT || agentEventBytes + bytes > AGENT_EVENT_BYTES)) flushAgentEvents();
+    agentEvents.push({ name: name, data: data, done: done, index: 0, bytes: bytes });
+    agentEventBytes += bytes;
+    if (drainingAgentEvents) return;
+    if (document.hidden || bytes > AGENT_EVENT_BYTES) { flushAgentEvents(); return; }
+    window.dinahRender.enqueue(agentEventKey, null, pumpAgentEvents, null, 'provider events');
+  }
+  function pumpAgentEvents(deadline) {
+    var wasDraining = drainingAgentEvents; drainingAgentEvents = true;
+    try {
       var count = 0, last = '';
-      /* Events are applied a frame's budget at a time, at least one a
+      /* Visible events are applied a frame's budget at a time, at least one a
          frame. Chats' session states that arrive together are applied in
          the same frame, past the budget, so the taskbar, stacks and title
          chips never show some chats in their new state and others in their
@@ -57,14 +67,25 @@
             complete = event.index >= updates.length;
           } else dispatchEvent(event.name, event.data);
         } catch (error) { setTimeout(function (e) { return function () { throw e; }; }(error), 0); }
-        if (complete) { agentEvents[agentEventHead++] = null; }
+        if (complete) { agentEventBytes -= event.bytes; agentEvents[agentEventHead++] = null; }
         last = event.done ? '' : event.name;
       }
-      if (agentEventHead < agentEvents.length) return true;
-      agentEvents = []; agentEventHead = 0;
+      if (agentEventHead < agentEvents.length) {
+        agentEvents = agentEvents.slice(agentEventHead); agentEventHead = 0;
+        return true;
+      }
+      agentEvents = []; agentEventHead = 0; agentEventBytes = 0;
       return false;
-    }, null, 'provider events');
+    } finally { drainingAgentEvents = wasDraining; }
   }
+  function flushAgentEvents() {
+    if (drainingAgentEvents) return;
+    drainingAgentEvents = true;
+    window.dinahRender.cancel(agentEventKey);
+    try { while (pumpAgentEvents(Infinity)) { /* Apply the admitted batch without waiting for a frame. */ } }
+    finally { drainingAgentEvents = false; }
+  }
+  document.addEventListener('visibilitychange', function () { if (document.hidden) flushAgentEvents(); });
   function drainAgentEvents() {
     if (agentEventHead === agentEvents.length) return Promise.resolve();
     return new Promise(function (resolve) { queueAgentEvent('', null, resolve); });
