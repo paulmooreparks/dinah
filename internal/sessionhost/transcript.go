@@ -45,9 +45,14 @@ func WriteTranscript(stateDir string, tr *Transcript) error {
 	if err := os.WriteFile(p+".tmp", b, 0o600); err != nil {
 		return err
 	}
+	// Capture the temporary file's metadata before publication, so a later
+	// replacement cannot label our metadata with another writer's timestamp.
+	// Failure only disables this disposable hint; persistence is unchanged.
+	info, _ := os.Stat(p + ".tmp")
 	if err := os.Rename(p+".tmp", p); err != nil {
 		return err
 	}
+	publishTranscriptMetadata(p, tr, info)
 	cacheConfirmation(p, sha256.Sum256(b), confirmationMetadata(tr))
 	return nil
 }
