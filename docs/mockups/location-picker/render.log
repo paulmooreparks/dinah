@@ -1,0 +1,4 @@
+PASS the dialog and browser keep their existing bounds
+PASS location mode has no file name field or computer button
+PASS the caller confirmation label is shown
+PASS no page errors
