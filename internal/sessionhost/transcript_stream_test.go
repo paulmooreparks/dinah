@@ -8,6 +8,7 @@ import (
 	"io"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -205,4 +206,81 @@ func BenchmarkTranscriptSaveEncoding(b *testing.B) {
 			})
 		}
 	}
+}
+
+// The optional corpus is an already authorized temporary snapshot. This test
+// opens its files read-only and reports no transcript text or file identities.
+func TestTranscriptStreamPrivateCorpus(t *testing.T) {
+	dir := os.Getenv("DINAH_TRANSCRIPT_STREAM_CORPUS")
+	if dir == "" {
+		t.Skip("an authorized temporary corpus was not supplied")
+	}
+	relative, err := filepath.Rel(os.TempDir(), dir)
+	if err != nil || !filepath.IsAbs(dir) || relative == ".." || strings.HasPrefix(relative, ".."+string(filepath.Separator)) {
+		t.Fatal("corpus must be an absolute directory within the temporary folder")
+	}
+	var manifest struct {
+		Files []struct {
+			Name   string `json:"name"`
+			Bytes  int64  `json:"bytes"`
+			SHA256 string `json:"sha256"`
+		} `json:"files"`
+	}
+	data, err := os.ReadFile(filepath.Join(filepath.Dir(dir), "manifest.json"))
+	if err != nil || json.Unmarshal(bytes.TrimPrefix(data, []byte{0xef, 0xbb, 0xbf}), &manifest) != nil || len(manifest.Files) == 0 {
+		t.Fatal("corpus manifest is unavailable or invalid")
+	}
+	entries, err := os.ReadDir(dir)
+	if err != nil || len(entries) != len(manifest.Files) {
+		t.Fatal("corpus directory and complete manifest disagree")
+	}
+	seen := map[string]bool{}
+	largest := 0
+	for i, file := range manifest.Files {
+		if filepath.Base(file.Name) != file.Name || seen[file.Name] || !strings.HasSuffix(file.Name, ".json") {
+			t.Fatalf("invalid corpus manifest entry %d", i)
+		}
+		seen[file.Name] = true
+		path := filepath.Join(dir, file.Name)
+		info, err := os.Lstat(path)
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("corpus entry %d is not a regular file", i)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil || int64(len(raw)) != file.Bytes || !strings.EqualFold(fmt.Sprintf("%x", sha256.Sum256(raw)), file.SHA256) {
+			t.Fatalf("corpus entry %d does not match its captured size and hash", i)
+		}
+		largest = max(largest, len(raw))
+		var transcript Transcript
+		if err = json.Unmarshal(raw, &transcript); err != nil {
+			t.Fatalf("corpus entry %d cannot be decoded", i)
+		}
+		expected, err := json.Marshal(&transcript)
+		if err != nil {
+			t.Fatalf("corpus entry %d cannot be marshalled", i)
+		}
+		comparison := &transcriptComparisonWriter{expected: expected}
+		digest := sha256.New()
+		if err = writeTranscriptJSON(io.MultiWriter(comparison, digest), &transcript); err != nil || comparison.offset != len(expected) {
+			t.Fatalf("corpus entry %d has different streamed bytes", i)
+		}
+		wantHash := sha256.Sum256(expected)
+		if !bytes.Equal(digest.Sum(nil), wantHash[:]) {
+			t.Fatalf("corpus entry %d has a different streamed hash", i)
+		}
+	}
+	t.Logf("TRANSCRIPT_STREAM_CORPUS files=%d largest_file_bytes=%d byte_matches=%d hash_matches=%d", len(manifest.Files), largest, len(manifest.Files), len(manifest.Files))
+}
+
+type transcriptComparisonWriter struct {
+	expected []byte
+	offset   int
+}
+
+func (w *transcriptComparisonWriter) Write(p []byte) (int, error) {
+	if len(p) > len(w.expected)-w.offset || !bytes.Equal(p, w.expected[w.offset:w.offset+len(p)]) {
+		return 0, errors.New("streamed bytes differ")
+	}
+	w.offset += len(p)
+	return len(p), nil
 }
