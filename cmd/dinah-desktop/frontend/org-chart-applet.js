@@ -580,9 +580,15 @@
     });
     document.addEventListener("dinah:chats", syncInventory);
     document.addEventListener("dinah:execution-state", syncInventory);
-    var stops = ["team:state", "bus:changed", "chat:removed", "chat:restored", "workspace:changed"].map(function(event) {
+    var structure = null;
+    var stops = ["org:changed", "chat:removed", "chat:restored", "workspace:changed"].map(function(event) {
       return window.dinahHost.on(event, load);
     });
+    stops.push(window.dinahHost.on("team:state", syncInventory));
+    stops.push(window.dinahHost.on("bus:changed", function(change) {
+      if (!change || !change.scoped || change.full || structure !== change.structure) load();
+      structure = change && change.scoped ? change.structure : null;
+    }));
     stops.push(window.dinahHost.onResync(load));
     var resize = new ResizeObserver(function() {
       cancelAnimationFrame(lineFrame);

@@ -43,9 +43,11 @@ type Service struct {
 	orphanSeen    int64
 	orphanChecked bool
 	// These caches are owned by the single watcher.
-	known    map[string]string
-	reported map[string]bool
-	seen     int64
+	known       map[string]string
+	reported    map[string]bool
+	seen        int64
+	viewSeen    int64
+	scopeFailed bool
 }
 
 func New(o Options) *Service {
@@ -167,9 +169,31 @@ func (s *Service) round(ctx context.Context, b *bus.Bus) {
 		s.known[path] = label
 	}
 	s.options.Reconcile(ctx, b, s.reported)
-	if n, err := b.ChangeCounter(ctx); err == nil && n != s.seen {
-		s.seen = n
-		s.options.Emit("bus:changed", map[string]int64{"counter": n})
+	change, scopeErr := b.ViewChanges(ctx, s.viewSeen)
+	if scopeErr != nil {
+		if !s.scopeFailed {
+			s.log("error", "reading bus view scopes; refreshing views conservatively: %v", scopeErr)
+		}
+		s.scopeFailed = true
+		// Keep the successful scope cursor. Direct writers can change identity
+		// without moving the legacy counter, so refresh on every failed round.
+		if n, err := b.ChangeCounter(ctx); err == nil {
+			changed := n != s.seen
+			s.seen = n
+			s.options.Emit("bus:changed", map[string]int64{"counter": n})
+			if changed && s.options.Notice != nil {
+				s.options.Notice(ctx, b)
+			}
+		}
+	} else if s.scopeFailed || change.Counter != s.seen || change.Revision != s.viewSeen {
+		if s.scopeFailed {
+			change.Full = true
+			change.Rooms = nil
+		}
+		s.scopeFailed = false
+		s.seen = change.Counter
+		s.viewSeen = change.Revision
+		s.options.Emit("bus:changed", change)
 		if s.options.Notice != nil {
 			s.options.Notice(ctx, b)
 		}

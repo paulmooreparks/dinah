@@ -31,7 +31,9 @@ type SavedChatInventory struct {
 	Generation string          `json:"generation"`
 	Chats      []SavedChatInfo `json:"chats"`
 	// identity is local query validation, separate from display freshness.
-	identity string
+	identity      string
+	settingsStamp string
+	headers       map[string]*sessionhost.TranscriptHead
 }
 
 // SavedChats observes local ownership and already-present runtimes. Native
@@ -92,6 +94,9 @@ func (a *App) savedChatsWithStages(afterSnapshot func(), stages bool) (SavedChat
 	}
 	stamp := savedChatsSettingsStamp(a.settings)
 	saved, err := a.settings.clone()
+	if err == nil {
+		saved.logicalMembership = a.membershipForSnapshotLocked()
+	}
 	runtimes := map[string]SessionInfo{}
 	if err == nil {
 		for _, chat := range a.runtime.ConversationsLocked() {
@@ -258,6 +263,7 @@ func (a *App) savedChatsWithStages(afterSnapshot func(), stages bool) (SavedChat
 	}
 	view.Generation = fmt.Sprintf("%x", sha256.Sum256(data))
 	view.identity = inventoryHash([]any{stamp, headerStamp, busTitles, inventoryRuntimeIdentity(runtimes)})
+	view.settingsStamp, view.headers = stamp, headers
 	return view, nil
 }
 
@@ -420,24 +426,63 @@ func (a *App) inventoryBusTitles(saved Settings) (map[string]inventoryBusMetadat
 		return titles, nil
 	}
 	err := a.busHost().With(func(b *bus.Bus) error {
+		ids := make([]string, 0, len(saved.BusSessions))
+		for _, recipient := range saved.BusSessions {
+			if recipient != "" {
+				ids = append(ids, recipient)
+			}
+		}
+		rows, err := b.SessionInventory(context.Background(), ids)
+		if err != nil {
+			return err
+		}
 		for id, recipient := range saved.BusSessions {
-			if recipient == "" {
-				continue
+			if row, ok := rows[recipient]; ok {
+				titles[id] = inventoryBusMetadata{Title: row.Title, Retired: row.Retired}
 			}
-			row, err := b.Session(context.Background(), recipient)
-			if errors.Is(err, bus.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return err
-			}
-			_, retired, err := b.LeadOf(context.Background(), recipient)
-			if err != nil {
-				return err
-			}
-			titles[id] = inventoryBusMetadata{Title: row.Title, Retired: retired}
 		}
 		return nil
 	})
 	return titles, err
+}
+
+// savedChatIdentity validates the same ownership inputs as SavedChats without
+// rebuilding display rows, model names, activity timestamps or their JSON.
+func (a *App) savedChatIdentity() (string, error) {
+	if err := a.captureRuntimeInventory(); err != nil {
+		return "", err
+	}
+	a.mu.Lock()
+	stamp := savedChatsSettingsStamp(a.settings)
+	saved, err := a.settings.clone()
+	runtimes := map[string]SessionInfo{}
+	for _, chat := range a.runtime.ConversationsLocked() {
+		runtimes[chat.ID()] = chat.InfoVersioned()
+	}
+	a.mu.Unlock()
+	if err != nil {
+		return "", err
+	}
+	busTitles, err := a.inventoryBusTitles(saved)
+	if err != nil {
+		return "", err
+	}
+	_, headers := sessionhost.ConversationLinks(configDir())
+	headerStamp := orgChartTranscriptStamp(headers)
+	a.mu.Lock()
+	current := savedChatsSettingsStamp(a.settings)
+	currentRuntimes := map[string]SessionInfo{}
+	for _, chat := range a.runtime.ConversationsLocked() {
+		currentRuntimes[chat.ID()] = chat.InfoVersioned()
+	}
+	a.mu.Unlock()
+	currentBusTitles, err := a.inventoryBusTitles(saved)
+	if err != nil {
+		return "", err
+	}
+	_, currentHeaders := sessionhost.ConversationLinks(configDir())
+	if current != stamp || orgChartTranscriptStamp(currentHeaders) != headerStamp || inventoryRuntimeIdentity(runtimes) != inventoryRuntimeIdentity(currentRuntimes) || inventoryHash(busTitles) != inventoryHash(currentBusTitles) {
+		return "", errSavedChatsChanged
+	}
+	return inventoryHash([]any{stamp, headerStamp, busTitles, inventoryRuntimeIdentity(runtimes)}), nil
 }

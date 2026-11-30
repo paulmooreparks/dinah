@@ -2,6 +2,7 @@ package bushost
 
 import (
 	"context"
+	"database/sql"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -13,6 +14,87 @@ import (
 
 func testOptions(t *testing.T) Options {
 	return Options{State: t.TempDir(), Labels: func() map[string]string { return nil }, Reconcile: func(context.Context, *bus.Bus, map[string]bool) {}, Deliver: func(context.Context, *bus.Bus) {}, Wake: func(context.Context, *bus.Bus) {}, Emit: func(string, any) {}}
+}
+
+func TestWatcherPublishesDirectIdentityWrites(t *testing.T) {
+	o := testOptions(t)
+	var changes []bus.ViewChangeSet
+	o.Emit = func(name string, value any) {
+		if name == "bus:changed" {
+			changes = append(changes, value.(bus.ViewChangeSet))
+		}
+	}
+	s := New(o)
+	defer s.CloseHandle()
+	b, err := s.Bus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s.round(ctx, b)
+	if len(changes) != 1 || !changes[0].Full {
+		t.Fatal(changes)
+	}
+	if err := b.SetPersonName("Invented Person"); err != nil {
+		t.Fatal(err)
+	}
+	s.round(ctx, b)
+	if len(changes) != 2 || changes[1].Identity <= changes[0].Identity || changes[1].Counter != changes[0].Counter {
+		t.Fatal(changes)
+	}
+	s.round(ctx, b)
+	if len(changes) != 2 {
+		t.Fatal("quiet watcher republished", changes)
+	}
+}
+
+func TestWatcherScopeFailureRefreshesAndRecovers(t *testing.T) {
+	o := testOptions(t)
+	var events []any
+	logs := 0
+	o.Emit = func(name string, value any) {
+		if name == "bus:changed" {
+			events = append(events, value)
+		}
+	}
+	o.Log = func(string, string, ...any) { logs++ }
+	s := New(o)
+	defer s.CloseHandle()
+	b, err := s.Bus()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	s.round(ctx, b)
+	cursor := s.viewSeen
+	db, err := sql.Open("sqlite", filepath.Join(o.State, "bus.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.Exec(`DELETE FROM page_view_clock; UPDATE changes SET counter=counter+1`); err != nil {
+		t.Fatal(err)
+	}
+	s.round(ctx, b)
+	s.round(ctx, b)
+	if len(events) != 3 || logs != 1 || s.viewSeen != cursor || !s.scopeFailed {
+		t.Fatal("failed scope did not refresh without consuming cursor", len(events), logs, s.viewSeen)
+	}
+	if _, ok := events[1].(map[string]int64); !ok {
+		t.Fatal("fallback did not use conservative legacy event")
+	}
+	if _, err := db.Exec(`INSERT INTO page_view_clock VALUES(1,?,?,?,0)`, cursor+1, cursor+1, cursor+1); err != nil {
+		t.Fatal(err)
+	}
+	s.round(ctx, b)
+	recovered, ok := events[len(events)-1].(bus.ViewChangeSet)
+	if !ok || !recovered.Full || s.scopeFailed || s.viewSeen != cursor+1 {
+		t.Fatal("scope recovery was not a full snapshot", events, s.viewSeen)
+	}
+	s.round(ctx, b)
+	if len(events) != 4 {
+		t.Fatal("recovery kept refreshing", len(events))
+	}
 }
 
 // A workspace in the window is on the bus before any chat starts in it, so a

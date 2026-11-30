@@ -850,7 +850,7 @@ func (b *Bus) Rooms(ctx context.Context) ([]Room, error) {
 // RoomMessages returns a group's messages, oldest first, with the lines
 // saying who joined and left.
 func (b *Bus) RoomMessages(ctx context.Context, room string, limit int) ([]Message, error) {
-	return b.queryMessages(ctx, `SELECT * FROM (`+messageSelect+` WHERE m.room = ? ORDER BY m.id DESC LIMIT ?) ORDER BY id`, room, limit)
+	return b.queryMessagesCapacity(ctx, min(max(limit, 0), 1024), `SELECT * FROM (`+messageSelect+` WHERE m.room = ? ORDER BY m.id DESC LIMIT ?) ORDER BY id`, room, limit)
 }
 
 // MarkRoomRead records that the person has seen a group's messages in its

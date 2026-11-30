@@ -834,6 +834,11 @@ const messageSelect = `SELECT m.id, m.created_at, m.kind, m.from_session, m.from
 
 func scanMessage(r scanner) (Message, error) {
 	var m Message
+	err := scanMessageInto(r, &m)
+	return m, err
+}
+
+func scanMessageInto(r scanner, m *Message) error {
 	var fromKnown, toKnown bool
 	var fromTitle, toKind, toTitle, toWS, toWSLabel string
 	var attentionReach, answerOrigin string
@@ -843,13 +848,13 @@ func scanMessage(r scanner) (Message, error) {
 	if err == nil && answerOrigin != "" {
 		m.AnswerOrigin = &AnswerOrigin{}
 		if e := json.Unmarshal([]byte(answerOrigin), m.AnswerOrigin); e != nil {
-			return m, fmt.Errorf("message %d has invalid answer origin: %w", m.ID, e)
+			return fmt.Errorf("message %d has invalid answer origin: %w", m.ID, e)
 		}
 	}
 	if err == nil && attentionReach != "" {
 		m.Reach = &GroupReach{}
 		if e := json.Unmarshal([]byte(attentionReach), m.Reach); e != nil {
-			return m, fmt.Errorf("message %d has invalid routing: %w", m.ID, e)
+			return fmt.Errorf("message %d has invalid routing: %w", m.ID, e)
 		}
 	}
 	m.ForPerson = m.RelayLead != ""
@@ -874,7 +879,7 @@ func scanMessage(r scanner) (Message, error) {
 	case toKind == "subscribers" && toWS != "":
 		m.To, m.ToPerson = "subscribers of "+toWS, "subscribers of "+toWSLabel
 	}
-	return m, err
+	return err
 }
 
 // OutsideWindow reports whether a message went to one chat that runs outside
@@ -907,59 +912,37 @@ func (b *Bus) Message(ctx context.Context, id int64) (Message, error) {
 }
 
 func (b *Bus) queryMessages(ctx context.Context, query string, args ...any) ([]Message, error) {
+	return b.queryMessagesCapacity(ctx, 0, query, args...)
+}
+
+func (b *Bus) queryMessagesCapacity(ctx context.Context, capacity int, query string, args ...any) ([]Message, error) {
 	rows, err := b.db.QueryContext(ctx, query, args...)
 	if err != nil {
 		return nil, err
 	}
 	var out []Message
+	if capacity > 0 {
+		out = make([]Message, 0, capacity)
+	}
 	for rows.Next() {
-		m, err := scanMessage(rows)
-		if err != nil {
+		out = append(out, Message{})
+		if err := scanMessageInto(rows, &out[len(out)-1]); err != nil {
 			rows.Close()
 			return nil, err
 		}
-		out = append(out, m)
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
+	if len(out) == 0 {
+		out = nil
+	}
 	return out, b.attach(ctx, out)
 }
 
 func (b *Bus) attach(ctx context.Context, ms []Message) error {
-	for i := range ms {
-		if err := b.messagePresentation(ctx, &ms[i]); err != nil {
-			return err
-		}
-		if ms[i].RelayLead != "" {
-			var title, workspace string
-			if b.db.QueryRowContext(ctx, `SELECT s.title, COALESCE(w.label, '') FROM sessions s LEFT JOIN workspaces w ON w.key = s.workspace WHERE s.id = ?`, ms[i].RelayLead).Scan(&title, &workspace) == nil {
-				ms[i].RelayLeadTitle = DisplayTitle(title, workspace)
-			}
-		}
-		if err := b.mentioned(ctx, &ms[i]); err != nil {
-			return err
-		}
-		rows, err := b.db.QueryContext(ctx, `SELECT idx, path, rel, sha256, size, mime, stored, removed_at <> '' FROM attachments
-			WHERE message_id = ? ORDER BY idx`, ms[i].ID)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var a Attachment
-			if err := rows.Scan(&a.Index, &a.Path, &a.Rel, &a.SHA256, &a.Size, &a.Mime, &a.Stored, &a.Removed); err != nil {
-				rows.Close()
-				return err
-			}
-			ms[i].Attachments = append(ms[i].Attachments, a)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return err
-		}
-	}
-	return nil
+	return decorateMessages(ctx, b.db, ms)
 }
 
 // Deliver claims the messages waiting for a session, either addressed to it

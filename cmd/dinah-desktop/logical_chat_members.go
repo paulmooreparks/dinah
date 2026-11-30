@@ -48,6 +48,13 @@ type LogicalChatMembers struct {
 // logicalChatMembersFromSettings is the replaceable legacy ownership importer.
 // It is pure so a mutation can recheck the same generation under updateSettings.
 func logicalChatMembersFromSettings(s Settings, reference string) (LogicalChatMembers, error) {
+	if s.logicalMembership != nil {
+		return s.logicalMembership.resolve(s, reference)
+	}
+	return importLogicalChatMembersFromSettings(s, reference)
+}
+
+func importLogicalChatMembersFromSettings(s Settings, reference string) (LogicalChatMembers, error) {
 	if reference == "" {
 		return LogicalChatMembers{}, errors.New("choose a chat")
 	}

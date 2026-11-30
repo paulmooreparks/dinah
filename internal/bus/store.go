@@ -463,7 +463,10 @@ func upgrade(db *sql.DB) error {
  CREATE INDEX IF NOT EXISTS deliveries_human_decisions ON deliveries(recipient_kind,message_id)
  WHERE recipient_kind='human' AND cancelled_at IS NULL AND inbox_dismissed_at IS NULL;
  `)
-	return err
+	if err != nil {
+		return err
+	}
+	return upgradeViewChanges(db)
 }
 
 // widenLinks lets a workspace trust itself in a bus file made when a link

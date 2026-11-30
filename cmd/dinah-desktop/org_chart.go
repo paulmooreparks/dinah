@@ -79,11 +79,17 @@ func (a *App) orgChartAtBoundary(afterInventory func()) (OrgChartView, error) {
 	// optional maps to nil; that is not a concurrent ownership change.
 	stamp := orgChartOwnershipStamp(a.settings)
 	saved, err := a.settings.clone()
+	if err == nil {
+		saved.logicalMembership = a.membershipForSnapshotLocked()
+	}
 	a.mu.Unlock()
 	if err != nil {
 		return view, err
 	}
-	_, headers := sessionhost.ConversationLinks(configDir())
+	if stamp != inventory.settingsStamp {
+		return OrgChartView{}, errors.New("Chat ownership changed while the chart was read. Refresh the chart.")
+	}
+	headers := inventory.headers
 	headerStamp := orgChartTranscriptStamp(headers)
 	saved.logicalEvidence = map[string]sessionhost.TranscriptHead{}
 	for id, header := range headers {
@@ -268,22 +274,12 @@ func (a *App) orgChartAtBoundary(afterInventory func()) (OrgChartView, error) {
 	sort.Slice(view.Chats, func(i, j int) bool { return view.Chats[i].ChatID < view.Chats[j].ChatID })
 	sort.Slice(view.Teams, func(i, j int) bool { return view.Teams[i].ID < view.Teams[j].ID })
 	sort.Slice(view.Groups, func(i, j int) bool { return view.Groups[i].ID < view.Groups[j].ID })
-	a.mu.Lock()
-	current := orgChartOwnershipStamp(a.settings)
-	a.mu.Unlock()
-	if current != stamp {
-		return OrgChartView{}, errors.New("Chat ownership changed while the chart was read. Refresh the chart.")
-	}
-	// Validate the captured headers without rebuilding any row from a later view.
-	_, currentHeaders := sessionhost.ConversationLinks(configDir())
-	if orgChartTranscriptStamp(currentHeaders) != headerStamp {
-		return OrgChartView{}, errors.New("Saved chat identities changed while the chart was read. Refresh the chart.")
-	}
-	currentInventory, err := a.SavedChats()
+	// Recheck all captured inventory identities without rebuilding display rows.
+	currentIdentity, err := a.savedChatIdentity()
 	if err != nil {
 		return OrgChartView{}, err
 	}
-	if currentInventory.identity != inventory.identity {
+	if currentIdentity != inventory.identity {
 		return OrgChartView{}, errors.New("Chat inventory changed while the chart was read. Refresh the chart.")
 	}
 	data, err := json.Marshal([]any{stamp, headerStamp, inventory.Generation, view})
