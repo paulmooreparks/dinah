@@ -12,8 +12,8 @@ Focused race checks passed for root and member authority, malformed text and Uni
 
 The action and inventory checks passed under the race detector. They cover the trusted invocation context, capability and replay declarations, digest inclusion, absence of provider work, root description, and editing a real isolated bus followed by inventory refresh and selection. Existing legacy brief recovery remains covered by a fixture that removes both explicit stored copies.
 
-The full bus suite passed in 199.732 seconds before the final root-accounting and permanent-delete refinements. Focused race checks passed after those refinements, including the root byte boundary in 8.405 seconds. The full desktop suite is queued and has not yet supplied final clearance.
+The full bus suite passed in 199.732 seconds before the final root-accounting and permanent-delete refinements. Focused race checks passed after those refinements, including the root byte boundary in 8.405 seconds. The full desktop suite passed in 316.715 seconds after rebasing onto the integrated preparation host.
 
-## Remaining gate
+## Integration boundary
 
-The shared desktop test run must pass before the branch is handed over for integration. The receiving checkout must include the preparation change on which this branch is based. No live customer data, visible window interaction, installation or publication is part of these tests.
+The receiving checkout must include the preparation change on which this branch is based. Source review and local verification are complete; receiving and release checks remain with the integration process. No live customer data, visible window interaction, installation or publication is part of these tests.
