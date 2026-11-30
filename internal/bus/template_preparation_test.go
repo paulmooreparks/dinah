@@ -22,6 +22,9 @@ func TestPreparationMetadataNeedsNoMessageTables(t *testing.T) {
 	if _, err = b.SetLeadWithRemit(ctx, member.ID, lead.ID, "Stored remit"); err != nil {
 		t.Fatal(err)
 	}
+	if err = b.SetTeamAllowances(ctx, lead.ID, []TeamAllowance{{Provider: "invented", Unit: "private-unit", Allowance: 23}}); err != nil {
+		t.Fatal(err)
+	}
 	// The fixture removes the history relation entirely. The
 	// metadata query must still work and must retain ended, saved roles.
 	if _, err = b.db.ExecContext(ctx, `UPDATE sessions SET ended_at='invented' WHERE id=?`, member.ID); err != nil {
@@ -39,6 +42,9 @@ func TestPreparationMetadataNeedsNoMessageTables(t *testing.T) {
 	}
 	if len(got.Rooms) != 1 || got.Rooms[0].Budget != NoTurnBudget {
 		t.Fatalf("group budget changed: %+v", got.Rooms)
+	}
+	if len(got.Allowances) != 1 || got.Allowances[0].Allowance != 23 {
+		t.Fatalf("allowances: %+v", got.Allowances)
 	}
 }
 

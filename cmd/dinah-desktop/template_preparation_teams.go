@@ -6,6 +6,7 @@ import (
 	"sort"
 	"strings"
 
+	"studio/internal/agents"
 	"studio/internal/bus"
 	"studio/internal/layout"
 	"studio/internal/templateprep"
@@ -69,6 +70,9 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 			}
 			role := workspaces.TemplateRole{ID: portable, Title: row.Title, Lead: roles[parent], Remit: remits[id]}
 			roles[id] = portable
+			if strings.TrimSpace(role.Title) == "" {
+				finding("missing_stored_title", "A team role has no stored title and cannot be selected.")
+			}
 			if strings.TrimSpace(role.Remit) == "" {
 				finding("missing_stored_remit", "Team \""+candidate.Title+"\" has a role without a stored remit and cannot be selected.")
 			}
@@ -96,6 +100,31 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 		if projectionErr != nil {
 			return nil, projectionErr
 		}
+		sets := map[string][]workspaces.TemplateAllowance{}
+		for _, allowance := range metadata.Allowances {
+			if lead := roles[allowance.Lead]; lead != "" {
+				sets[lead] = append(sets[lead], workspaces.TemplateAllowance{Provider: allowance.Provider, Allowance: allowance.Allowance})
+			}
+		}
+		leads := make([]string, 0, len(sets))
+		for lead := range sets {
+			leads = append(leads, lead)
+		}
+		sort.Strings(leads)
+		for _, lead := range leads {
+			set := workspaces.TemplateAllowanceSet{Lead: lead, Allowances: sets[lead]}
+			sort.Slice(set.Allowances, func(i, j int) bool { return set.Allowances[i].Provider < set.Allowances[j].Provider })
+			raw, _ := json.Marshal(set)
+			if _, err := workspaces.ReadTemplateAllowanceSet(raw); err != nil {
+				candidate.Findings = append(candidate.Findings, templateprep.TemplateInventoryFinding{ItemID: lead, Code: "invalid_team_allowance", Reason: "A stored allowance cannot be represented by the template contract."})
+				continue
+			}
+			if len(raw) > (16<<20)-projectionBytes {
+				return nil, &workspaceops.Problem{Code: "limit_exceeded", Reason: "The team projection exceeds its shared metadata byte limit."}
+			}
+			projectionBytes += len(raw)
+			candidate.Team.Budgets = append(candidate.Team.Budgets, raw)
+		}
 		for _, room := range metadata.Rooms {
 			if roles[room.Lead] == "" {
 				continue
@@ -120,6 +149,11 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 				budget := room.Budget
 				group.TurnBudget = &budget
 			}
+			raw, _ := json.Marshal(group)
+			if len(raw) > (16<<20)-projectionBytes {
+				return nil, &workspaceops.Problem{Code: "limit_exceeded", Reason: "The team projection exceeds its shared metadata byte limit."}
+			}
+			projectionBytes += len(raw)
 			candidate.Team.Groups = append(candidate.Team.Groups, group)
 		}
 		result = append(result, candidate)
@@ -137,13 +171,30 @@ func (a *App) preparationRoleSettings(busID string) (string, string, map[string]
 			chat = id
 		}
 	}
-	provider := a.settings.SessionProviders[chat]
-	if chat == "" || provider == "" {
+	if chat == "" {
 		return "", "", nil, false
 	}
+	provider := a.settings.SessionProviders[chat]
 	model, _ := savedModelChoice(a.settings, provider, chat)
+	catalog := savedCatalog(a.settings, provider)
+	values := a.settings.SessionOptions[chat]
+	if live := a.runtime.ConversationLocked(chat); live != nil {
+		provider = normalizedProvider(live.Provider())
+		catalog = live.Options()
+		values = map[string]json.RawMessage{}
+		model = ""
+		if option, ok := agents.ModelOption(catalog); ok {
+			model = judgeOptionString(option.CurrentValue)
+		}
+		for _, option := range catalog {
+			values[option.ID] = option.CurrentValue
+		}
+	}
+	if provider == "" {
+		return "", "", nil, false
+	}
 	options := map[string]string{}
-	for _, option := range savedCatalog(a.settings, provider) {
+	for _, option := range catalog {
 		if strings.EqualFold(option.ID, "mode") || strings.EqualFold(option.Category, "mode") || strings.EqualFold(option.Category, "model") {
 			continue
 		}
@@ -152,7 +203,7 @@ func (a *App) preparationRoleSettings(busID string) (string, string, map[string]
 			continue
 		}
 		var value string
-		if raw, ok := a.settings.SessionOptions[chat][option.ID]; ok && json.Unmarshal(raw, &value) == nil && !filepath.IsAbs(value) && !strings.HasPrefix(value, `\\`) {
+		if raw, ok := values[option.ID]; ok && json.Unmarshal(raw, &value) == nil && !filepath.IsAbs(value) && !strings.HasPrefix(value, `\\`) {
 			options[option.ID] = value
 		}
 	}

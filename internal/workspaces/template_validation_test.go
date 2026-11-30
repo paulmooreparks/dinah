@@ -14,7 +14,7 @@ func TestTemplateValidationIncludesPortableAndSyntheticItemIDs(t *testing.T) {
 			"lead":    map[string]any{"id": "lead", "title": "Lead", "remit": "Invented remit", "provider": "unavailable-program"},
 			"members": []any{map[string]any{"id": "member", "lead": "lead", "title": "Member", "remit": "Invented remit", "provider": "unavailable-program"}},
 			"groups":  []any{map[string]any{"id": "group", "title": "Invented group", "members": []string{"lead", "member"}}},
-			"budgets": []any{map[string]any{"lead": "lead", "amount": 10}},
+			"budgets": []any{map[string]any{"lead": "lead", "allowances": []any{map[string]any{"provider": "invented", "allowance": 10}}}},
 		}
 	})
 	result, err := ValidateTemplate(context.Background(), doc)

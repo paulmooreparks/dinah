@@ -88,16 +88,24 @@ func (a *App) observeTemplatePreparation(ctx context.Context, workspace string) 
 	}
 	a.mu.Lock()
 	var record workspaces.Record
+	var snapshotErr error
 	found := 0
 	for _, candidate := range a.settings.WorkspaceRecords {
 		if candidate.ID == workspace {
-			record = workspaces.Copy([]workspaces.Record{{ID: candidate.ID, PrimarySourceID: candidate.PrimarySourceID, ExecutionPath: candidate.ExecutionPath, Sources: candidate.Sources}})[0]
 			found++
+			if err := preparationRecordLimit(candidate); err != nil {
+				snapshotErr = err
+				continue
+			}
+			record = workspaces.Copy([]workspaces.Record{{ID: candidate.ID, PrimarySourceID: candidate.PrimarySourceID, ExecutionPath: candidate.ExecutionPath, Sources: candidate.Sources}})[0]
 		}
 	}
 	a.mu.Unlock()
 	if found != 1 {
 		return templateprep.Observation{}, &workspaceops.Problem{Code: "workspace_unavailable", Reason: "Choose an existing registered workspace."}
+	}
+	if snapshotErr != nil {
+		return templateprep.Observation{}, snapshotErr
 	}
 	view := templateprep.Observation{Sources: []templateprep.SourceCandidate{}, Teams: []templateprep.TeamCandidate{}}
 	if len(record.Sources) > 2000 {
@@ -134,6 +142,9 @@ func (a *App) observeTemplatePreparation(ctx context.Context, workspace string) 
 	}
 	metadata, opened, err := a.preparationMetadata(ctx)
 	if err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return templateprep.Observation{}, err
+		}
 		return templateprep.Observation{}, &workspaceops.Problem{Code: "metadata_unavailable", Reason: "The bounded team metadata snapshot is unavailable."}
 	}
 	if !opened {
@@ -157,4 +168,45 @@ func (a *App) observeTemplatePreparation(ctx context.Context, workspace string) 
 	digest := sha256.Sum256(encoded)
 	view.MetadataRevision = hex.EncodeToString(digest[:])
 	return view, ctx.Err()
+}
+
+// Preflight the selected fields before cloning their backing byte arrays.
+func preparationRecordLimit(record workspaces.Record) error {
+	refused := func() error {
+		return &workspaceops.Problem{Code: "limit_exceeded", Reason: "The workspace source metadata exceeds its inventory limits."}
+	}
+	if len(record.Sources) > 2000 {
+		return refused()
+	}
+	remaining := 16 << 20
+	charge := func(size int) bool {
+		if size > remaining {
+			return false
+		}
+		remaining -= size
+		return true
+	}
+	for _, value := range []string{record.ID, record.PrimarySourceID, record.ExecutionPath} {
+		if !charge(len(value)) {
+			return refused()
+		}
+	}
+	seen := map[string]bool{}
+	for _, source := range record.Sources {
+		if source.ID == "" || seen[source.ID] {
+			return &workspaceops.Problem{Code: "invalid_source_mapping", Reason: "The workspace has ambiguous source identities."}
+		}
+		seen[source.ID] = true
+		for _, value := range []string{source.ID, source.Name, source.Kind, source.Path, source.MountAlias, source.AliasKey} {
+			if !charge(len(value)) {
+				return refused()
+			}
+		}
+		for key, value := range source.Extra {
+			if !charge(len(key)) || !charge(len(value)) {
+				return refused()
+			}
+		}
+	}
+	return nil
 }

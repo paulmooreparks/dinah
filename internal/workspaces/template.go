@@ -336,6 +336,15 @@ func ReadTemplate(data []byte) (*TemplatePackage, error) {
 				}
 			}
 		}
+		for _, raw := range t.Team.Budgets {
+			set, err := ReadTemplateAllowanceSet(raw)
+			if err != nil {
+				return nil, err
+			}
+			if _, ok := byID[set.Lead]; !ok {
+				return nil, errors.New("unknown template allowance lead")
+			}
+		}
 	}
 	return p, nil
 }

@@ -629,3 +629,15 @@ The shared operation service admits at most four planning calls at once across p
 Errors use the existing operation Problem codes and public error filtering, including invalid_target and invalid_package. Closing the bound window returns not_authorized before starting a new plan. The implementation gate covers the binary Go path, equivalent page and Go reviews for the same inputs and state, malformed and oversized packages, target normalization, retained-byte independence, cancellation, window closure, token expiry and refusal of execution without the person path. Returned tokens must resolve in the same operation service that receives the page's later Begin or Resume.
 
 This addition is estimated at less than one focused working hour because the planner, review cache and service-result transport already exist. Stage A's handed-over implementation is unchanged. The preparation handoff remains 1 December 2026 at about 18:45 Singapore time, followed by Stage B on 2 December at about 20:45. Any implementation finding that threatens those dates is reported immediately.
+
+### Portable Team Allowance Sets
+
+Dinah Team Lead decided this addition on 30 November 2026. Each object in TemplateTeam.Budgets has the following shape:
+
+```json
+{"lead":"lead-role","allowances":[{"provider":"example-provider","allowance":10}]}
+```
+
+The lead resolves to a portable role ID in the same template. Providers are unique within each allowance set. Each allowance is a required nonnegative whole count, including zero, in that provider's effective unit when applied. An empty allowances array represents an empty set. The portable object contains no machine-local chat ID or stored provider unit. Unknown fields in this frozen allowance object are refused, rather than preserved as opaque runtime metadata. Availability of a provider remains a separate planning finding.
+
+The shared decoder accepts the valid object above when lead-role exists. Its negative fixtures include an unknown lead, duplicate providers within the set, a negative count, a fractional count, a missing count, a stored unit and a machine-local chat identity. Each fixture is rejected by the decoder. The previous test-only amount field established no public allowance schema and is replaced by this explicit object.

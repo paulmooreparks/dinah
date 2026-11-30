@@ -8,9 +8,13 @@ import (
 	"strings"
 	"testing"
 
+	"encoding/json"
+	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/sessionhost"
 	"studio/internal/templateprep"
 	"studio/internal/workspaceops"
+	"studio/internal/workspaces"
 )
 
 func TestPreparationExplicitWorkspaceAndNoBusInitialization(t *testing.T) {
@@ -35,6 +39,21 @@ func TestPreparationExplicitWorkspaceAndNoBusInitialization(t *testing.T) {
 	}
 	if err := a.preparationService().Shutdown(context.Background()); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPreparationLiveOptionsUseLocalRuntimeWithoutOpeningHistory(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	a.settings.BusSessions = map[string]string{"chat": "bus"}
+	a.settings.SessionProviders = map[string]string{"chat": "old-provider"}
+	live := sessionhost.NewConversation(sessionhost.Identity{ID: "chat", Provider: "codex"}, sessionhost.InitialActivity{}, false, false)
+	live.UpdateOptions([]acp.ConfigOption{{ID: "model", Category: "model", Type: "select", CurrentValue: json.RawMessage(`"invented-model"`)}, {ID: "effort", Category: "thought_level", CurrentValue: json.RawMessage(`"high"`)}, {ID: "mode", Category: "mode", CurrentValue: json.RawMessage(`"all"`)}, {ID: "apiToken", CurrentValue: json.RawMessage(`"private-value"`)}})
+	a.mu.Lock()
+	a.runtime.PutConversationLocked("chat", live)
+	provider, model, options, ok := a.preparationRoleSettings("bus")
+	a.mu.Unlock()
+	if !ok || provider != "codex" || model != "invented-model" || options["effort"] != "high" || len(options) != 1 {
+		t.Fatalf("projection: %s %s %+v %v", provider, model, options, ok)
 	}
 }
 
@@ -125,5 +144,38 @@ func TestPreparationTeamUsesStoredRemitsAndIgnoresHeartbeat(t *testing.T) {
 	var problem *workspaceops.Problem
 	if !errors.As(err, &problem) || problem.Code != "missing_stored_remit" {
 		t.Fatalf("selection: %v", err)
+	}
+}
+
+func TestPreparationNestedTeamAndAllowanceProjectionIsPortable(t *testing.T) {
+	root := t.TempDir()
+	a := onComputer(t, root)
+	a.preparationService()
+	defer a.preparationService().Shutdown(context.Background())
+	a.settings.BusSessions = map[string]string{"lead-chat": "private-lead", "member-chat": "private-member"}
+	a.settings.SessionProviders = map[string]string{"lead-chat": "codex", "member-chat": "codex"}
+	metadata := bus.TemplatePreparationView{Sessions: []bus.Session{{ID: "private-lead", WorkspacePath: root, Title: "Invented lead"}, {ID: "private-member", WorkspacePath: root, Title: "Invented member"}}, Members: []bus.TeamMember{{Session: "private-lead", Lead: "outside", Remit: "Stored lead remit"}, {Session: "private-member", Lead: "private-lead", Remit: "Stored member remit"}}, Allowances: []bus.TemplatePreparationAllowance{{Lead: "private-lead", Provider: "invented", Allowance: 23}}, Rooms: []bus.Room{{Name: "private-group", Title: "Invented group", Lead: "private-lead", Budget: bus.NoTurnBudget, Members: []bus.RoomMember{{Kind: "session", Key: "private-lead"}, {Kind: "session", Key: "private-member"}}}}}
+	projected, err := a.projectPreparationTeams(WorkspaceRecord{ID: "explicit", ExecutionPath: root}, metadata)
+	if err != nil || len(projected) != 1 || len(projected[0].Findings) != 0 {
+		t.Fatalf("projection: %+v %v", projected, err)
+	}
+	team := projected[0].Team
+	if len(team.Members) != 1 || team.Members[0].Lead != team.Lead.ID || len(team.Budgets) != 1 || len(team.Groups) != 1 || team.Groups[0].TurnBudget != nil {
+		t.Fatalf("team: %+v", team)
+	}
+	set, err := workspaces.ReadTemplateAllowanceSet(team.Budgets[0])
+	if err != nil || set.Lead != team.Lead.ID || set.Allowances[0].Allowance != 23 {
+		t.Fatalf("allowances: %+v %v", set, err)
+	}
+	raw, err := json.Marshal(team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(raw), "private-") || strings.Contains(string(raw), "outside") || strings.Contains(string(raw), "unit") {
+		t.Fatalf("runtime identity leaked: %s", raw)
+	}
+	again, err := a.projectPreparationTeams(WorkspaceRecord{ID: "explicit", ExecutionPath: root}, metadata)
+	if err != nil || again[0].Team.Lead.ID != team.Lead.ID {
+		t.Fatal("portable identity changed without metadata change")
 	}
 }

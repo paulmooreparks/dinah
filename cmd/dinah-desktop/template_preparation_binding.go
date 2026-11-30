@@ -30,7 +30,7 @@ func (a *App) bindTemplatePreparation(name string) (services.PreparationPorts, s
 	service := a.preparationService()
 	a.templatePreparation.mu.Lock()
 	defer a.templatePreparation.mu.Unlock()
-	if name == "" || a.templatePreparation.bindings[name] != nil {
+	if a.templatePreparation.closed || name == "" || a.templatePreparation.bindings[name] != nil {
 		return services.PreparationPorts{}, nil, workspaceops.ErrNotAuthorized
 	}
 	registration := "preparation_" + rand.Text()

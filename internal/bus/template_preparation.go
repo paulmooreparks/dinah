@@ -9,9 +9,16 @@ import (
 // TemplatePreparationView contains saved local metadata, including ended chats.
 // It deliberately has no message, history, trust or attachment data.
 type TemplatePreparationView struct {
-	Sessions []Session
-	Members  []TeamMember
-	Rooms    []Room
+	Sessions   []Session
+	Members    []TeamMember
+	Rooms      []Room
+	Allowances []TemplatePreparationAllowance
+}
+
+type TemplatePreparationAllowance struct {
+	Lead      string
+	Provider  string
+	Allowance int
 }
 
 var ErrPreparationMetadataLimit = errors.New("template preparation metadata exceeds its bounded snapshot")
@@ -31,6 +38,7 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 		`SELECT count(*),coalesce(sum(length(CAST(tm.member AS BLOB))+length(CAST(tm.lead AS BLOB))+length(CAST(tm.since AS BLOB))+length(CAST(tm.remit AS BLOB))),0) FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL`,
 		`SELECT count(*),coalesce(sum(length(CAST(name AS BLOB))+length(CAST(title AS BLOB))+length(CAST(lead AS BLOB))),0) FROM rooms`,
 		`SELECT count(*),coalesce(sum(length(CAST(rm.room AS BLOB))+length(CAST(rm.member_kind AS BLOB))+length(CAST(rm.member AS BLOB))),0) FROM room_members rm LEFT JOIN sessions s ON rm.member_kind='session' AND s.id=rm.member WHERE rm.member_kind='human' OR (s.id IS NOT NULL AND s.removed_at IS NULL)`,
+		`SELECT count(*),coalesce(sum(length(CAST(tb.lead AS BLOB))+length(CAST(tb.provider AS BLOB))),0) FROM team_budgets tb JOIN sessions s ON s.id=tb.lead AND s.removed_at IS NULL`,
 	}
 	var total int64
 	for _, query := range checks {
@@ -109,6 +117,23 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 		if i, ok := positions[room]; ok {
 			out.Rooms[i].Members = append(out.Rooms[i].Members, v)
 		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT tb.lead,tb.provider,tb.allowance FROM team_budgets tb JOIN sessions s ON s.id=tb.lead AND s.removed_at IS NULL ORDER BY tb.lead,tb.provider`)
+	if err != nil {
+		return out, err
+	}
+	out.Allowances = []TemplatePreparationAllowance{}
+	for rows.Next() {
+		var value TemplatePreparationAllowance
+		if err = rows.Scan(&value.Lead, &value.Provider, &value.Allowance); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Allowances = append(out.Allowances, value)
 	}
 	rows.Close()
 	if err = rows.Err(); err != nil {
