@@ -25,6 +25,7 @@ type SourceCandidate struct {
 type TeamCandidate struct {
 	Key, Title string
 	Team       workspaces.TemplateTeam
+	Findings   []TemplateInventoryFinding
 }
 
 // Observation comes only from trusted composition. Mapping and candidate keys
@@ -34,6 +35,7 @@ type Observation struct {
 	Folder                    *localfs.Folder
 	Sources                   []SourceCandidate
 	Teams                     []TeamCandidate
+	Findings                  []TemplateInventoryFinding
 }
 
 type inventoryState struct {
@@ -41,6 +43,7 @@ type inventoryState struct {
 	Mapping, Metadata    string
 	SourceKeys, TeamKeys map[string]string
 	TeamBodies           map[string]workspaces.TemplateTeam
+	TeamFindings         map[string][]TemplateInventoryFinding
 	Charge               int64 `json:"-"`
 	Reads                int   `json:"-"`
 }
@@ -189,6 +192,10 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		st.View.PreparedFiles = []TemplateInventoryFile{}
 		st.View.Findings = []TemplateInventoryFinding{}
 	}
+	st.View.Findings = append(st.View.Findings, observation.Findings...)
+	for _, candidate := range observation.Teams {
+		st.View.Findings = append(st.View.Findings, candidate.Findings...)
+	}
 	stale := old != nil && (old.Mapping != observation.Mapping || old.Metadata != observation.MetadataRevision || in.Freshness != old.View.Freshness)
 	mappingChanged := old == nil || old.Mapping != observation.Mapping
 	if stale {
@@ -202,6 +209,7 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		st.SourceKeys = map[string]string{}
 		st.TeamKeys = map[string]string{}
 		st.TeamBodies = map[string]workspaces.TemplateTeam{}
+		st.TeamFindings = map[string][]TemplateInventoryFinding{}
 		for _, candidate := range observation.Sources {
 			handle := rand.Text()
 			st.SourceKeys[handle] = candidate.Key
@@ -210,7 +218,11 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		for _, candidate := range observation.Teams {
 			handle := rand.Text()
 			st.TeamKeys[handle] = candidate.Key
-			st.TeamBodies[handle] = candidate.Team
+			if len(candidate.Findings) == 0 {
+				st.TeamBodies[handle] = candidate.Team
+			} else {
+				st.TeamFindings[handle] = candidate.Findings
+			}
 			st.View.Teams = append(st.View.Teams, TemplateInventoryTeam{Handle: handle, Title: candidate.Title})
 		}
 	}
@@ -265,6 +277,9 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		}
 		lead := in.LeadHandle
 		if lead != "" {
+			if findings := st.TeamFindings[lead]; len(findings) > 0 {
+				return TemplateInventory{}, problem(findings[0].Code, findings[0].Reason)
+			}
 			if _, ok := st.TeamBodies[lead]; !ok {
 				return TemplateInventory{}, problem("stale_inventory", "The selected lead is unavailable. Refresh the inventory.")
 			}

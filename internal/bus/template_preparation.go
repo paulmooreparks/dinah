@@ -1,0 +1,118 @@
+package bus
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+)
+
+// TemplatePreparationView contains saved local metadata, including ended chats.
+// It deliberately has no message, history, trust or attachment data.
+type TemplatePreparationView struct {
+	Sessions []Session
+	Members  []TeamMember
+	Rooms    []Room
+}
+
+var ErrPreparationMetadataLimit = errors.New("template preparation metadata exceeds its bounded snapshot")
+
+// TemplatePreparationMetadata reads one metadata transaction on an existing bus.
+// Each collection has at most 2000 rows and all selected text totals 16 MiB.
+// Preflight lengths prevent loading an oversized stored remit into the host.
+func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparationView, error) {
+	out := TemplatePreparationView{Sessions: []Session{}, Members: []TeamMember{}, Rooms: []Room{}}
+	tx, err := b.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+	if err != nil {
+		return out, err
+	}
+	defer tx.Rollback()
+	checks := []string{
+		`SELECT count(*),coalesce(sum(length(CAST(s.id AS BLOB))+length(CAST(s.workspace AS BLOB))+length(CAST(w.path AS BLOB))+length(CAST(w.name AS BLOB))+length(CAST(w.label AS BLOB))+length(CAST(s.title AS BLOB))+length(CAST(s.started_at AS BLOB))+length(CAST(s.last_seen AS BLOB))),0) FROM sessions s JOIN workspaces w ON w.key=s.workspace WHERE s.removed_at IS NULL`,
+		`SELECT count(*),coalesce(sum(length(CAST(tm.member AS BLOB))+length(CAST(tm.lead AS BLOB))+length(CAST(tm.since AS BLOB))+length(CAST(tm.remit AS BLOB))),0) FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL`,
+		`SELECT count(*),coalesce(sum(length(CAST(name AS BLOB))+length(CAST(title AS BLOB))+length(CAST(lead AS BLOB))),0) FROM rooms`,
+		`SELECT count(*),coalesce(sum(length(CAST(rm.room AS BLOB))+length(CAST(rm.member_kind AS BLOB))+length(CAST(rm.member AS BLOB))),0) FROM room_members rm LEFT JOIN sessions s ON rm.member_kind='session' AND s.id=rm.member WHERE rm.member_kind='human' OR (s.id IS NOT NULL AND s.removed_at IS NULL)`,
+	}
+	var total int64
+	for _, query := range checks {
+		var count, size int64
+		if err = tx.QueryRowContext(ctx, query).Scan(&count, &size); err != nil {
+			return out, err
+		}
+		if count > 2000 || size > 16<<20-total {
+			return out, ErrPreparationMetadataLimit
+		}
+		total += size
+	}
+	rows, err := tx.QueryContext(ctx, sessionSelect+` WHERE s.removed_at IS NULL ORDER BY s.id`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		v, e := scanSession(rows)
+		if e != nil {
+			rows.Close()
+			return out, e
+		}
+		out.Sessions = append(out.Sessions, v)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT tm.member,tm.lead,tm.since,tm.retired,tm.remit FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL ORDER BY tm.member`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var v TeamMember
+		if err = rows.Scan(&v.Session, &v.Lead, &v.Since, &v.Retired, &v.Remit); err != nil {
+			rows.Close()
+			return out, err
+		}
+		out.Members = append(out.Members, v)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT name,title,lead FROM rooms ORDER BY name`)
+	if err != nil {
+		return out, err
+	}
+	positions := map[string]int{}
+	for rows.Next() {
+		var v Room
+		if err = rows.Scan(&v.Name, &v.Title, &v.Lead); err != nil {
+			rows.Close()
+			return out, err
+		}
+		v.Title = groupTitle(v.Name, v.Title)
+		v.Members = []RoomMember{}
+		positions[v.Name] = len(out.Rooms)
+		out.Rooms = append(out.Rooms, v)
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	rows, err = tx.QueryContext(ctx, `SELECT rm.room,rm.member_kind,rm.member FROM room_members rm LEFT JOIN sessions s ON rm.member_kind='session' AND s.id=rm.member WHERE rm.member_kind='human' OR (s.id IS NOT NULL AND s.removed_at IS NULL) ORDER BY rm.room,rm.member`)
+	if err != nil {
+		return out, err
+	}
+	for rows.Next() {
+		var room string
+		var v RoomMember
+		if err = rows.Scan(&room, &v.Kind, &v.Key); err != nil {
+			rows.Close()
+			return out, err
+		}
+		if i, ok := positions[room]; ok {
+			out.Rooms[i].Members = append(out.Rooms[i].Members, v)
+		}
+	}
+	rows.Close()
+	if err = rows.Err(); err != nil {
+		return out, err
+	}
+	return out, tx.Commit()
+}
