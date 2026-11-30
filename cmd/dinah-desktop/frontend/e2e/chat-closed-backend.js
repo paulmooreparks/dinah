@@ -25,7 +25,7 @@ const { launch } = require('./lib/page');
     await p.waitForFunction(() => document.querySelector('.win.active .tool-output')?.textContent.length > 4096); await t.settled();
     const reads = (await t.calls('SavedConversation')).length;
     await p.evaluate(key => { pudlWindows.close(key); __backendStore.get('codex:backend-closed').info.open = false; window.__retainedBackendClosed = true; }, key);
-    await p.evaluate(() => dinahOpenChat('codex:backend-closed'));
+    await p.evaluate(() => { void dinahOpenChat('codex:backend-closed'); });
     await p.waitForFunction(() => window.__finishBackendReconnect);
     t.ok('a disconnected backend reconnects behind the full retained output', (await p.locator('.win.active .tool-output').textContent()).length > 4096);
     t.ok('backend reconnect after reopen never reads the saved projection', (await t.calls('SavedConversation')).length === reads);

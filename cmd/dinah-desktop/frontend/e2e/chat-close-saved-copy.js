@@ -27,7 +27,7 @@ const { launch } = require('./lib/page');
       draft: s.closedView.draft.text, count: s.closedView.keptModel.rows().length }; });
     t.ok('a saved read completing while closed retains data and the draft without rebuilding DOM',
       !closed.view && !closed.log && closed.nodes === 0 && closed.count === 400 && closed.draft === 'Draft during the saved read', JSON.stringify(closed));
-    await p.evaluate(() => dinahOpenChat('codex:saved-copy-closed'));
+    await p.evaluate(() => { void dinahOpenChat('codex:saved-copy-closed'); });
     await p.waitForFunction(() => document.querySelector('.win.active [data-view-id="logs"]')?.textContent.includes('Invented saved row 449'));
     t.ok('reopening during reconnect shows the completed saved copy and preserved draft',
       (await p.locator('.win.active textarea').first().inputValue()) === 'Draft during the saved read');

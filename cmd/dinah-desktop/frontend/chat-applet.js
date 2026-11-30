@@ -805,12 +805,18 @@
       var s = active && sessions[active];
       return s ? s.view || null : chatControllers.get('chat');
     }
-    function retainedAttachmentOwner(s, draft) {
-      return { get: function () { return draft.attachments; },
-        alive: function () { return s ? !!s.closedView || !!s.view : !!closedNewChat || chatControllers.has('chat'); },
-        changed: function () { var view = s ? s.view : chatControllers.get('chat'); if (view) view.redrawAttachments(); },
+    function retainedAttachmentOwner(s, draft, handle) {
+      function current() { return Array.from(chatControllers.values()).find(function (view) { return view.draftHandle === handle; }); }
+      function closed() {
+        if (closedNewChat && closedNewChat.draftHandle === handle) return closedNewChat.draft;
+        var owner = Object.values(sessions).find(function (session) { return session.closedView && session.closedView.draftHandle === handle; });
+        return owner && owner.closedView.draft;
+      }
+      return { get: function () { var view = current(), kept = closed(); return view ? view.attachmentValues() : (kept || draft).attachments; },
+        alive: function () { return !!current() || !!closed(); },
+        changed: function () { var view = current(); if (view) view.redrawAttachments(); },
         toast: function (text) { toast(text, 'warn'); },
-        limit: function () { var fresh = !s && chatControllers.get('chat'), provider = s ? sessionProvider(s) : fresh ? fresh.provider() : closedNewChat && closedNewChat.provider || defaultProvider; var entry = fileLimits[provider]; return entry && entry.limit > 0 ? { max: entry.limit, reason: entry.reason } : null; }, fail: fail };
+        limit: function () { var fresh = current(), provider = fresh ? fresh.provider() : s ? sessionProvider(s) : closedNewChat && closedNewChat.provider || defaultProvider; var entry = fileLimits[provider]; return entry && entry.limit > 0 ? { max: entry.limit, reason: entry.reason } : null; }, fail: fail };
     }
     function reduceClosed(name, value) {
       var s = value && value.sessionId && sessions[value.sessionId];
@@ -1098,6 +1104,8 @@
       view.query('.composer-toolbar').setAttribute('data-toolbar-fold', '');
       var composerLayout = window.dinahComposer.layout($('composer'));
       var active = item.kind === 'chat-session' ? item.path : null;
+      var draftHandle = prepared && prepared.retained.draftHandle || {};
+      var reopenPosition = prepared && prepared.retained.position;
       var workspace = item.workspace || '', key = initialKey, creating = null, switchingProvider = false;
       var chosenProvider = prepared && prepared.retained.provider || defaultProvider;
       function chatProvider() { return active ? sessionProvider(S(active)) : chosenProvider; }
@@ -4399,7 +4407,7 @@
         var retired = [];
         textItemIndex(s).forEach(function (entry, key) { if (entry.retired) { var parts = JSON.parse(key); retired.push(JSON.stringify([parts[1], parts[2], parts[3]])); } });
         var draft = draftState();
-        return { draft: draft, model: window.dinahChatViewModel.create({ rows: records, omitted: s.trimmed || 0,
+        return { draft: draft, draftHandle: draftHandle, model: window.dinahChatViewModel.create({ rows: records, omitted: s.trimmed || 0,
           current: identities.get(s.current), lastYou: identities.get(s.lastYou), group: groups.current || null, groups: groups, working: s.working, loading: s.loading, serial: serial, draft: draft, usage: s.usage, retiredItems: retired }),
           groups: groups, position: closingPosition || navigation.position(), draftMedia: window.dinahChatViewMedia.capture($('attachments'), $('attachments').cloneNode(true)), logAttributes: Array.from(s.log.attributes).map(function (a) { return [a.name, a.value]; }),
           lastYou: identities.get(s.lastYou), failures: (s.failures || []).map(function (r) { return identities.get(r); }).filter(Boolean),
@@ -4423,7 +4431,7 @@
           if (copy.log) { copy.log.replaceChildren(); copy.log.remove(); }
           copy.log = null; copy.view = null; copy.rows = {}; copy.current = null; copy.workGroup = null; copy.lastYou = null;
         });
-        chips.retain(retainedAttachmentOwner(s, draft));
+        chips.retain(retainedAttachmentOwner(s, draft, draftHandle));
         controller.dispose();
         chatControllers.forEach(function (value, at) { if (value === controller) chatControllers.delete(at); });
         s.view = null; s.log = null; s.keptLog = null; s.current = null; s.lastYou = null; s.workGroup = null;
@@ -4512,6 +4520,7 @@
         return copy;
       }
       var controller = {
+        draftHandle: draftHandle, attachmentValues: function () { return attachments; },
         materializeHistory: materializeHistory,
         beforeClose: function () { closingPosition = navigation.position(); },
         commandEnabled,
@@ -4604,6 +4613,7 @@
           unregisterCommands = window.pudlCommands ? window.pudlCommands.register(host, chatCommandTable) : null;
           markCurrentChat();
           controller.refresh();
+          if (reopenPosition) navigation.position(reopenPosition);
         },
         focus: function () { if (teamPanel.isPending()) teamPanel.focus(); else $('prompt').focus(); },
         /* A chat's window adds no menu of its own: its commands are the rows
@@ -4632,9 +4642,9 @@
           else if (active) retainView(S(active));
           else {
             var draft = draftState();
-            closedNewChat = { draft: draft, model: window.dinahChatViewModel.create({ draft: draft }), groups: {}, position: navigation.position(),
+            closedNewChat = { draft: draft, draftHandle: draftHandle, model: window.dinahChatViewModel.create({ draft: draft }), groups: {}, position: navigation.position(),
               workspace: workspace, provider: chosenProvider, options: structuredClone(pending), draftMedia: window.dinahChatViewMedia.capture($('attachments'), $('attachments').cloneNode(true)), logAttributes: [['class', 'activity run-log']] };
-            chips.retain(retainedAttachmentOwner(null, draft)); controller.dispose(); chatControllers.delete(key);
+            chips.retain(retainedAttachmentOwner(null, draft, draftHandle)); controller.dispose(); chatControllers.delete(key);
           }
         },
         dispose: function () {
@@ -4666,6 +4676,7 @@
       draftKeeper = window.dinahComposer.keeper(draftKey(), restoreDraft);
       loadSkills(); loadRecall(); loadAppletMentions();
       show(active);
+      if (reopenPosition) navigation.position(reopenPosition);
       return controller;
     }
     function markCurrentChat() {

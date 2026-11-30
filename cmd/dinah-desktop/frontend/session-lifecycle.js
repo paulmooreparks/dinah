@@ -214,6 +214,7 @@
        copy stays. */
     function openResolvedSession(id, reveal, behind, quiet, drawnFirst) {
       var s = S(id);
+      quiet = !!(quiet || s.closedView || s.retainedHistory);
       if (!behind) show(id);
       if (reveal !== false && !behind) showChat();
       if (s.savedBuild) return s.savedBuild.then(function () { return sessions[id] === s ? openResolvedSession(id, reveal, behind, quiet) : s; });
