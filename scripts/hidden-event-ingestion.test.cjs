@@ -43,6 +43,26 @@ test('visible admission is bounded even when no frames are delivered', () => {
   assert.equal(s.delivered.length, 10000);
   assert.equal(s.c.agentEvents.length - s.c.agentEventHead, 0);
 });
+test('held events cover a truncated log before any loss is declared', async () => {
+  for (const missing of [false, true]) {
+    const c = vm.createContext({ console, TextEncoder, Set, Map, Promise }); c.window = c;
+    vm.runInContext(fs.readFileSync(path.join(frontend, 'chat-sequence.js'), 'utf8'), c);
+    let answer, losses = 0;
+    const delivered = [];
+    const seq = c.dinahChatSequence.create({ app: () => ({ ChatEvents: () => new Promise(resolve => { answer = resolve; }) }),
+      loading: () => false, reset() {}, loss() { losses++; }, deliver: (name, data) => delivered.push(data.n) });
+    seq.receive('agent:update', { sessionId: 'fixture', gen: 'g', n: 1 });
+    seq.receive('agent:update', { sessionId: 'fixture', gen: 'g', n: 3 });
+    await Promise.resolve();
+    if (!missing) seq.receive('agent:update', { sessionId: 'fixture', gen: 'g', n: 2 });
+    answer({ gen: 'g', head: 3, truncated: true, events: [{ n: 3, name: 'agent:update', data: {} }] });
+    await new Promise(setImmediate);
+    assert.deepEqual(delivered, missing ? [1, 3] : [1, 2, 3]);
+    assert.equal(losses, missing ? 1 : 0);
+    assert.equal(seq.diagnostics().heldEvents, 0);
+  }
+});
+
 test('held payload pressure recovers every numbered delta from the log', async () => {
   const c = vm.createContext({ console, TextEncoder, Set, Map, Promise }); c.window = c;
   vm.runInContext(fs.readFileSync(path.join(frontend, 'chat-sequence.js'), 'utf8'), c);

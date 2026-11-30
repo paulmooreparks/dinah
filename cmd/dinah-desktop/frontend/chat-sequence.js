@@ -86,10 +86,22 @@
 
     // Applies what the log returned, then the held events that follow it.
     function take(id, st, view) {
-      if (view.truncated) adapter.loss(id);
-      (view.events || []).forEach(function (entry) {
-        if (entry.n > st.last) apply(st, entry.name, withMeta(id, st.gen, entry));
+      var entries = (view.events || []).map(function (entry) {
+        return { name: entry.name, data: withMeta(id, st.gen, entry) };
       });
+      // A trimmed host log can still be complete when combined with events
+      // already received by this page. Only merge up to the captured head;
+      // later held events retain the existing gap-read and retry behavior.
+      if (view.truncated) st.held.forEach(function (entry) { if (entry.data.n <= view.head) entries.push(entry); });
+      entries.sort(function (a, b) { return a.data.n - b.data.n; });
+      var missing = false;
+      entries.forEach(function (entry) {
+        if (entry.data.n <= st.last) return;
+        if (view.truncated && entry.data.n > st.last + 1) missing = true;
+        apply(st, entry.name, entry.data);
+      });
+      if (view.truncated && st.last < view.head) missing = true;
+      if (missing) adapter.loss(id);
     }
     function drain(st) {
       st.held = st.held.filter(function (h) { if (h.data.n > st.last) return true; release(st, h); return false; });
