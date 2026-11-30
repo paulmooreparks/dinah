@@ -41,7 +41,8 @@
       if (entry && (entry.retired || entry.complete && update.contentMode === 'append')) return;
       if (entry) current = entry.row;
       if (!entry && (key || !current || current.type !== 'message' || current.role !== role || current.itemKey)) {
-        group = null; current = add({ type: 'message', role: role, text: '', images: [], itemKey: key,
+        if (role === 'you') group = null;
+        current = add({ type: 'message', role: role, text: '', images: [], itemKey: key,
           turnId: update && update.turnId || '', itemId: update && update.itemId || '' });
       }
       if (key && !entry) { entry = { row: current, complete: false }; items.set(key, entry); }
@@ -84,7 +85,7 @@
           if (update.text) add({ type: 'status', text: update.text, kind: update.kind || '' });
           break;
         case 'dinah_delivered': case 'dinah_team_sent':
-          current = null; group = null;
+          current = null;
           if (update.message) add({ type: update.sessionUpdate === 'dinah_delivered' ? 'delivered' : 'sent', message: update.message });
           break;
         case 'plan': {
@@ -103,6 +104,7 @@
     }
     function separate(row) { current = null; return add(row); }
     function sentMessage(text, label) {
+      group = null;
       var row = separate({ type: 'message', role: 'you', text: text || '', label: label || '', images: [] });
       current = row;
       return row;
@@ -117,7 +119,7 @@
           return supported;
         }
         case 'agent:file': separate({ type: 'file', path: value.path, bytes: value.bytes, subagent: value.subagent || null }); return true;
-        case 'agent:turn': separate({ type: 'turn', stopReason: value.stopReason, error: value.error || '', seconds: value.seconds, usage: usage }); return true;
+        case 'agent:turn': group = null; separate({ type: 'turn', stopReason: value.stopReason, error: value.error || '', seconds: value.seconds, usage: usage }); return true;
         case 'agent:teamsent':
           if (value.message) separate({ type: 'sent', message: { delivered: value.message, text: value.text || '' } });
           return true;

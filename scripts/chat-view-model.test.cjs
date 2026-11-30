@@ -56,6 +56,26 @@ test('a plan and a status do not split an unkeyed provider message', () => {
   assert.equal(m.rows()[0].text, 'First second third');
 });
 
+test('response and delivery rows preserve the current work group until a turn or user message ends it', () => {
+  const m = model();
+  m.apply(tool('first', 'First output'));
+  m.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Response between tools' } });
+  m.apply(tool('second', 'Second output'));
+  m.apply({ sessionUpdate: 'dinah_delivered', message: { delivered: { id: 71 }, text: 'Invented delivery' } });
+  m.apply(tool('third', 'Third output'));
+  const tools = () => m.rows().filter(row => row.type === 'tool');
+  const firstGroup = tools()[0].group;
+  assert.equal(tools()[1].group, firstGroup);
+  assert.equal(tools()[2].group, firstGroup);
+  m.event('agent:turn', { stopReason: 'end_turn', seconds: 2 });
+  m.apply(tool('fourth', 'Next turn output'));
+  const secondGroup = tools()[3].group;
+  assert.notEqual(secondGroup, firstGroup);
+  m.apply({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Next prompt' } });
+  m.apply(tool('fifth', 'Output after prompt'));
+  assert.notEqual(tools()[4].group, secondGroup);
+});
+
 test('non-provider event rows retain their complete presentation inputs without DOM references', () => {
   const m = model();
   const delivered = { delivered: { id: 7, from: 'invented', answerOrigin: { kind: 'invented' } }, text: 'Complete delivery' };
