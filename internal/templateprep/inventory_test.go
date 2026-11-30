@@ -112,7 +112,7 @@ func TestUnselectableTeamHasVisibleFindingAndRefusesAtomically(t *testing.T) {
 	observation.Teams[0].Team.Lead.Remit = ""
 	observation.Teams[0].Findings = []TemplateInventoryFinding{{ItemID: "lead", Code: "missing_stored_remit", Reason: "Invented lead has no stored lead remit and cannot be selected."}}
 	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"})
-	if err != nil || len(first.Teams) != 1 || len(first.Findings) != 1 || first.Findings[0].Code != "missing_stored_remit" {
+	if err != nil || len(first.Teams) != 1 || len(first.Findings) != 1 || first.Findings[0].Code != "missing_stored_remit" || first.Findings[0].ItemID != first.Teams[0].Handle {
 		t.Fatalf("team disappeared without a finding: %+v %v", first, err)
 	}
 	_, err = s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness, SourceHandles: []string{first.Sources[0].Handle}, LeadHandle: first.Teams[0].Handle})
@@ -120,5 +120,39 @@ func TestUnselectableTeamHasVisibleFindingAndRefusesAtomically(t *testing.T) {
 	again, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness})
 	if err != nil || again.Team != nil || again.Sources[0].Selected || again.Freshness != first.Freshness {
 		t.Fatal("invalid team changed the selection")
+	}
+}
+
+func TestSameTitleInvalidTeamsFindingsBindToOpaqueRows(t *testing.T) {
+	s, observation := inventoryFixture(t)
+	observation.Teams = []TeamCandidate{
+		{Key: "private-first", Title: "Same title", Findings: []TemplateInventoryFinding{{Code: "missing_stored_remit", Reason: "First invented role needs a remit."}}},
+		{Key: "private-second", Title: "Same title", Findings: []TemplateInventoryFinding{{Code: "missing_stored_remit", Reason: "Second invented role needs a remit."}}},
+	}
+	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"})
+	if err != nil || len(first.Teams) != 2 || len(first.Findings) != 2 {
+		t.Fatalf("inventory: %+v %v", first, err)
+	}
+	if first.Teams[0].Handle == first.Teams[1].Handle {
+		t.Fatal("same title collapsed identities")
+	}
+	for i, team := range first.Teams {
+		if first.Findings[i].ItemID != team.Handle || strings.Contains(team.Handle, "private-") {
+			t.Fatal("finding attached to wrong row or exposed a registry identity")
+		}
+		_, err = s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness, LeadHandle: team.Handle})
+		assertCode(t, err, "missing_stored_remit")
+		if !strings.Contains(err.Error(), []string{"First invented", "Second invented"}[i]) {
+			t.Fatal("selection returned another team's finding")
+		}
+	}
+	observation.MetadataRevision = "replacement"
+	refreshed, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: first.Freshness})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", InventoryID: first.InventoryID, Freshness: refreshed.Freshness, LeadHandle: first.Teams[0].Handle})
+	if err == nil {
+		t.Fatal("old candidate revision handle remained selectable")
 	}
 }

@@ -197,9 +197,6 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		st.View.Findings = []TemplateInventoryFinding{}
 	}
 	st.View.Findings = append(st.View.Findings, observation.Findings...)
-	for _, candidate := range observation.Teams {
-		st.View.Findings = append(st.View.Findings, candidate.Findings...)
-	}
 	stale := old != nil && (old.Mapping != observation.Mapping || old.Metadata != observation.MetadataRevision || in.Freshness != old.View.Freshness)
 	mappingChanged := old == nil || old.Mapping != observation.Mapping
 	if stale {
@@ -225,10 +222,16 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 			if len(candidate.Findings) == 0 {
 				st.TeamBodies[handle] = candidate.Team
 			} else {
-				st.TeamFindings[handle] = candidate.Findings
+				for _, finding := range candidate.Findings {
+					finding.ItemID = handle
+					st.TeamFindings[handle] = append(st.TeamFindings[handle], finding)
+				}
 			}
 			st.View.Teams = append(st.View.Teams, TemplateInventoryTeam{Handle: handle, Title: candidate.Title})
 		}
+	}
+	for _, team := range st.View.Teams {
+		st.View.Findings = append(st.View.Findings, st.TeamFindings[team.Handle]...)
 	}
 	st.Mapping, st.Metadata = observation.Mapping, observation.MetadataRevision
 	rows := []TemplateInventoryFile{}
