@@ -1,5 +1,5 @@
 {
-  "digest": "e1c7264c75e28a27e14ce88d8a00e9c2f615bb7bb51344e0c66ffe07fd6cf338",
+  "digest": "dcd770c766cf8f9669e8a91032398125b0fd152d574d437ef604faf8edd14dcf",
   "entries": [
     "content/editor/applet.json",
     "content/docs/applet.json",
@@ -1675,13 +1675,13 @@
     },
     {
       "path": "pudl/min/pudl-actions.js",
-      "bytes": 15400,
-      "sha256": "f1af70f19e64299e543a32b9b052735dde32ab87aabd2f4ad9d15d8449a9e5eb"
+      "bytes": 15558,
+      "sha256": "f79856556258686e483d816876bca81c0f4b70a14c23f3d519fa773ea37a7202"
     },
     {
       "path": "pudl/min/pudl-actions.js.map",
-      "bytes": 19964,
-      "sha256": "32af732bed1fd0c8d3c9b0935ee71e028c4eacaf276a1f72c528be87690aaf34"
+      "bytes": 20092,
+      "sha256": "9b3939b2ae943f9e26862ccd6a8662b80bd798227e6190d4461fc26904f077dd"
     },
     {
       "path": "pudl/min/pudl-annotations.js",
@@ -1695,13 +1695,13 @@
     },
     {
       "path": "pudl/min/pudl-applets.js",
-      "bytes": 16798,
-      "sha256": "f8c78b67ba28457e1013b54038666338654cbd156105cd40567aa3fc5a9815a3"
+      "bytes": 16904,
+      "sha256": "240ba4219f449836ce7f86aa7b78b17e2e83c12c58a340385945d4bba00f7d49"
     },
     {
       "path": "pudl/min/pudl-applets.js.map",
-      "bytes": 22301,
-      "sha256": "46e30f919ea2567c6a9dea6b76f00d3c6685cb111189ebc2d6badf0a4502a82b"
+      "bytes": 22415,
+      "sha256": "2e7076b7aaed449639dc37ccf622ea9150c26acdb3e15001a89560f4c9a616c6"
     },
     {
       "path": "pudl/min/pudl-code.js",
@@ -1855,13 +1855,13 @@
     },
     {
       "path": "pudl/min/pudl-menubar.js",
-      "bytes": 69567,
-      "sha256": "b6786033433afdf09e670efcd7c728384f5b8e5e39b4ade9a30262c37e2a3727"
+      "bytes": 70033,
+      "sha256": "ebfe55b7855cd6c5f947845c98ee8313364bb205f7744b70972d17959ae02503"
     },
     {
       "path": "pudl/min/pudl-menubar.js.map",
-      "bytes": 90448,
-      "sha256": "5d4422e5506ca7558f18e8607f970253da96ebf0b3ed0b958850a21c694103ca"
+      "bytes": 90755,
+      "sha256": "5cfdd70813961b9e5313e8e6e44fd35b11aaa1c065735ee8bb67cfde49961517"
     },
     {
       "path": "pudl/min/pudl-native.js",
@@ -2125,13 +2125,13 @@
     },
     {
       "path": "pudl/min/pudl-windows.js",
-      "bytes": 186171,
-      "sha256": "050657dc2542dcf76910762704d27219dea6708c96f46d53c501a7ae1a587f50"
+      "bytes": 187854,
+      "sha256": "d98d357fd7b9c050f722b88e8bfc54fe2c8240d2cd7e445f04f6bcfa82246f9b"
     },
     {
       "path": "pudl/min/pudl-windows.js.map",
-      "bytes": 261668,
-      "sha256": "545c83b59e33fae5141e415d587a26cc631991a18b10cf7e69b6c5375cc80fd8"
+      "bytes": 264204,
+      "sha256": "c5921a0f287b8f5ec6db3eded156f74706a34ce454a64fd1a2080e64e7d3f9fd"
     },
     {
       "path": "pudl/min/pudl-zoom.js",
@@ -2160,8 +2160,8 @@
     },
     {
       "path": "pudl/pudl-actions.js",
-      "bytes": 29930,
-      "sha256": "7bacd77f871030dc438ceb89b4a01f9402b656e2a75c29da6f09d9191b2ba527"
+      "bytes": 30147,
+      "sha256": "d80d7ada012cc8e627a098d224069082389e07c43cdc0040431d9a69e97dbc41"
     },
     {
       "path": "pudl/pudl-annotations.js",
@@ -2170,8 +2170,8 @@
     },
     {
       "path": "pudl/pudl-applets.js",
-      "bytes": 41169,
-      "sha256": "f3e49804438390518c020b1e87164bbb463c458c8cd1aef060c4cf6b06c9560b"
+      "bytes": 41334,
+      "sha256": "bb016b1118a4c201b215c9fcea441ef023f6583512204340890bf8a47f51eefb"
     },
     {
       "path": "pudl/pudl-code.js",
@@ -2255,8 +2255,8 @@
     },
     {
       "path": "pudl/pudl-menubar.js",
-      "bytes": 135892,
-      "sha256": "ca9b0d9f65db6fd49ffc0cc6cb827cd14bed1946e4328fffbe4df1730fd9c01a"
+      "bytes": 136485,
+      "sha256": "1341593fc8ea49596520b92f576b6015be175bb6feb3a0ed2f54e24ef1f68cb2"
     },
     {
       "path": "pudl/pudl-native.js",
@@ -2395,8 +2395,8 @@
     },
     {
       "path": "pudl/pudl-windows.js",
-      "bytes": 369739,
-      "sha256": "39e786b1953262b7d98858e0e99961629835781a655ec15b1e44c873ce7c65e7"
+      "bytes": 372927,
+      "sha256": "a774d163965767fb921e8d7773b373161d973b091993f8d342d88b997b18fff4"
     },
     {
       "path": "pudl/pudl-zoom.js",
@@ -2406,7 +2406,7 @@
     {
       "path": "pudl/pudl.css",
       "bytes": 267915,
-      "sha256": "bac5d67a7b694b9e5aae7c6e744002f0271c92a11554f1d2e02d0fba54e2bc16"
+      "sha256": "b32f66ec1974f68fcb69a3c16c9c103992dad0899c5252db5316720aac31d050"
     },
     {
       "path": "pudl/vendor/cfworker-json-schema-4.1.1/NOTICE.txt",
