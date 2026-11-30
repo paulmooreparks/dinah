@@ -1065,6 +1065,7 @@
       });
       view.id('logs').appendChild(log); view.id('log-empty').hidden = !!log.children.length;
       var draft = retained.draft || retained.model.draft(), box = view.id('prompt'); box.value = draft.text || '';
+      window.dinahChatSkillForm.prepare(function (id) { return view.id(id); }, prefix, draft.skillForm);
       window.dinahComposer.attachments({ host: view.id('attachments'), get: function () { return draft.attachments; } }).draw();
       window.dinahChatViewMedia.prepare(view.id('attachments'), retained.draftMedia);
       var host = context.window.querySelector('.dinah-applet');
@@ -3778,7 +3779,7 @@
     function draftState() {
       var box = $('prompt');
       return { text: box.value, attachments: attachments, mentions: structuredClone(mentionPicker.selected()),
-        document: context && structuredClone(context), selectionStart: box.selectionStart, selectionEnd: box.selectionEnd,
+        document: context && structuredClone(context), skillForm: skillForm.snapshot(), selectedSkill: selectedSkill && structuredClone(selectedSkill), selectionStart: box.selectionStart, selectionEnd: box.selectionEnd,
         selectionDirection: box.selectionDirection, scrollTop: box.scrollTop,
         recall: { entries: recall.entries.slice(), at: recall.at, typing: recall.typing } };
     }
@@ -3788,6 +3789,7 @@
       mentionPicker.setSelected(value.mentions || []);
       recall.entries = history.entries || []; recall.at = history.at == null ? -1 : history.at; recall.typing = history.typing == null ? null : history.typing;
       box.value = value.text || '';
+      selectedSkill = value.selectedSkill || null; skillForm.restore(value.skillForm);
       setContext(value.document || null);
       drawAttachments(); typed();
       box.setSelectionRange(value.selectionStart || 0, value.selectionEnd || 0, value.selectionDirection || 'none');

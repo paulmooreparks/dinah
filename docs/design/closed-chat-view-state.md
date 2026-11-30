@@ -4,7 +4,7 @@ Closing a chat releases its page and controller while retaining its current logi
 
 ## Retained state
 
-The retained model owns the existing row window, tool output at the current 32,768-character cut, message identities and completion markers, group membership, timestamps, draft attachment bytes, mentions, document context, selection and scroll position. Provider events update this model while the chat has no view. They do not create a controller or accumulate a second event queue.
+The retained model owns the existing row window, tool output at the current 32,768-character cut, message identities and completion markers, group membership, timestamps, draft attachment bytes, mentions, document context, filled skill parameters, selection and scroll position. Provider events update this model while the chat has no view. They do not create a controller or accumulate a second event queue.
 
 Each unchanged row also carries a presentation cache made from its already-rendered markup. This cache preserves disclosures and rich-content state without retaining DOM nodes, callbacks or the old controller. A changed semantic row invalidates its cache and is rendered from the model. SVG drawings are serialized separately as XML and reconstructed through the diagram module's XML parser; they never pass through the HTML parser. Large-message page positions are separate values that the bounded-text renderer restores.
 
