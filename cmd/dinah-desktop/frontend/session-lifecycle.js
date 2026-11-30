@@ -49,7 +49,7 @@
            gone; its windows then close and nothing is reported. */
         return Promise.resolve(app().ChatRemoved ? app().ChatRemoved(id) : false).then(function (gone) {
           if (!gone) { fail(error); return null; }
-          if (window.pudlWindows && window.dinahWorkbench) window.pudlWindows.state().open.forEach(function (key) {
+          if (typeof window.pudlWindows?.state === 'function' && typeof window.pudlWindows.close === 'function' && window.dinahWorkbench) window.pudlWindows.state().open.forEach(function (key) {
             var item = window.dinahWorkbench.item(key);
             if (item && item.kind === 'chat-session' && item.path === id) window.pudlWindows.close(key);
           });

@@ -66,7 +66,7 @@
      for PUDL's first arrangement when it has to; it used to be left out. */
   document.addEventListener('dinah:ui-state-restored', function (event) {
     if (event.detail.explicit || event.detail.restored) return;
-    if (window.pudlWindows) freshLayout();
+    if (typeof window.pudlWindows?.state === 'function') freshLayout();
     else document.addEventListener('pudl:windows-change', freshLayout, { once: true });
   });
   function freshLayout() {
@@ -159,11 +159,11 @@
      one. */
   function canonical(item) {
     var cfg = item && kinds.get(item.kind);
-    if (!cfg || typeof cfg.identity !== 'function' || !window.pudlWindows) return item;
+    if (!cfg || typeof cfg.identity !== 'function' || typeof window.pudlWindows?.state !== 'function') return item;
     var own = encode(item), want, lists;
     try {
       want = String(cfg.identity(item));
-      lists = [window.pudlWindows.state().open || [], window.pudlWindows.taskbarState ? window.pudlWindows.taskbarState().pins || [] : []];
+      lists = [window.pudlWindows.state().open || [], typeof window.pudlWindows.taskbarState === 'function' ? window.pudlWindows.taskbarState().pins || [] : []];
     } catch (e) { return item; }
     for (var i = 0; i < lists.length; i++) {
       if (lists[i].indexOf(own) >= 0) return item;
@@ -308,7 +308,7 @@
      window already has is dropped here before it reaches PUDL. */
   var ownRetitle = false;
   document.addEventListener('DOMContentLoaded', function () {
-    if (!window.pudlWindows || window.pudlWindows.retitle.__dinahGuarded) return;
+    if (typeof window.pudlWindows?.retitle !== 'function' || window.pudlWindows.retitle.__dinahGuarded) return;
     var pudlRetitle = window.pudlWindows.retitle;
     window.pudlWindows.retitle = function (key, title, detail) {
       var win = window.dinahHelpers.windowOf(key), t = win && win.querySelector('.win-title');
@@ -374,7 +374,7 @@
   function saveTitles() {
     clearTimeout(titlesTimer);
     titlesTimer = setTimeout(function () {
-      if (!window.dinahUIState || !window.pudlWindows) return;
+      if (!window.dinahUIState || typeof window.pudlWindows?.state !== 'function') return;
       var out = {};
       window.pudlWindows.state().open.forEach(function (key) {
         var win = window.dinahHelpers.windowOf(key), t = win && win.querySelector('.win-title');
@@ -403,7 +403,7 @@
       if (t) {
         setHostTitle(tpl.content.querySelector('.win'), kept.title, kept.detail || '');
       }
-      if (window.pudlWindows && window.pudlWindows.state().open.indexOf(key) >= 0 && window.pudlApplets && window.pudlApplets.started && !window.pudlApplets.started(key)) {
+      if (typeof window.pudlWindows?.state === 'function' && typeof window.pudlWindows.retitle === 'function' && window.pudlWindows.state().open.indexOf(key) >= 0 && window.pudlApplets && window.pudlApplets.started && !window.pudlApplets.started(key)) {
         retitle(key, kept.title, kept.detail || '');
       }
     });
@@ -417,7 +417,7 @@
       if (!name) return;
       var title = win.querySelector('.win-title');
       if (!title || title.textContent === name) return;
-      if (win.isConnected && window.pudlWindows) retitle(win.dataset.win, name);
+      if (win.isConnected && typeof window.pudlWindows?.retitle === 'function') retitle(win.dataset.win, name);
       else setHostTitle(win, name, win.dataset.dinahTitleDetail || '');
     }
     document.querySelectorAll('template[id^="win-source-"]').forEach(function (tpl) { var win = tpl.content.querySelector('.win'); if (win) refresh(win); });
@@ -432,7 +432,7 @@
   }
   // The rows of a window's own menu, as its title bar's menu shows them.
   function windowMenuRows(key) {
-    return window.pudlWindows && window.pudlWindows.menuCommands ? window.pudlWindows.menuCommands(key) : [];
+    return typeof window.pudlWindows?.menuCommands === 'function' ? window.pudlWindows.menuCommands(key) : [];
   }
   function setWindowState(key, state) {
     var url = new URL(location.href);
@@ -678,7 +678,7 @@
     return !!a && norm(a) === norm(b);
   }
   function windowsOf(args) {
-    if (!window.pudlWindows) return [];
+    if (typeof window.pudlWindows?.state !== 'function') return [];
     return window.pudlWindows.state().open.map(function (key) {
       var win = window.dinahHelpers.windowOf(key), root = win && win.querySelector('.dinah-applet');
       var item = null;

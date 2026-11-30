@@ -185,7 +185,7 @@
       onWindowsChange: function (fn) { document.addEventListener('pudl:windows-change', fn); },
       offWindowsChange: function (fn) { document.removeEventListener('pudl:windows-change', fn); },
       openChatIds: function () {
-        if (!window.pudlWindows || !window.dinahWorkbench) return null;
+        if (typeof window.pudlWindows?.state !== 'function' || !window.dinahWorkbench) return null;
         var ids = [];
         window.pudlWindows.state().open.forEach(function (key) {
           var item = window.dinahWorkbench.item(key);
@@ -435,7 +435,7 @@
     var restarting = false;
     var providerStates = {};
     function frontChat() {
-      var key = window.pudlWindows && window.pudlWindows.state().top;
+      var key = typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state().top;
       var item = key && window.dinahWorkbench.item(key);
       if (key === 'chat') return chatControllers.get(key);
       // A restored window can use a workspace identity or an older folder
@@ -4376,7 +4376,7 @@
     }
     // The open windows that show a chat.
     function chatWindowsFor(id) {
-      if (!window.pudlWindows) return [];
+      if (typeof window.pudlWindows?.state !== 'function') return [];
       return window.pudlWindows.state().open.filter(function (key) {
         var item = window.dinahWorkbench.item(key);
         return item && item.kind === 'chat-session' && item.path === id;
@@ -4406,7 +4406,7 @@
       providerPins[defaultProvider] = pinned;
     }
     function restoreView() {
-      const frontItem = window.pudlWindows && window.dinahWorkbench.item(window.pudlWindows.state().top);
+      const frontItem = typeof window.pudlWindows?.state === 'function' && window.dinahWorkbench.item(window.pudlWindows.state().top);
       show(frontItem && frontItem.kind === 'chat-session' ? frontItem.path : null);
       setDraftWorkspace(adapter.workspace());
       chatControllers.forEach(chat => chat.updateDefaultProvider());
@@ -4417,7 +4417,7 @@
       commandEnabled: id => !!currentChat()?.commandEnabled(id),
       ensure: ensureChat, current: currentChat, active: () => active,
       // The chat whose window is in front and not minimized, for the Chat menu.
-      front: () => { const st = window.pudlWindows && window.pudlWindows.state(); return st && st.top && !st.min[st.top] ? frontChat() || null : null; },
+      front: () => { const st = typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state(); return st && st.top && !st.min[st.top] ? frontChat() || null : null; },
       providerName, frontProvider, defaultProvider: () => defaultProvider,
       chatWorking, backgroundWork, earlierSubagents,
       show, showChat, openSession, openSavedRecovery, reconnectChat, startNewChat, restartAgent, signIn: signInChatInFront,

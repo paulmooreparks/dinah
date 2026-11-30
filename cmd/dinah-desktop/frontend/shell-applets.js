@@ -26,7 +26,7 @@
     shown: function (part) {
       backgroundChats = part === 'background';
       if (backgroundChats) requestAnimationFrame(function () {
-        if (!window.pudlWindows || window.pudlWindows.state().top !== 'settings') return;
+        if (typeof window.pudlWindows?.state !== 'function' || window.pudlWindows.state().top !== 'settings') return;
         document.getElementById('set-background-chats').closest('section').scrollIntoView({ block: 'start' });
         document.getElementById('set-background-chat-limit').focus({ preventScroll: true });
       });

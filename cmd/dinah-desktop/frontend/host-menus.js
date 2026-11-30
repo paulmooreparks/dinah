@@ -120,7 +120,7 @@
     });
   }
   function drawWindows() {
-    var api = window.pudlWindows; if (!api) return;
+    var api = window.pudlWindows; if (typeof api?.state !== 'function') return;
     var state = api.state(); windows.replaceChildren();
     /* The commands for the window in front are one block, and this menu is
        the one place in the bar that has them (docs/design/menus.md). They
@@ -179,7 +179,8 @@
     return (openWindowsMemo = listOpenWindows());
   };
   function listOpenWindows() {
-    var entries = window.dinahHelpers.windowState().open.map(function (key) {
+    var state = window.dinahHelpers.windowState();
+    var entries = (state ? state.open : []).map(function (key) {
       var win = window.dinahHelpers.windowOf(key);
       if (!win) return null;
       var title = win.querySelector('.win-title').textContent.trim(), item = bench.item(key);
@@ -197,9 +198,9 @@
 
   var C = window.dinahCommands;
   function api() { return window.pudlWindows; }
-  function front() { var s = api() && api().state(); return s && s.top && !s.min[s.top] ? s.top : null; }
+  function front() { var s = typeof api()?.state === 'function' && api().state(); return s && s.top && !s.min[s.top] ? s.top : null; }
   function closeItem() { var key = front(); return key ? api().menuCommands(key).find(function (item) { return item.id === 'close'; }) : null; }
-  function openCount() { return api() ? api().state().open.length : 0; }
+  function openCount() { return typeof api()?.state === 'function' ? api().state().open.length : 0; }
   /* The open document windows (the Editor's, Docs', Diagrams' and
      Slides') in the order the taskbar shows them, and the next one after
      the front one, either way round. */
