@@ -320,6 +320,13 @@ func (h *History) FinishReplayLocked(dir string, succeeded bool) {
 		h.err = errors.New("the provider did not finish replaying the chat history")
 		return
 	}
+	// The tool rows are keyed by transcript, so the replay's key would keep
+	// the whole replay transcript reachable after it is set aside. Its rows
+	// move to the saved copy below when the replay becomes the saved copy;
+	// otherwise nothing records into the replay again.
+	if replay := h.replay; replay != nil && replay != h.saved {
+		defer delete(h.tools, replay)
+	}
 	// A whole replay is the agent's own history of the chat, so it settles
 	// an earlier finding that the agent had messages the copy lacked. A cut-off
 	// turn stays noted: a replay that brings nothing new does not show the
