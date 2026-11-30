@@ -296,7 +296,7 @@
      the window in front. Before the first announcement the layer is asked. */
   let announced = null;
   document.addEventListener('pudl:windows-change', function (event) { if (event.detail && event.detail.open) announced = event.detail; });
-  function windowState() { return announced || (window.pudlWindows ? window.pudlWindows.state() : null); }
+  function windowState() { return announced || (typeof window.pudlWindows?.state === 'function' ? window.pudlWindows.state() : null); }
   // The open windows' elements, read from the window layer's own children.
   function windows() {
     if (!windowLayer || !windowLayer.isConnected) windowLayer = document.querySelector('[data-win-layer]');

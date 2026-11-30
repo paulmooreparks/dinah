@@ -29,7 +29,8 @@
     else deliverEvent(name, data);
   }
   function deliverEvent(name, data) {
-    if (data && data.sessionId && ['agent:update', 'agent:updates', 'agent:file', 'agent:turn', 'agent:sent', 'agent:teamsent', 'agent:arriving'].includes(name)) chats.ensure(S(data.sessionId));
+      var retained = chats.reduceClosed(name, data);
+      if (!retained && data && data.sessionId && ['agent:update', 'agent:updates', 'agent:file', 'agent:turn', 'agent:sent', 'agent:teamsent', 'agent:arriving'].includes(name)) chats.ensure(S(data.sessionId));
     events.dispatch(name, data);
   }
   function queueAgentEvent(name, data, done) {

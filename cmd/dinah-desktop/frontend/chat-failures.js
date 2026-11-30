@@ -16,6 +16,7 @@
   function sync(session) {
     var record = records.get(session.id);
     if (!record) return;
+    if (session.closedView || !session.log) { release(session); return; }
     if (!enabled(session.id)) { if (record.row) record.row.remove(); return; }
     if (!record.row) {
       var row = document.createElement('li'); row.className = 'activity-row failure-summary';
@@ -30,6 +31,10 @@
     }
     record.row.firstChild.textContent = record.total + (record.total === 1 ? ' step failed.' : ' steps failed.');
     if (record.row.parentNode !== session.log) session.log.appendChild(record.row);
+  }
+  function release(session) {
+    var record = records.get(session.id);
+    if (record && record.row) { record.row.remove(); record.row = null; }
   }
   function recordFailures(session, failures, name) {
     if (!failures.length) return;
@@ -48,7 +53,7 @@
     sync(session); changed();
   }
   window.dinahFailures = {
-    enabled: enabled, sync: sync, record: recordFailures,
+    enabled: enabled, sync: sync, release: release, record: recordFailures,
     setEnabled: function (session, value) { dinahUIState.set(preference(session.id), !!value); sync(session); }
   };
   dinahWorkbench.register('chat-failures', { pinnable: false, applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, title: 'Failed Commands', glyph: 'warning', init: function (root, opts, item) {

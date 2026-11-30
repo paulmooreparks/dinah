@@ -77,7 +77,7 @@
       if (event.key === 'Enter' && first) { event.preventDefault(); first.querySelector('a').click(); }
     });
     function frontWindowKind() {
-      var s = window.pudlWindows && window.pudlWindows.state(), win = s && s.top && window.dinahHelpers.windowOf(s.top);
+      var s = typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state(), win = s && s.top && window.dinahHelpers.windowOf(s.top);
       return win && !s.min[s.top] ? win.dataset.winKind || '' : '';
     }
     window.dinahCommands.register({ id: 'find-and-open', glyph: 'search', menu: 'documents', after: 'open-document', mnemonic: 'F', label: 'Find and Open…', shortcut: 'Ctrl+P', run: function () { openGoTo(); } });

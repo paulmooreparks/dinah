@@ -13,7 +13,7 @@ function shell(hidden) {
     requestAnimationFrame: fn => { frames.set(++serial, fn); return serial; }, cancelAnimationFrame: id => frames.delete(id),
     setTimeout: fn => { throw new Error('Unexpected delayed error: ' + fn); },
     events: { dispatch: (name, data) => delivered.push([name, data]) },
-    chats: { ensure() {} }, S: () => ({}), sequence: { receive: (name, data) => delivered.push([name, data]) },
+    chats: { ensure() {}, reduceClosed() { return false; } }, S: () => ({}), sequence: { receive: (name, data) => delivered.push([name, data]) },
   });
   c.window = c;
   vm.runInContext(fs.readFileSync(path.join(frontend, 'render-scheduler.js'), 'utf8'), c);

@@ -2,6 +2,7 @@
    The shell supplies store access and actions for the surrounding applets. */
 (function () {
   'use strict';
+  ['dragover', 'drop'].forEach(function (name) { window.addEventListener(name, function (event) { if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) event.preventDefault(); }); });
 
   function create(adapter) {
     const { toast, fail, ask, productName, drainAgentEvents, title, drawSessions, refreshSessions, startRename, openRemove, chatPin, sameWs, normalizedWorkspace, when, workspaceLabel, drawDefaults, drawPrefs, scanProviders, sendKeyName, needsCount, waitingApproval, drawNoticeCounts, permissionCard, headsUp, providerStopped, permissions, setTitles, hiddenCount, noWorkspaceYet } = adapter;
@@ -23,7 +24,7 @@
       if (!index) { index = new Map(); textItemIndexes.set(s.log, index); }
       return index;
     }
-    function resetMessageItems(s) { textItemIndexes.delete(s.log); }
+    function resetMessageItems(s) { if (s.log) textItemIndexes.delete(s.log); }
     var active = null;      // the id of the session in front
     var providers = [], defaultProvider = '', providerCatalogs = {}, providerPins = {}, providerDefaults = {};
     // Each provider's limit on the files in one message, with its default and
@@ -185,7 +186,7 @@
       onWindowsChange: function (fn) { document.addEventListener('pudl:windows-change', fn); },
       offWindowsChange: function (fn) { document.removeEventListener('pudl:windows-change', fn); },
       openChatIds: function () {
-        if (!window.pudlWindows || !window.dinahWorkbench) return null;
+        if (typeof window.pudlWindows?.state !== 'function' || !window.dinahWorkbench) return null;
         var ids = [];
         window.pudlWindows.state().open.forEach(function (key) {
           var item = window.dinahWorkbench.item(key);
@@ -220,11 +221,27 @@
        the messages not drawn and exports the full available saved history. */
     var SAVED_DRAW_MESSAGES = 400;
     function drawSavedCopy(owner, saved) {
+      if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); return Promise.resolve({ closedModel: model, displayOwner: owner }); }
       var view = ensureChat(owner);
       var copy = Object.assign({}, owner, { displayOwner: owner, log: owner.log.cloneNode(false), view: view, savedDraw: null, workGroup: null, lastYou: null });
-      return drawSaved(copy, saved.messages || []).then(function () { return copy; });
+      var copies = owner.displayCopies || (owner.displayCopies = new Set()); copies.add(copy);
+      copy.savedMessages = saved.messages || [];
+      return drawSaved(copy, copy.savedMessages).then(function () {
+        if (copy.closedModel && sessions[owner.id] === owner && !owner.closedView && owner.view) {
+          Object.assign(copy, owner.view.materializeHistory(copy.closedModel, owner)); copy.closedModel = null;
+        }
+        return copy;
+      }).finally(function () { copies.delete(copy); copy.savedMessages = null; });
     }
     function drawSaved(s, messages) {
+      var owner = s.displayOwner || s;
+      if (owner.closedView) {
+        var model = window.dinahChatViewModel.fromSaved(messages);
+        model.setDraft(owner.closedView.draft);
+        if (s.displayOwner) s.closedModel = model; else s.closedView.model = model;
+        s.loading = false; s.saved = true; s.historyAvailable = true;
+        return Promise.resolve();
+      }
       /* One draw of a chat's saved copy at a time: the log is cleared once
          and filled over several frames, so a second draw begun before the
          first ended would fill it twice. A newer draw stops the older one,
@@ -248,6 +265,11 @@
         window.dinahRender.enqueue(job, null, function (deadline) {
           try {
             if (mine.stopped || sessions[s.id] !== (s.displayOwner || s)) { resolve(); return false; }
+            if ((s.displayOwner || s).closedView) {
+              if (s.displayOwner && !s.closedModel) s.closedModel = window.dinahChatViewModel.fromSaved(messages);
+              else if (!s.displayOwner) s.closedView.model.appendSaved(messages.slice(index), index, openTool);
+              resolve(); return false;
+            }
             var count = 0;
             while (index < limit && count++ < 16 && (count === 1 || performance.now() < deadline)) {
               var i = index++, m = messages[i];
@@ -301,6 +323,12 @@
         if (mine.stopped || sessions[s.id] !== (s.displayOwner || s)) return;
         s.loading = false;
         s.saved = true; s.historyAvailable = true;
+        if (s.closedModel || (s.displayOwner || s).closedView) {
+          var model = s.closedModel || s.closedView && s.closedView.model;
+          if (model) model.event('history-end');
+          stampReplay(s);
+          return;
+        }
         if (s.displayOwner) {
           s.settling = false;
           stampReplay(s);
@@ -326,11 +354,13 @@
       return built;
     }
     function presentHistory(s, kept) {
+      if (s.closedView) { s.closedView.model.event('history-end'); s.closedView.keptModel = null; s.keptLog = null; s.historyKept = null; s.settling = false; return; }
       var chat = ensureChat(s), position = kept && chat.historyPosition();
       chat.prepareHistoryLayout(s.log, position);
       s.log.style.visibility = 'hidden';
       if (kept && kept.log.parentNode) kept.log.replaceWith(s.log);
       s.keptLog = null;
+      s.historyKept = null;
       s.log.hidden = false;
       if (s.id === active) show(s.id);
       chat.replayDone(s);
@@ -349,12 +379,14 @@
     }
     /* A line in the chat that says what Dinah did or what is the matter, in the words it was sent with. */
     function statusRow(s, text, kind) {
+      if (s.closedView) { s.closedView.model.apply({ sessionUpdate: 'dinah_status', text: text, kind: kind }); return; }
       var li = rowFor(s, 'turn-row status-row' + (kind === 'warning' ? ' status-warning' : ''));
       var words = document.createElement('span'); words.className = 'activity-muted'; words.textContent = text;
       li.appendChild(words);
     }
     /* openingNote is a muted line in a chat about how it was opened. */
     function openingNote(s, text) {
+      if (s.closedView) { s.closedView.model.event('opening-note', { text: text }); return; }
       var li = rowFor(s, 'turn-row opening-note');
       var words = document.createElement('span'); words.className = 'activity-muted';
       words.textContent = text;
@@ -371,6 +403,7 @@
        latest messages, which are the ones Dinah saw. */
     // A chat that closes takes the cards of the messages that were arriving with it.
     function clearArriving(s) {
+      if (s.closedView) s.closedView.model.event('arriving-clear');
       Object.keys(s.arriving || {}).forEach(function (id) { s.arriving[id].remove(); });
       if (s.arrivingMoreLi) s.arrivingMoreLi.remove();
       s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
@@ -435,7 +468,7 @@
     var restarting = false;
     var providerStates = {};
     function frontChat() {
-      var key = window.pudlWindows && window.pudlWindows.state().top;
+      var key = typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state().top;
       var item = key && window.dinahWorkbench.item(key);
       if (key === 'chat') return chatControllers.get(key);
       // A restored window can use a workspace identity or an older folder
@@ -594,15 +627,22 @@
     };
     function show(id) {
       active = id;
-      var chat = ensureChat(id ? S(id) : null);
+      var s = id && S(id), chat = (s && s.closedView || !id && closedNewChat) ? null : ensureChat(s);
       markCurrentChat();
-      chat.refresh();
+      if (chat) chat.refresh();
       drawSessions();
     }
     function rowFor(s, cls) { return ensureChat(s).row(s, cls); }
-    function drawAll(s, ready, detached) { return ensureChat(s).drawAll(s, ready, detached); }
-    function stampReplay(s) { return ensureChat(s).stampReplay(s); }
-    function replayProgress(s) { return ensureChat(s).replayProgress(s); }
+    function drawAll(s, ready, detached) { if (s.closedView) { if (ready) ready(); return; } return ensureChat(s).drawAll(s, ready, detached); }
+    function stampReplay(s) {
+      if (!s.closedView && !s.closedModel) return ensureChat(s).stampReplay(s);
+      return Promise.resolve().then(function () { return app().SessionTimes(s.id); }).then(function (entries) {
+        if (s.closedModel) s.closedModel.stampTimes(entries || []);
+        else if (s.closedView) s.closedView.model.stampTimes(entries || []);
+        else if (s.view) s.view.stampEntries(s, entries || []);
+      }).catch(function () {});
+    }
+    function replayProgress(s) { if (s.closedView) return; return ensureChat(s).replayProgress(s); }
     function signInChatInFront() {
       var chat = frontChat();
       if (chat) return chat.signIn();
@@ -754,14 +794,76 @@
     });
 
 
-    /* A chat controller keeps its view while its window is closed, so streamed
-       events and drafts still belong to the session when it is reopened. */
-    var chatControllers = new Map(), chatSerial = 0;
+    /* Closed chats keep their logical rows and draft independently of a view. */
+    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {};
+    on('agent:account', function (account) { if (account && account.provider) providerAccounts[account.provider] = account; });
+    function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
+    var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
     var hostOn = on;
     function chatKey(id, ws) { return id ? window.dinahWorkbench.key({ kind: 'chat-session', workspace: ws, path: id }) : 'chat'; }
     function currentChat() {
       var s = active && sessions[active];
-      return s ? ensureChat(s) : chatControllers.get('chat');
+      return s ? s.view || null : chatControllers.get('chat');
+    }
+    function retainedAttachmentOwner(s, draft, handle) {
+      function current() { return Array.from(chatControllers.values()).find(function (view) { return view.draftHandle === handle; }); }
+      function closed() {
+        if (closedNewChat && closedNewChat.draftHandle === handle) return closedNewChat.draft;
+        var owner = Object.values(sessions).find(function (session) { return session.closedView && session.closedView.draftHandle === handle; });
+        return owner && owner.closedView.draft;
+      }
+      return { get: function () { var view = current(), kept = closed(); return view ? view.attachmentValues() : (kept || draft).attachments; },
+        alive: function () { return !!current() || !!closed(); },
+        changed: function () { var view = current(); if (view) view.redrawAttachments(); },
+        toast: function (text) { toast(text, 'warn'); },
+        limit: function () { var fresh = current(), provider = fresh ? fresh.provider() : s ? sessionProvider(s) : closedNewChat && closedNewChat.provider || defaultProvider; var entry = fileLimits[provider]; return entry && entry.limit > 0 ? { max: entry.limit, reason: entry.reason } : null; }, fail: fail };
+    }
+    function reduceClosed(name, value) {
+      var s = value && value.sessionId && sessions[value.sessionId];
+      if (!s || !s.closedView) return false;
+      if (s.failedHistory) return true;
+      if (name === 'agent:updates') {
+        (value.updates || []).forEach(function (update) { reduceClosed('agent:update', { sessionId: value.sessionId, update: update }); });
+        return true;
+      }
+      var retained = s.closedView, model = retained.model;
+      if (name === 'agent:sent' && !value.label) {
+        value = Object.assign({}, value);
+        if (value.kind === 'queued') value.label = 'You, sent when ' + providerName(sessionProvider(s)) + ' finished';
+        else if (value.kind === 'asked') value.label = 'Asked by another chat';
+        else if (value.kind === 'bus') value.label = 'Messages from the bus';
+      }
+      model.event(name, value);
+      if (name === 'agent:steer') {
+        var rowId = retained.steerRows[value.steer];
+        if (!rowId && value.state === 'pending' && retained.unreportedSteers.length) rowId = retained.steerRows[value.steer] = retained.unreportedSteers.shift();
+        var row = model.rows().find(function (entry) { return entry.id === rowId; });
+        if (row) { row.label = STEER_LABELS[value.state] || row.label; row.deliveryUnconfirmed = value.state === 'failed'; row.steerState = value.state; row.presentation = null; }
+        if (value.state !== 'pending' && value.state !== 'queued') delete retained.steerRows[value.steer];
+      }
+      if (name === 'agent:update' && value.update && value.update.toolCallId && !s.loading) {
+        var failed = model.rows().find(function (row) { return row.type === 'tool' && row.toolCallId === value.update.toolCallId; });
+        var detail = failed && (retained.failureDetails || []).find(function (entry) { return entry.row === failed.id; });
+        if (detail) { detail.name = failed.title; detail.command = failed.command; detail.text = failed.text; }
+        if (failed && value.update.status === 'failed' && !failed.rejected && !failed.told) { failed.told = true; retained.failures.push(failed.id); (retained.failureDetails || (retained.failureDetails = [])).push({ row: failed.id, name: failed.title, command: failed.command, text: failed.text }); }
+      }
+      if (name === 'agent:update' && value.update && value.update.sessionUpdate === 'usage_update') s.usage = s.closedView.model.usage();
+      if (name === 'agent:turn') {
+        s.stopping = false;
+        if (value.seconds != null) s.lastTurn = value.seconds;
+        if (s.usage && s.usage.cost) {
+          var spent = s.usage.cost.amount - (s.costMark || 0);
+          var turn = model.rows().at(-1);
+          if (turn && turn.type === 'turn' && spent > 0 && !subscriptionFor(s)) turn.cost = { amount: spent, currency: s.usage.cost.currency };
+          s.costMark = s.usage.cost.amount;
+        }
+        s.suggestion = null; s.suggestionTurn = (s.suggestionTurn || 0) + 1;
+        s.suggestionAsked = !!(value.error || value.stopReason === 'cancelled' || value.stopReason === 'steered');
+        if (!s.loading) {
+          headsUp(s, retained.failureDetails || [], value.error || ''); retained.failures = []; retained.failureDetails = [];
+        }
+      }
+      return true;
     }
     window.dinahChatReferences = { catalog: function () {
       return window.dinahChatMentions.create({ catalogOnly: true, app: app, productName: productName,
@@ -837,6 +939,11 @@
     // A changed name, the person's or a chat's, rewrites the headings of the
     // cards already drawn.
     function redrawDeliveredHeadings() {
+      Object.values(sessions).forEach(function (session) {
+        if (session.closedView) [session.closedView.model, session.closedView.keptModel].forEach(function (model) {
+          if (model) model.rows().forEach(function (row) { if (row.type === 'delivered' || row.type === 'sent') row.presentation = null; });
+        });
+      });
       document.querySelectorAll('li.delivered-row').forEach(function (li) {
         var el = li.querySelector('.delivered-heading');
         if (el && li._delivered) el.textContent = deliveredHeading(li._delivered);
@@ -844,12 +951,151 @@
     }
     document.addEventListener('dinah:person-name', redrawDeliveredHeadings);
     document.addEventListener('dinah:bus-chats', redrawDeliveredHeadings);
-    function makeChat(item, initialKey) {
-      var root = document.createElement('div');
+    var preparedChats = new WeakMap();
+    function activatePreparedChat(win) {
+      var prepared = preparedChats.get(win);
+      if (!prepared) return null;
+      preparedChats.delete(win);
+      return makeChat(prepared.item, win.dataset.win, prepared);
+    }
+    function prepareClosedChat(context, item, override) {
+      var s = item.kind === 'chat' ? { info: {}, closedView: closedNewChat } : sessions[item.path], retained = override || s && s.closedView;
+      if (!retained) return;
+      var root = document.createElement('div'); root.className = 'chat-instance';
+      var prefix = context.key + '-view' + (++chatSerial), view = window.dinahWorkbench.mount(root, 'chat-editor', prefix);
+      var log = document.createElement('ol');
+      retained.logAttributes.forEach(function (attribute) { log.setAttribute(attribute[0], attribute[1]); });
+      log.hidden = !!(s.loading && !s.quiet);
+      if (!s.loading) log.style.visibility = '';
+      var bindings = [], groups = new Map(), groupState = retained.model.snapshot().groups;
+      function fromHTML(html) { var template = document.createElement('template'); template.innerHTML = html; return template.content.firstElementChild; }
+      retained.model.rows().forEach(function (record) {
+        var li = record.presentation && fromHTML(record.presentation);
+        if (li && record.drawings) li.querySelectorAll('[data-retained-svg]').forEach(function (placeholder) {
+          placeholder.replaceWith(window.dinahDiagrams.element(record.drawings[Number(placeholder.dataset.retainedSvg)]));
+        });
+        if (!li) {
+          li = document.createElement('li'); li.className = 'activity-row';
+          var time = document.createElement('time'); time.className = 'activity-time'; li.appendChild(time);
+          if (record.at) dinahRegional.stamp(time, new Date(record.at), 'clock');
+          if (record.type === 'tool') {
+            li.classList.add('tool-row');
+            li.insertAdjacentHTML('beforeend', '<details class="tool-detail"><summary><span class="tree-toggle" aria-hidden="true"></span><span class="tool-title"></span><span class="badge"></span></summary><div class="tool-inspector"><div class="tool-inspector-head"><span class="tool-outcome"></span><button type="button" class="icon-btn msg-act tool-copy" aria-label="Copy the command and its output" title="Copy the command and its output"><span class="glyph" style="--glyph: var(--glyph-copy)" aria-hidden="true"></span></button></div><div class="tool-inspector-body"><pre class="tool-command"></pre><pre class="tool-output"></pre></div></div></details>');
+          } else if (record.type === 'message' && record.role !== 'thought') {
+            li.classList.add('msg-row');
+            var message = window.dinahChatText.card({ you: record.role === 'you', text: record.text, label: record.label || (record.role === 'you' ? 'You' : providerName(sessionProvider(s))) });
+            message.cwd = s.info.cwd; li.appendChild(message.div); window.dinahChatText.draw(message);
+            message.div.querySelector('.msg-head').insertBefore(time, message.div.querySelector('.msg-tools'));
+            if (record.images && record.images.length) message.el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; }).map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+          } else if (record.type === 'thought' || record.role === 'thought') {
+            li.classList.add('thought-row'); var label = document.createElement('span'); label.className = 'thought-label'; label.textContent = 'Thinking';
+            var thought = document.createElement('span'); thought.className = 'thought'; thought.textContent = record.text; li.append(label, thought);
+          } else if (record.type === 'plan') {
+            li.classList.add('plan-row'); li.insertAdjacentHTML('beforeend', '<span><strong>Plan</strong><ol class="plan"></ol></span>');
+            record.entries.forEach(function (entry) { var item = document.createElement('li'), status = entry.status === 'completed' ? 'done' : entry.status === 'in_progress' ? 'now' : ''; item.textContent = entry.content + (status ? ' (' + status + ')' : ''); li.querySelector('.plan').appendChild(item); });
+          } else if (record.type === 'delivered' || record.type === 'sent') {
+            var entry = record.message || {}, d = entry.delivered || {}, text = entry.text || '';
+            var decision = window.dinahDecisionAnswerCard.valid(d.answerOrigin), hostResult = !decision && d.kind === 'host_result';
+            li.className = 'activity-row delivered-row' + (decision ? ' decision-answer-row' : hostResult ? ' host-result-row' : '');
+            var heading = record.type === 'sent' ? 'Sent to ' + (d.roomTitle || 'the team chat') : deliveredHeading(d);
+            var card = decision ? window.dinahDecisionAnswerCard.create(d.answerOrigin, heading) : document.createElement('section');
+            if (!decision) { card.className = 'card disclosure delivered-card' + (hostResult ? ' host-result-card' : ''); card.innerHTML = '<div class="card-head"><button type="button" class="card-toggle" aria-expanded="' + !(text.length > 1200 || text.split('\n').length > 16) + '"></button><span class="card-title delivered-heading"></span><span class="card-summary delivered-summary"></span></div><div class="card-body msg-text delivered-text"></div>'; }
+            card.dataset.kind = d.kind || 'text'; card.querySelector('.delivered-heading').textContent = heading;
+            if (d.status) { var badge = document.createElement('span'); badge.className = 'badge ' + ({ done: 'positive', failed: 'danger', cancelled: 'warn', timeout: 'warn' }[d.status] || ''); badge.textContent = d.status; card.querySelector('.card-title').after(badge); }
+            if (!decision) { var first = text.trim().split('\n').find(function (line) { return line.trim(); }) || ''; card.querySelector('.delivered-summary').textContent = first.length > 160 ? first.slice(0, 160) + '…' : first; }
+            card.querySelector('.card-head').appendChild(time); li.appendChild(card);
+            if (!decision) window.dinahChatText.draw({ text: text, el: card.querySelector('.delivered-text'), cwd: s.info.cwd });
+            if (d.time) dinahRegional.stamp(time, new Date(d.time), 'clock');
+          } else if (record.type === 'arriving') {
+            var msg = record.message || {};
+            li.className = 'activity-row arriving-row' + (msg.decisionAnswer === true ? ' decision-answer-row' : msg.kind === 'host_result' ? ' host-result-row' : ''); li.dataset.arriving = String(record.messageId);
+            let card = document.createElement('section'); card.className = 'card arriving-card' + (msg.kind === 'host_result' && msg.decisionAnswer !== true ? ' host-result-card' : '');
+            if (msg.decisionAnswer === true) card.classList.add('decision-answer-card');
+            card.innerHTML = '<div class="card-head"><span class="badge" data-state="waiting" title="Waiting to be delivered" aria-label="Waiting to be delivered">Waiting</span><span class="card-title arriving-heading"></span></div><div class="card-body msg-text arriving-text"></div>';
+            card.querySelector('.arriving-heading').textContent = 'Arriving: message from ' + speakerName(msg.from) + (msg.workspace ? ' (workspace ' + msg.workspace + ')' : '') + (msg.group ? ', in the group ' + msg.group : '');
+            card.querySelector('.arriving-text').textContent = msg.text || ''; li.replaceChildren(card); li._arrivingMessage = msg;
+          } else if (record.type === 'arriving-more') {
+            li.className = 'activity-row arriving-row arriving-more'; let words = document.createElement('p'); words.className = 'activity-muted'; words.textContent = record.count === 1 ? 'One more message is waiting.' : record.count + ' more messages are waiting.'; li.replaceChildren(words);
+          } else if (record.type === 'file') {
+            li.classList.add('file-row'); let words = document.createElement('span'); words.textContent = (record.subagent ? 'The subagent "' + (record.subagent.name || 'Subagent') + '" wrote ' : 'Wrote ') + record.path + ' (' + record.bytes + ' characters)'; li.appendChild(words);
+          } else if (record.type === 'subagent') {
+            li.classList.add('subagent-row'); li.dataset.subagent = record.update.subagentSessionId;
+            drawSubagentRow(li, s, subagentOf(s, record.update.subagentSessionId) || { id: record.update.subagentSessionId, name: record.update.name, task: record.update.task, state: 'running' });
+          } else if (record.type === 'turn') {
+            li.classList.add('turn-row'); let words = document.createElement('span'); words.className = 'activity-muted';
+            var name = providerName(sessionProvider(s)), reasons = { end_turn: name + ' finished its turn.', cancelled: 'You stopped the turn.', steered: 'You stopped the step to steer ' + name + '.', max_tokens: name + ' stopped at its output limit.', max_turn_requests: name + ' stopped at its limit of steps for one turn.', refusal: name + ' declined to go on.' };
+            words.textContent = record.error ? 'The turn ended with an error: ' + record.error : reasons[record.stopReason] || 'The turn ended (' + record.stopReason + ').'; li.appendChild(words);
+            var meta = []; if (record.seconds != null) meta.push(duration(record.seconds));
+            if (record.usage) meta.push(record.usage.used > record.usage.size ? 'context over its length' : 'context ' + contentPct(record.usage) + '% full');
+            if (record.cost) meta.push(money(record.cost));
+            if (meta.length) { var detail = document.createElement('span'); detail.className = 'turn-meta'; detail.textContent = meta.join(' · '); li.appendChild(detail); }
+            if (!record.error && record.stopReason === 'max_turn_requests') { var button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm turn-continue'; button.textContent = 'Continue'; button.title = 'Ask ' + name + ' to keep going from where it stopped'; li.appendChild(button); }
+          } else {
+            li.className = record.type === 'provider-note' ? 'activity-row turn-row' : record.type === 'opening-note' ? 'activity-row turn-row opening-note' : 'activity-row turn-row status-row' + (record.kind === 'warning' ? ' status-warning' : '');
+            let text = document.createElement('span'); text.className = 'activity-muted'; text.textContent = record.text || ''; li.appendChild(text);
+          }
+        }
+        if (record.needsDraw) {
+          var el = li.querySelector('.msg-text, .thought, .decision-answer-body');
+          if (record.textPage) window.dinahBoundedText.restore(el, record.textPage);
+          if (record.role === 'thought') window.dinahBoundedText.draw(el, record.text || '', function (text) { el.textContent = text; });
+          else if (record.role !== 'decision-answer') {
+            window.dinahChatText.draw({ el: el, text: record.text || '', done: record.done, kept: record.kept,
+              foot: li.querySelector('.msg-foot'), cwd: s.info.cwd });
+            if (record.images && record.images.length) {
+              var prior = el.querySelector('.sent-images'); if (prior) prior.remove();
+              el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; })
+                .map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+            }
+          }
+        }
+        li.dataset.retainedRow = record.id;
+        if (record.stamped || record.at) { var stamp = li.querySelector('.activity-time'); if (stamp) dinahRegional.stamp(stamp, record.at || '', 'clock'); }
+        window.dinahChatViewMedia.prepare(li, record.backings);
+        if (record.steerState) li.dataset.steer = record.steerState;
+        if (record.type === 'tool') {
+          li._tool = { text: record.text, name: record.title, status: record.status, kind: record.toolKind, command: record.command };
+          li.querySelector('.tool-output').innerHTML = window.dinahTerminalText.html(record.text || '');
+        }
+        if (record.group) {
+          var group = groups.get(record.group);
+          if (!group) {
+            var saved = groupState[record.group];
+            group = saved && fromHTML(saved.html);
+            if (!group) { group = document.createElement('li'); group.className = 'activity-row tool-group work-group'; group.innerHTML = '<div class="card disclosure tool-group-body"><div class="card-head"><button type="button" class="card-toggle" aria-expanded="false" aria-label="Show work"></button><span class="card-title work-title">Worked</span><span class="tool-group-words"></span><span class="card-summary tool-group-now"></span><time class="activity-time"></time></div><ol class="card-body tool-group-list"></ol></div>'; }
+            group.dataset.retainedGroup = record.group; groups.set(record.group, group); log.appendChild(group);
+          }
+          group.querySelector('.tool-group-list').appendChild(li);
+        } else log.appendChild(li);
+        bindings.push({ record: record, li: li });
+      });
+      view.id('logs').appendChild(log); view.id('log-empty').hidden = !!log.children.length;
+      var draft = retained.draft || retained.model.draft(), box = view.id('prompt'); box.value = draft.text || '';
+      window.dinahChatSkillForm.prepare(function (id) { return view.id(id); }, prefix, draft.skillForm);
+      window.dinahComposer.attachments({ host: view.id('attachments'), get: function () { return draft.attachments; } }).draw();
+      window.dinahChatViewMedia.prepare(view.id('attachments'), retained.draftMedia);
+      var host = context.window.querySelector('.dinah-applet');
+      if (!host) throw new Error('The chat window has no applet surface.');
+      var pending = host.querySelector('[data-applet-loading]'); if (pending) pending.remove();
+      host.appendChild(root);
+      var stage = { root: root, prefix: prefix, view: view, log: log, bindings: bindings, groups: groups, groupState: groupState, retained: retained, item: item };
+      preparedChats.set(context.window, stage);
+      if (retained.keptModel && s.loading) {
+        var target = context.window.cloneNode(false), surface = document.createElement('div'); surface.className = 'dinah-applet'; target.appendChild(surface);
+        prepareClosedChat({ key: context.key, window: target }, item, Object.assign({}, retained, { model: retained.keptModel, keptModel: null }));
+        stage.kept = preparedChats.get(target); preparedChats.delete(target);
+        view.id('logs').insertBefore(stage.kept.log, log); log.hidden = true; stage.kept.log.hidden = false;
+        window.dinahChatViewMedia.detach(stage.kept.root); stage.kept.root.remove(); stage.kept.root = null; stage.kept.view = null;
+      }
+    }
+    function makeChat(item, initialKey, prepared) {
+      var root = prepared ? prepared.root : document.createElement('div');
       root.className = 'chat-instance';
-      document.getElementById('applet-storage').appendChild(root);
-      var viewPrefix = initialKey + '-view' + (++chatSerial);
-      var view = window.dinahWorkbench.mount(root, 'chat-editor', viewPrefix);
+      if (!prepared) document.getElementById('applet-storage').appendChild(root);
+      var viewPrefix = prepared ? prepared.prefix : initialKey + '-view' + (++chatSerial);
+      var view = prepared ? prepared.view : window.dinahWorkbench.mount(root, 'chat-editor', viewPrefix);
+      if (prepared && item.kind === 'chat-session') { var restored = S(item.path); restored.log = prepared.log; restored.closedView = null; restored.retainedHistory = true; }
+      else if (prepared) closedNewChat = null;
       var $ = function (id) { return view.id(id) || document.getElementById(id); };
       /* The composer's toolbar folds. It is marked
          here, in this chat's copy, because PUDL sets a folding toolbar up when
@@ -858,12 +1104,14 @@
       view.query('.composer-toolbar').setAttribute('data-toolbar-fold', '');
       var composerLayout = window.dinahComposer.layout($('composer'));
       var active = item.kind === 'chat-session' ? item.path : null;
+      var draftHandle = prepared && prepared.retained.draftHandle || {};
+      var reopenPosition = prepared && prepared.retained.position;
       var workspace = item.workspace || '', key = initialKey, creating = null, switchingProvider = false;
-      var chosenProvider = defaultProvider;
+      var chosenProvider = prepared && prepared.retained.provider || defaultProvider;
       function chatProvider() { return active ? sessionProvider(S(active)) : chosenProvider; }
       function agentName() { return providerName(chatProvider()); }
       function chatPins() { return chatProvider() === defaultProvider ? pinned : providerPins[chatProvider()] || []; }
-      var listeners = [], deleted = false, cancelSwitchDialog = null, localSwitch = null, switchEpoch = 0;
+      var listeners = [], deleted = false, cancelSwitchDialog = null, localSwitch = null, switchEpoch = 0, closingPosition = null;
       /* Last Read sits in the chat's top bar beside its team's controls
          (teams.js), not in a row of its own above the transcript. It keeps
          its place, and is disabled while there is nowhere to go back to. */
@@ -885,6 +1133,7 @@
       function providerSwitchRow(s, text) {
         var li = row(s, 'turn-row');
         var words = document.createElement('span'); words.className = 'activity-muted';
+        li._providerNote = text || '';
         window.dinahBoundedText.draw(words, text || '', function (value) { words.textContent = value; });
         li.appendChild(words);
       }
@@ -1583,6 +1832,13 @@
 
     function stampReplay(s) {
       Promise.resolve().then(function () { return app().SessionTimes(s.id); }).then(function (entries) {
+        if (s.closedModel) { s.closedModel.stampTimes(entries || []); return; }
+        if (s.closedView) { s.closedView.model.stampTimes(entries || []); return; }
+        if (deleted) { if (s.view) s.view.stampEntries(s, entries || []); return; }
+        stampEntries(s, entries || []);
+      }).catch(function () {});
+    }
+    function stampEntries(s, entries) {
         entries = entries || [];
         var rows = Array.from(activityRows(s, 'li.activity-row:not(.tool-group)'));
         var msgs = { you: [], agent: [] };
@@ -1607,7 +1863,6 @@
         // The Earlier Subagents window reads when each subagent ran from its
         // row (subagents.js).
         document.dispatchEvent(new CustomEvent('dinah:chat-times', { detail: { sessionId: s.id } }));
-      }).catch(function () {});
     }
 
     function replayProgress(s) {
@@ -2135,6 +2390,7 @@
       card.querySelector('.arriving-text').textContent = msg.text || '';
       li.appendChild(card);
       s.log.appendChild(li);
+      li._arrivingMessage = msg;
       s.arriving[msg.id] = li;
     }
     // The line after the cards that counts the waiting messages not described.
@@ -2407,6 +2663,12 @@
       workingGroups.delete(g);
       if (!workingGroups.size && workClock) { clearInterval(workClock); workClock = null; }
     }
+    function trackWork(g) {
+      workingGroups.add(g);
+      if (!workClock) workClock = setInterval(function () {
+        workingGroups.forEach(function (entry) { if (!containsActivity(entry._session, entry)) untrackWork(entry); else if (!entry._session.working) finishWork(entry._session); else workHeading(entry); });
+      }, 1000);
+    }
     function finishWork(s, seconds) {
       var g = s.workGroup;
       s.turnEffort = null; s.effortNote = null;
@@ -2439,12 +2701,7 @@
         g._list = g.querySelector('.tool-group-list'); g._session = s; g._started = performance.now(); g._complete = !!s.loading || !s.working;
         g._open = function () { if (window.pudlDisclose) window.pudlDisclose.set(g.querySelector('.card'), true); };
         s.log.insertBefore(g, li); s.workGroup = g;
-        if (!g._complete) {
-          workingGroups.add(g);
-          if (!workClock) workClock = setInterval(function () {
-            workingGroups.forEach(function (entry) { if (!containsActivity(entry._session, entry)) untrackWork(entry); else if (!entry._session.working) finishWork(entry._session); else workHeading(entry); });
-          }, 1000);
-        }
+        if (!g._complete) trackWork(g);
       }
       g._list.appendChild(li); li._group = g; dirtyGroups.add(g); workHeading(g);
       if (!g._complete) { if (s.log.contains(g)) g.remove(); if (s.id === active) showLiveWork(s); }
@@ -2617,10 +2874,9 @@
     }
     /* The plan a provider's account is on, when a subscription pays for its
        turns (provider_account.go), or ''. */
-    var accounts = {};
+    var accounts = providerAccounts;
     function subscriptionOf(s) {
-      var acct = accounts[sessionProvider(s)];
-      return acct && acct.subscription ? acct.label || providerName(sessionProvider(s)) : '';
+      return subscriptionFor(s);
     }
     function accountChanged(acct) {
       if (!acct || !acct.provider) return;
@@ -2848,7 +3104,6 @@
     /* A steer waiting for the agent's hooks shows as pending on its row, and
        as delivered once a hook hands it over, or as sent when the turn ended
        before any did and it went as the next message (steers.go). */
-    var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
     on('agent:steer', function (e) {
       var s = S(e.sessionId);
       if (s.failedHistory) return;
@@ -3064,11 +3319,22 @@
     function recoveryButton(m, keep) {
       if (m.recoveryAttached) return;
       m.recoveryAttached = true;
+      m.restorePayload = keep;
       var button = document.createElement('button');
-      button.type = 'button'; button.className = 'btn btn-sm';
+      button.type = 'button'; button.className = 'btn btn-sm steer-recover';
       button.textContent = 'Copy to Draft';
       button.addEventListener('click', function () { restoreSubmission(keep); });
       m.li.appendChild(button);
+    }
+    function bindSteeringDismiss(li, id, button, s) {
+      button.addEventListener('click', function () {
+        app().DismissSteering(s.id, id).then(function () {
+          if (s.closedView) {
+            var row = s.closedView.model.rows().find(function (entry) { return String(entry.steeringRecovery) === String(id); });
+            if (row) s.closedView.model.remove(row.id);
+          } else li.remove();
+        }).catch(fail);
+      });
     }
     async function recoverSteering() {
       if (!active || !app().RecoverSteering) return;
@@ -3076,6 +3342,7 @@
       if (s.working || s.loading) return;
       try {
         var records = await app().RecoverSteering(s.id);
+        if (deleted || s.view !== controller || s.closedView) return;
         for (var record of records || []) {
           if (s.log.querySelector('[data-steering-recovery="' + CSS.escape(String(record.id)) + '"]')) continue;
           var payload = JSON.parse(record.payload);
@@ -3083,12 +3350,8 @@
           m.li.dataset.steeringRecovery = record.id;
           recoveryButton(m, { text: payload.text, files: payload.attachments || [], document: payload.document });
           var dismiss = document.createElement('button');
-          dismiss.type = 'button'; dismiss.className = 'btn btn-sm'; dismiss.textContent = 'Dismiss';
-          (function (row, id, button) {
-            button.addEventListener('click', function () {
-              app().DismissSteering(s.id, id).then(function () { row.remove(); }).catch(fail);
-            });
-          })(m.li, record.id, dismiss);
+          dismiss.type = 'button'; dismiss.className = 'btn btn-sm steer-dismiss'; dismiss.textContent = 'Dismiss';
+          bindSteeringDismiss(m.li, record.id, dismiss, s);
           m.li.appendChild(dismiss);
         }
       } catch (err) { fail(err); }
@@ -3465,7 +3728,6 @@
     }
 
     // A file dropped anywhere else in the window is not opened as a page.
-    ['dragover', 'drop'].forEach(function (t) { window.addEventListener(t, function (e) { if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) e.preventDefault(); }); });
 
     // What goes with the message: the files, and the mentions still named in
     // its text.
@@ -3520,6 +3782,27 @@
       attachments = Array.isArray(value.resources) ? value.resources : [];
       drawAttachments(); typed();
     }
+    /* Closing a page keeps the complete in-memory draft, including file
+       bytes that the restart keeper intentionally does not persist. */
+    function draftState() {
+      var box = $('prompt');
+      return { text: box.value, attachments: attachments, mentions: structuredClone(mentionPicker.selected()),
+        document: context && structuredClone(context), skillForm: skillForm.snapshot(), selectedSkill: selectedSkill && structuredClone(selectedSkill), selectionStart: box.selectionStart, selectionEnd: box.selectionEnd,
+        selectionDirection: box.selectionDirection, scrollTop: box.scrollTop,
+        recall: { entries: recall.entries.slice(), at: recall.at, typing: recall.typing } };
+    }
+    function restoreDraftState(value) {
+      var box = $('prompt'), history = value.recall || {};
+      attachments = value.attachments || [];
+      mentionPicker.setSelected(value.mentions || []);
+      recall.entries = history.entries || []; recall.at = history.at == null ? -1 : history.at; recall.typing = history.typing == null ? null : history.typing;
+      box.value = value.text || '';
+      selectedSkill = value.selectedSkill || null; skillForm.restore(value.skillForm);
+      setContext(value.document || null);
+      drawAttachments(); typed();
+      box.setSelectionRange(value.selectionStart || 0, value.selectionEnd || 0, value.selectionDirection || 'none');
+      box.scrollTop = value.scrollTop || 0;
+    }
     function loadRecall() {
       var id = active;
       if (!id || !app().ChatHistory) return Promise.resolve(recall.entries);
@@ -3568,7 +3851,7 @@
        choice made here since; such a choice is applied when the session
        starts. For a past session that is not open, none: nothing can be
        changed until it is. */
-    var pending = {};
+    var pending = prepared ? structuredClone(prepared.retained.options || {}) : {};
     function barOptions() {
       var s = active && sessions[active];
       if (s) return s.info.open ? s.options : [];
@@ -4068,7 +4351,178 @@
           return command;
         }).concat(teamPanel.commands().map(function (command) { return Object.assign({}, command, { actions: true }); }));
       }
+      function captureViewState(s) {
+        var records = [], groups = {}, identities = new Map(), serial = 0;
+        var toolIds = new Map();
+        Object.keys(s.rows).forEach(function (id) { toolIds.set(s.rows[id], id); });
+        function capture(li, groupId) {
+          if (li.classList.contains('trimmed-row')) return;
+          if (li.classList.contains('work-group')) {
+            const groupId = 'group-' + (++serial), shell = li.cloneNode(true);
+            shell.querySelector('.tool-group-list').replaceChildren();
+            groups[groupId] = { html: shell.outerHTML, complete: !!li._complete, seconds: li._seconds, started: li._started };
+            Array.from(li._list.children).forEach(function (child) { capture(child, groupId); });
+            if (s.workGroup === li) groups.current = groupId;
+            return;
+          }
+          var shell = li.cloneNode(true), drawings = [];
+          var backings = window.dinahChatViewMedia.capture(li, shell);
+          shell.querySelectorAll('svg').forEach(function (svg) {
+            var placeholder = document.createElement('span'); placeholder.dataset.retainedSvg = String(drawings.length);
+            drawings.push(new XMLSerializer().serializeToString(svg)); svg.replaceWith(placeholder);
+          });
+          var stamp = li._time || li.querySelector('.activity-time');
+          var r = { id: 'row-' + (++serial), type: 'static', presentation: shell.outerHTML, drawings: drawings, backings: backings, group: groupId || null, at: stamp && stamp.getAttribute('datetime'), steeringRecovery: li.dataset.steeringRecovery };
+          var m = li._msg || li._thought;
+          if (m) {
+            r.type = 'message'; r.role = m.kind;
+            r.needsDraw = dirty.has(m);
+            ['text', 'label', 'raw', 'doc', 'images', 'restorePayload', 'deliveryUnconfirmed', 'done', 'kept'].forEach(function (name) {
+              if (m[name] !== undefined) r[name] = structuredClone(m[name]);
+            });
+            if (m.textItemKey) {
+              var parts = JSON.parse(m.textItemKey);
+              r.turnId = parts[2]; r.itemId = parts[3]; r.itemKey = JSON.stringify([parts[1], parts[2], parts[3]]);
+              var entry = textItemIndex(s).get(m.textItemKey); r.complete = !!(entry && entry.complete);
+            }
+            if (li._delivered) { r.type = li._teamTraffic ? 'sent' : 'delivered'; r.message = { delivered: structuredClone(li._delivered), text: m.text }; }
+            if (window.dinahBoundedText.state) r.textPage = window.dinahBoundedText.state(m.el);
+            if (li.dataset.steer) { r.steerState = li.dataset.steer; r.label = li.querySelector('.msg-label')?.textContent || r.label; }
+            window.dinahRender.cancel(m.el);
+            identities.set(m, r.id);
+          } else if (li._tool) {
+            var tool = li._tool;
+            r.type = 'tool'; r.toolCallId = toolIds.get(tool) || 'retained-' + r.id; r.title = tool.name; r.toolKind = tool.kind;
+            ['status', 'text', 'cut', 'command', 'rejected', 'told'].forEach(function (name) { if (tool[name] !== undefined) r[name] = tool[name]; });
+            identities.set(tool, r.id);
+          } else if (li.dataset.subagent) { r.type = 'subagent'; r.update = { subagentSessionId: li.dataset.subagent }; }
+          else if (li.classList.contains('plan-row')) { r.type = 'plan'; r.entries = structuredClone(s.rows.__plan && s.rows.__plan.entries || []); if (dirtyPlans.has(s.rows.__plan)) r.presentation = null; }
+          else if (li._providerNote !== undefined) { r.type = 'provider-note'; r.text = li._providerNote; r.textPage = window.dinahBoundedText.state(li.querySelector('.activity-muted')); }
+          if (li.dataset.arriving) { r.type = 'arriving'; r.messageId = li.dataset.arriving; r.message = structuredClone(li._arrivingMessage || {}); }
+          else if (li.classList.contains('arriving-more')) { r.type = 'arriving-more'; r.count = s.arrivingMore; }
+          records.push(r);
+        }
+        Array.from(s.log.children).forEach(function (li) { capture(li); });
+        if (s.workGroup && !s.log.contains(s.workGroup)) capture(s.workGroup);
+        var retired = [];
+        textItemIndex(s).forEach(function (entry, key) { if (entry.retired) { var parts = JSON.parse(key); retired.push(JSON.stringify([parts[1], parts[2], parts[3]])); } });
+        var draft = draftState();
+        return { draft: draft, draftHandle: draftHandle, model: window.dinahChatViewModel.create({ rows: records, omitted: s.trimmed || 0,
+          current: identities.get(s.current), lastYou: identities.get(s.lastYou), group: groups.current || null, groups: groups, working: s.working, loading: s.loading, serial: serial, draft: draft, usage: s.usage, retiredItems: retired }),
+          groups: groups, position: closingPosition || navigation.position(), draftMedia: window.dinahChatViewMedia.capture($('attachments'), $('attachments').cloneNode(true)), logAttributes: Array.from(s.log.attributes).map(function (a) { return [a.name, a.value]; }),
+          lastYou: identities.get(s.lastYou), failures: (s.failures || []).map(function (r) { return identities.get(r); }).filter(Boolean),
+          failureDetails: (s.failures || []).map(function (r) { return { row: identities.get(r), name: r.name, command: r.command, text: r.text }; }),
+          steerRows: Object.fromEntries(Object.entries(s.steerRows || {}).map(function (entry) { return [entry[0], identities.get(entry[1])]; })),
+          unreportedSteers: (s.unreportedSteers || []).map(function (r) { return identities.get(r); }) };
+      }
+      function retainView(s) {
+        window.dinahFailures.release(s);
+        s.closedView = captureViewState(s);
+        var draft = s.closedView.model.draft(), kept = s.historyKept;
+        if (kept && kept.log) {
+          var state = captureViewState(Object.assign({}, s, kept));
+          kept.closedModel = state.model;
+          if (s.loading) s.closedView.keptModel = state.model;
+          kept.log.replaceChildren(); kept.log.remove(); kept.log = null; kept.rows = {}; kept.current = null; kept.lastYou = null; kept.workGroup = null;
+        }
+        (s.displayCopies || []).forEach(function (copy) {
+          copy.closedModel = window.dinahChatViewModel.fromSaved(copy.savedMessages || []);
+          copy.closedModel.setDraft(draft);
+          if (copy.log) { copy.log.replaceChildren(); copy.log.remove(); }
+          copy.log = null; copy.view = null; copy.rows = {}; copy.current = null; copy.workGroup = null; copy.lastYou = null;
+        });
+        chips.retain(retainedAttachmentOwner(s, draft, draftHandle));
+        controller.dispose();
+        chatControllers.forEach(function (value, at) { if (value === controller) chatControllers.delete(at); });
+        s.view = null; s.log = null; s.keptLog = null; s.current = null; s.lastYou = null; s.workGroup = null;
+        s.rows = {}; s.arriving = {}; s.arrivingMoreLi = null; s.steerRows = {}; s.unreportedSteers = []; s.failures = [];
+      }
+      function adoptPrepared(s, keptOnly) {
+        if (!keptOnly && prepared.kept) {
+          var main = prepared, copy = Object.assign({}, s, { log: prepared.kept.log, rows: {}, current: null, workGroup: null, lastYou: null });
+          prepared = main.kept; adoptPrepared(copy, true); prepared = main;
+          s.keptLog = copy.log;
+          if (s.historyKept) Object.assign(s.historyKept, { log: copy.log, rows: copy.rows, trimmed: copy.trimmed, current: copy.current, workGroup: copy.workGroup, lastYou: copy.lastYou, closedModel: null });
+        }
+        var retained = prepared.retained, state = retained.model.snapshot(), rows = new Map();
+        s.rows = {}; s.current = null; s.workGroup = null; s.lastYou = null; s.trimmed = state.omitted;
+        prepared.groups.forEach(function (g, id) {
+          var saved = prepared.groupState[id] || {};
+          g._list = g.querySelector('.tool-group-list'); g._time = g.querySelector('.activity-time'); g._session = s;
+          g._started = saved.started || performance.now(); g._complete = saved.complete !== false; g._seconds = saved.seconds;
+          g._open = function () { if (window.pudlDisclose) window.pudlDisclose.set(g.querySelector('.card'), true); };
+          if (!g._complete && !keptOnly) trackWork(g);
+          if (state.group === id) s.workGroup = g;
+        });
+        prepared.bindings.forEach(function (binding) {
+          var r = binding.record, li = binding.li, m;
+          li._time = li.querySelector('.activity-time');
+          if (r.type === 'tool') {
+            m = Object.assign({}, li._tool, { s: s, li: li, title: li.querySelector('.tool-title'), badge: li.querySelector('.badge'), detail: li.querySelector('.tool-detail'),
+              pre: li.querySelector('.tool-output'), commandText: li.querySelector('.tool-command'), outcome: li.querySelector('.tool-outcome'), cut: r.cut, rejected: r.rejected, told: r.told });
+            li._tool = m; li._group = r.group && prepared.groups.get(r.group); s.rows[r.toolCallId] = m;
+            li.querySelector('.tool-copy').addEventListener('click', function (event) { window.dinahChatText.copy((m.command || m.name) + (m.text ? '\n\n' + m.text : ''), '', event.currentTarget); });
+            drawTool(m);
+          } else if (r.type === 'message' || r.type === 'thought' || r.type === 'delivered' || r.type === 'sent') {
+            m = { s: s, li: li, kind: r.role || r.type, text: r.message ? r.message.text || '' : r.text || '', label: r.label || '', el: li.querySelector('.msg-text, .thought, .decision-answer-body'), done: r.done, kept: r.kept,
+              div: li.querySelector('.msg'), foot: li.querySelector('.msg-foot'), cwd: function () { return chatFolder(s); }, raw: r.raw, doc: r.doc, images: r.images, restorePayload: r.restorePayload, deliveryUnconfirmed: r.deliveryUnconfirmed };
+            if (r.type === 'thought' || r.role === 'thought') li._thought = m; else li._msg = m;
+            if (r.message && r.message.delivered) { li._delivered = r.message.delivered; if (r.type === 'sent') li._teamTraffic = r.message.delivered; }
+            li.querySelectorAll('.msg-copy').forEach(function (button) { button.addEventListener('click', function () { copyText(m.text.trim(), '', button); }); });
+            li.querySelectorAll('[data-act]').forEach(function (button) { button.addEventListener('click', function () { messageAction(button.dataset.act, m); }); });
+            if (r.textPage) { window.dinahBoundedText.restore(m.el, r.textPage); draw(m); window.dinahChatViewMedia.prepare(li, r.backings); }
+            if (r.itemKey) { m.textItemKey = JSON.stringify([s.id, r.role, r.turnId, r.itemId]); textItemIndex(s).set(m.textItemKey, { message: m, complete: !!r.complete }); }
+          } else if (r.type === 'provider-note') {
+            li._providerNote = r.text;
+            var words = li.querySelector('.activity-muted');
+            window.dinahBoundedText.restore(words, r.textPage);
+            window.dinahBoundedText.draw(words, r.text || '', function (value) { words.textContent = value; });
+          } else if (r.type === 'plan') { m = { s: s, li: li, list: li.querySelector('.plan'), entries: r.entries }; s.rows.__plan = m; }
+          else if (r.type === 'subagent') { li.querySelectorAll('.subagent-row-body, .subagent-open').forEach(function (element) { element.remove(); }); drawSubagentRow(li, s, subagentOf(s, r.update.subagentSessionId) || { id: r.update.subagentSessionId, state: 'running' }); }
+          var next = li.querySelector('.turn-continue');
+          if (next) next.addEventListener('click', function () { if (teamPanel.isPending()) return; $('prompt').value = 'Keep going from where you stopped.'; $('prompt').focus(); send('auto'); });
+          if (r.restorePayload) {
+            var recovery = li.querySelector('.steer-recover');
+            if (recovery) { m.recoveryAttached = true; recovery.addEventListener('click', function () { restoreSubmission(r.restorePayload); }); }
+            else if (r.deliveryUnconfirmed) recoveryButton(m, r.restorePayload);
+          }
+          if (r.steeringRecovery && li.querySelector('.steer-dismiss')) bindSteeringDismiss(li, r.steeringRecovery, li.querySelector('.steer-dismiss'), s);
+          if (m) rows.set(r.id, m);
+          if (r.type === 'arriving') s.arriving[r.messageId] = li;
+          else if (r.type === 'arriving-more') { s.arrivingMoreLi = li; s.arrivingMore = r.count; }
+          r.presentation = null; r.drawings = null; r.backings = null;
+        });
+        (state.retiredItems || []).forEach(function (key) { var parts = JSON.parse(key); textItemIndex(s).set(JSON.stringify([s.id, parts[0], parts[1], parts[2]]), { retired: true }); });
+        s.current = rows.get(state.current) || null; s.lastYou = rows.get(state.lastYou) || null;
+        s.failures = (retained.failureDetails || retained.failures.map(function (id) { return { row: id }; })).map(function (entry) { return rows.get(entry.row) || entry; });
+        s.steerRows = Object.fromEntries(Object.entries(retained.steerRows).map(function (entry) { return [entry[0], rows.get(entry[1])]; }).filter(function (entry) { return entry[1]; }));
+        s.unreportedSteers = retained.unreportedSteers.map(function (id) { return rows.get(id); }).filter(Boolean);
+        prepared.groups.forEach(function (group) { summarize(group); });
+        trimMarker(s); restoreDraftState(retained.draft || state.draft);
+        window.dinahChatViewMedia.prepare($('attachments'), retained.draftMedia);
+        if (window.dinahDiagrams.enhance) window.dinahDiagrams.enhance(root);
+        if (window.dinahMediaViewer) window.dinahMediaViewer.enhance(root);
+        window.dinahChatViewMedia.adopt(root);
+        navigation.position(retained.position);
+        retained = null; state = null; rows.clear();
+      }
+      function materializeHistory(model, owner) {
+        if (deleted || owner.id !== active) throw new Error('The chat display changed while its history was being read.');
+        var target = document.createElement('div'), surface = document.createElement('div'); surface.className = 'dinah-applet'; target.appendChild(surface); target.dataset.win = key;
+        var draft = draftState(), retained = { model: model, draft: draft, draftMedia: [], groups: {}, position: navigation.position(), failures: [], steerRows: {}, unreportedSteers: [],
+          logAttributes: [['class', 'activity run-log'], ['data-ui-scroll-ignore', ''], ['aria-live', 'polite']] };
+        prepareClosedChat({ key: key, window: target }, item, retained);
+        var stage = preparedChats.get(target); preparedChats.delete(target);
+        var prior = prepared; prepared = stage;
+        var copy = Object.assign({}, owner, { log: stage.log, rows: {}, current: null, workGroup: null, lastYou: null, view: controller });
+        adoptPrepared(copy, true); prepared = prior;
+        copy.log.remove(); window.dinahChatViewMedia.detach(stage.root); stage.root.remove();
+        return copy;
+      }
       var controller = {
+        draftHandle: draftHandle, attachmentValues: function () { return attachments; },
+        materializeHistory: materializeHistory,
+        beforeClose: function () { closingPosition = navigation.position(); },
         commandEnabled,
         restoreMessageImages: function (message, images) {
           message.images = images;
@@ -4087,7 +4541,7 @@
             closeForm(true); var box=$('prompt'); box.value += (box.value.trim() ? '\n\n' : '') + text; typed(); box.focus();
           });
         }}; },
-        id: view.id, recoverSteering: recoverSteering, row: row, drawAll: drawAll, stampReplay: stampReplay, trimLog: trimLog, trimMarker: trimMarker, replayProgress: replayProgress, replayDone: replayDone, scroll: scroll,
+        id: view.id, recoverSteering: recoverSteering, row: row, drawAll: drawAll, stampReplay: stampReplay, stampEntries: stampEntries, trimLog: trimLog, trimMarker: trimMarker, replayProgress: replayProgress, replayDone: replayDone, scroll: scroll,
         prepareHistoryLayout: function (log, position) { navigation.resetMessages(); var saved = window.dinahUIState && dinahUIState.get('dinah-scroll:' + key + ':activity'); log.toggleAttribute('data-preserve-scroll-layout', !!(position ? !position.following : saved && !saved.end)); },
         historyPosition: function (position) { return navigation.position(position); },
         scrollReady: function () { if (window.dinahUIState) window.dinahUIState.scrollReady($('activity')); },
@@ -4105,7 +4559,8 @@
         transferRendering: function (next) { next.acceptRendering(dirty, dirtyTools, dirtyGroups, dirtyPlans, renderReady); },
         restoreSavedUpdate: applyUpdate, prependContinuation: prependContinuation, refreshMentions: refreshMentions,
         updateDefaultProvider: function () { if (!active) { chosenProvider = defaultProvider; pending = {}; renderComposerOptions(); loadSkills(); } drawAgentState(); },
-        loadRecall: loadRecall, forgetDraft: function () { if (draftKeeper) { draftKeeper.rekey(draftKey()); draftKeeper.forget(); } }, signIn: signIn, openModels: openModels, pricesChanged: pricesChanged, openHistory: openHistory,
+        loadRecall: loadRecall, draftState: draftState, restoreDraftState: restoreDraftState, retainDraftAttachments: chips.retain,
+        forgetDraft: function () { if (draftKeeper) { draftKeeper.rekey(draftKey()); draftKeeper.forget(); } }, signIn: signIn, openModels: openModels, pricesChanged: pricesChanged, openHistory: openHistory,
         openTemplates: openTemplates, saveRun: saveRun, typed: typed, setContext: setContext,
         stopTurn: stopTurn, drawLoadingChip: drawLoadingChip, follow: follow,
         refresh: function () {
@@ -4158,6 +4613,7 @@
           unregisterCommands = window.pudlCommands ? window.pudlCommands.register(host, chatCommandTable) : null;
           markCurrentChat();
           controller.refresh();
+          if (reopenPosition) navigation.position(reopenPosition);
         },
         focus: function () { if (teamPanel.isPending()) teamPanel.focus(); else $('prompt').focus(); },
         /* A chat's window adds no menu of its own: its commands are the rows
@@ -4182,15 +4638,45 @@
           switchEpoch++;
           if (cancelSwitchDialog) cancelSwitchDialog();
           if (unregisterCommands) { unregisterCommands(); unregisterCommands = null; }
-          if (deleted) root.remove(); else document.getElementById('applet-storage').appendChild(root);
+          if (deleted) root.remove();
+          else if (active) retainView(S(active));
+          else {
+            var draft = draftState();
+            closedNewChat = { draft: draft, draftHandle: draftHandle, model: window.dinahChatViewModel.create({ draft: draft }), groups: {}, position: navigation.position(),
+              workspace: workspace, provider: chosenProvider, options: structuredClone(pending), draftMedia: window.dinahChatViewMedia.capture($('attachments'), $('attachments').cloneNode(true)), logAttributes: [['class', 'activity run-log']] };
+            chips.retain(retainedAttachmentOwner(null, draft, draftHandle)); controller.dispose(); chatControllers.delete(key);
+          }
         },
-        dispose: function () { if (workClock) clearInterval(workClock); workingGroups.clear(); switchEpoch++; if (cancelSwitchDialog) cancelSwitchDialog(); composerLayout.destroy(); teamPanel.destroy(); navigation.destroy(); deleted = true; document.removeEventListener('dinah:appearance-before', captureAppearance); document.removeEventListener('dinah:appearance-change', restoreAppearance); ['wheel', 'touchstart', 'keydown'].forEach(function (name) { $('activity').removeEventListener(name, cancelAppearanceAnchor); }); window.dinahRender.cancel(renderKey); window.dinahRender.cancel(drawUsage); dirty.clear(); dirtyTools.clear(); dirtyGroups.clear(); dirtyPlans.clear(); renderReady = []; if (unregisterCommands) { unregisterCommands(); unregisterCommands = null; } listeners.forEach(function (stop) { if (stop) stop(); }); root.remove(); }
+        dispose: function () {
+          if (deleted) return;
+          deleted = true;
+          if (workClock) clearInterval(workClock);
+          workingGroups.clear(); switchEpoch++;
+          if (cancelSwitchDialog) cancelSwitchDialog();
+          if (draftKeeper) draftKeeper.dispose();
+          composerLayout.destroy(); teamPanel.destroy(); navigation.destroy();
+          window.dinahChatText.releasePlace($('activity'));
+          if (window.dinahMediaViewer) window.dinahMediaViewer.releaseRoot(root);
+          document.removeEventListener('dinah:appearance-before', captureAppearance);
+          document.removeEventListener('dinah:appearance-change', restoreAppearance);
+          ['wheel', 'touchstart', 'keydown'].forEach(function (name) { $('activity').removeEventListener(name, cancelAppearanceAnchor); });
+          window.dinahRender.cancel(renderKey); window.dinahRender.cancel(drawUsage);
+          dirty.clear(); dirtyTools.clear(); dirtyGroups.clear(); dirtyPlans.clear(); renderReady = [];
+          if (unregisterCommands) { unregisterCommands(); unregisterCommands = null; }
+          listeners.forEach(function (stop) { if (stop) stop(); }); listeners = [];
+          window.dinahChatViewMedia.detach(root);
+          root.remove();
+        }
       };
+      if (prepared && active) adoptPrepared(S(active));
+      else if (prepared) { workspace = prepared.retained.workspace; restoreDraftState(prepared.retained.model.draft()); window.dinahChatViewMedia.prepare($('attachments'), prepared.retained.draftMedia); window.dinahChatViewMedia.adopt(root); }
+      prepared = null;
       chatControllers.set(key, controller);
       if (active) { var s = S(active); s.view = controller; $('logs').appendChild(s.log); }
       draftKeeper = window.dinahComposer.keeper(draftKey(), restoreDraft);
       loadSkills(); loadRecall(); loadAppletMentions();
       show(active);
+      if (reopenPosition) navigation.position(reopenPosition);
       return controller;
     }
     function markCurrentChat() {
@@ -4287,8 +4773,8 @@
           return { ready: Promise.resolve(), destroy: function () {} };
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
-        if (s && !s.info.open && !s.loading) s.restoring = true;
-        var controller = ensureChat(s);
+        if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
+        var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
         controller.attach(root, opts);
         /* The window is ready once the chat is attached and drawn. Restoring
            the chat, which may reconnect to the agent and replay its history,
@@ -4300,7 +4786,7 @@
       }
       // New Chat starts its chat in the workspace chosen in the Workspace
       // pane (setDraftWorkspace), so its window is that workspace's.
-      window.dinahWorkbench.register('chat', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, singleton: true, title: 'New Chat', glyph: 'comments', statuses: true, init: init, workspaceOf: function () { return window.dinahHost.workspaceId(); } });
+      window.dinahWorkbench.register('chat', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, singleton: true, title: 'New Chat', glyph: 'comments', statuses: true, prepare: prepareClosedChat, init: init, workspaceOf: function () { return window.dinahHost.workspaceId(); } });
       /* A chat is its session in its folder, however the folder is spelled:
          a small or a capital drive letter, or either slash, is the same
          folder, and two spellings gave one chat two windows and a pinned
@@ -4310,7 +4796,10 @@
       function chatIdentity(item) { return JSON.stringify([item.path, String(item.workspace || '').split(String.fromCharCode(92)).join('/').replace(/[/]+$/, '').toLowerCase()]); }
       // A chat restored behind other windows starts when it is seen, or in idle
       // time after the windows in sight.
-      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', statuses: true, init: init });
+      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', statuses: true, prepare: prepareClosedChat, init: init });
+      document.addEventListener('pudl:window-open', function (event) {
+        activatePreparedChat(event.target);
+      });
       /* A pinned button of a chat is the chat's, and a chat continued under
          a new session (a change of provider) is the same chat. A button
          pinned before the change kept the old session: it was not tied to
@@ -4365,6 +4854,10 @@
       if (!item || !pickedDocument) return;
       if (item.kind === 'editor' || /^content-/.test(item.kind) ? pickedDocument.draftId === item.path : item.workspace === pickedDocument.workspace && item.path === pickedDocument.path) pickDocument(null);
     });
+    document.addEventListener('pudl:window-closing', function (event) {
+      var item = window.dinahWorkbench.item(event.detail.key), session = item && item.kind === 'chat-session' && sessions[item.path];
+      if (session && session.view) session.view.beforeClose();
+    });
     function showChat() {
       var s = active && sessions[active];
       // A chat already in a window is shown there, whichever workspace its
@@ -4376,7 +4869,7 @@
     }
     // The open windows that show a chat.
     function chatWindowsFor(id) {
-      if (!window.pudlWindows) return [];
+      if (typeof window.pudlWindows?.state !== 'function') return [];
       return window.pudlWindows.state().open.filter(function (key) {
         var item = window.dinahWorkbench.item(key);
         return item && item.kind === 'chat-session' && item.path === id;
@@ -4385,15 +4878,19 @@
 
 
     function disposeChat(session) {
-      if (!session || !session.view) return;
+      if (!session) return;
+      if (!session.view) { session.closedView = null; return; }
+      var controller = session.view;
       const key = chatKey(session.id, session.info.cwd);
       window.pudlWindows.close(key);
-      session.view.dispose();
+      controller.dispose();
+      session.view = null; session.closedView = null;
       chatControllers.delete(key);
     }
     function setDraftWorkspace(path) {
       const chat = chatControllers.get('chat');
       if (chat) chat.setWorkspace(path);
+      else if (closedNewChat) closedNewChat.workspace = path;
     }
     function restorePreferences(state) {
       catalog = state.catalog || [];
@@ -4406,7 +4903,7 @@
       providerPins[defaultProvider] = pinned;
     }
     function restoreView() {
-      const frontItem = window.pudlWindows && window.dinahWorkbench.item(window.pudlWindows.state().top);
+      const frontItem = typeof window.pudlWindows?.state === 'function' && window.dinahWorkbench.item(window.pudlWindows.state().top);
       show(frontItem && frontItem.kind === 'chat-session' ? frontItem.path : null);
       setDraftWorkspace(adapter.workspace());
       chatControllers.forEach(chat => chat.updateDefaultProvider());
@@ -4415,9 +4912,9 @@
     }
     return {
       commandEnabled: id => !!currentChat()?.commandEnabled(id),
-      ensure: ensureChat, current: currentChat, active: () => active,
+      ensure: ensureChat, reduceClosed: reduceClosed, current: currentChat, active: () => active,
       // The chat whose window is in front and not minimized, for the Chat menu.
-      front: () => { const st = window.pudlWindows && window.pudlWindows.state(); return st && st.top && !st.min[st.top] ? frontChat() || null : null; },
+      front: () => { const st = typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state(); return st && st.top && !st.min[st.top] ? frontChat() || null : null; },
       providerName, frontProvider, defaultProvider: () => defaultProvider,
       chatWorking, backgroundWork, earlierSubagents,
       show, showChat, openSession, openSavedRecovery, reconnectChat, startNewChat, restartAgent, signIn: signInChatInFront,

@@ -179,6 +179,7 @@
     // A box that is gone, such as one whose chat or group was deleted,
     // drops its draft and saves no more.
     k.forget = function () { if (k.read) k.save(null); else forget(k.key); k.gone = true; };
+    k.dispose = function () { k.gone = true; document.removeEventListener('dinah:ui-state-restored', read); restore = null; };
     function read() {
       if (k.gone) return;
       k.read = true;
@@ -225,6 +226,12 @@
   function sizeWords(n) { return n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
   function attachments(o) {
     var c = {}, reading = 0;
+    /* A closing view hands pending reads to its DOM-free draft owner.
+       Replacing the whole adapter releases the old host and callbacks. */
+    c.retain = function (owner) {
+      if (!owner || typeof owner.get !== 'function' || owner.host) throw new Error('A retained draft needs an attachment owner without a view.');
+      o = owner;
+    };
     function alive() { return !o.alive || o.alive(); }
     function limit() { var l = o.limit ? o.limit() : null; return l && l.max > 0 ? l : null; }
     function counted() { return o.get().filter(function (a) { return a.kind === 'file'; }).length; }
@@ -235,6 +242,7 @@
     function refuse(name) { o.toast((name || 'The file') + ' was not attached. ' + limit().reason); }
     c.draw = function () {
       var host = o.host, list = o.get();
+      if (!host) return;
       host.innerHTML = '';
       host.hidden = list.length === 0;
       if (o.drawn) o.drawn();

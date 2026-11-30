@@ -105,7 +105,7 @@
       dropRows(id);
       var s = sessions[id];
       adapter.disposeChat(s);
-      if (s) s.log.remove();
+      if (s && s.log) s.log.remove();
       delete sessions[id]; window.dinahStateOrder.forget(id);
       // Its cards go with it, those about it and the recovery cards for it as their original chat.
       notices.list(function (e) { return (e.target && e.target.chat === id) || (e.data && e.data.lead === id); }).forEach(function (e) { notices.remove(e.id); });

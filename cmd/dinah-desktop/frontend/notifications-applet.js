@@ -496,7 +496,7 @@
        window in front, while this program's window is the active one and the
        saved layout is not being put back. Each conversation reports what it
        shows; only the report of the window in front is read. */
-    function topWindowKey() { return window.pudlWindows && window.pudlWindows.state().top || ''; }
+    function topWindowKey() { return typeof window.pudlWindows?.state === 'function' && window.pudlWindows.state().top || ''; }
     function looking() { return document.visibilityState === 'visible' && document.hasFocus() && !(window.dinahUIState && window.dinahUIState.isRestoring()); }
     function onScreen(message) {
       var shown = shownMessages.get(topWindowKey());

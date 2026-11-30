@@ -2,7 +2,7 @@
    retains the complete text for copy, export and provider context. */
 (function () {
   'use strict';
-  var limit = 16384, views = new WeakMap();
+  var limit = 16384, views = new WeakMap(), positions = new WeakMap();
   function boundary(text, index) {
     if (index > 0 && index < text.length && /[\uDC00-\uDFFF]/.test(text[index])) return index - 1;
     return index;
@@ -15,7 +15,8 @@
     if (text.length <= limit) { small(text, views.delete(el)); return; }
     var view = views.get(el);
     if (!view) {
-      view = { text: text, page: 0, tail: true };
+      var position = positions.get(el); positions.delete(el);
+      view = { text: text, page: position ? position.page : 0, tail: position ? position.tail : true };
       views.set(el, view); el.replaceChildren();
       var bar = document.createElement('span'); bar.className = 'bounded-text-controls';
       bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;white-space:normal';
@@ -48,5 +49,8 @@
     }
     paint();
   }
-  window.dinahBoundedText = { draw: draw };
+  window.dinahBoundedText = { draw: draw,
+    state: function (el) { var view = views.get(el); return view ? { page: view.page, tail: view.tail } : null; },
+    restore: function (el, position) { if (position) { views.delete(el); positions.set(el, { page: position.page, tail: position.tail }); } }
+  };
 })();
