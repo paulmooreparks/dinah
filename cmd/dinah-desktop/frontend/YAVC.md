@@ -1,7 +1,7 @@
 # yavc.app content release
 
 <!-- upstream-adoption:start -->
-The current applet release is v0.2.128. Its bundled PUDL version is 0.113.0; the host supplies 0.113.1.
+The current applet release is v0.2.129. Its bundled PUDL version is 0.114.0; the host supplies 0.114.0.
 
 Equal versions require identical PUDL bytes. A patch difference requires the same major and minor versions. Release provenance and attestation status are retained in `upstream-releases.json`; product checks and installation are separate.
 <!-- upstream-adoption:end -->
@@ -11,10 +11,10 @@ Equal versions require identical PUDL bytes. A patch difference requires the sam
 | Item | Value |
 | --- | --- |
 | Producer | https://github.com/paulmooreparks/yavc.app |
-| Release | v0.2.128, commit `394e53347ae2d001f7592716c8bc2081a07182aa`, [release](https://github.com/paulmooreparks/yavc.app/releases/tag/v0.2.128); GitHub attestation verified |
-| Manifest digest | `e1c7264c75e28a27e14ce88d8a00e9c2f615bb7bb51344e0c66ffe07fd6cf338` |
+| Release | v0.2.129, commit `3e50815e9f0d9f541b48b78afc30ba101b210f53`, [release](https://github.com/paulmooreparks/yavc.app/releases/tag/v0.2.129); GitHub attestation verified |
+| Manifest digest | `dcd770c766cf8f9669e8a91032398125b0fd152d574d437ef604faf8edd14dcf` |
 | Applets | Editor 46.37.67, Docs 1.37.69, Diagrams 0.46.17, Slides 0.65.12 |
-| PUDL | 0.113.0 at applet build; host 0.113.1 |
+| PUDL | 0.114.0 at applet build; host 0.114.0 |
 
 The release's own `manifest.json` is kept beside it. Dinah ships the release's `content/`, `support/` and `LICENSE`. It leaves out the release's `pudl/`, because the applets load Dinah's copy, and its demonstration hosts (`lab/`, `workspace-lab/`) with their `go.mod` and `go.sum`. `yavc_release_test.go` checks the aggregate digest, and the length and SHA-256 of every file, against Dinah's tree. The PUDL release in the table is compared with `pudl/VERSION`. Their major and minor versions must match. Equal versions also require every bundled PUDL file to match byte for byte; different patch versions do not use the applet release's PUDL hashes. Independent PUDL adoption still verifies the upstream distribution before replacement, and the editor and document smoke suites cover the temporary patch difference.
 

@@ -875,7 +875,7 @@
   },
   {
    "name": "PUDL, the Pleasantly Usable Design Language",
-   "version": "0.113.1",
+   "version": "0.114.0",
    "licence": "Apache-2.0",
    "where": "Bundled with the page",
    "notices": [
