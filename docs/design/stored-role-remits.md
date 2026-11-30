@@ -22,6 +22,10 @@ Legacy member-remit inserts and updates mirror nonempty explicit values into the
 
 The new edit transaction writes the independent record and any existing legacy member record together. Migration and compatibility mirroring use transactional SQL. Correctness does not depend on delete triggers firing for SQLite replacement operations.
 
+Permanent deletion of a bus session deletes its independent remit record in the same transaction. Soft removal retains the record for restoration.
+
+The concurrency argument uses SQLite's documented [single-writer transactions](https://www.sqlite.org/lang_transaction.html), with the bus's existing immediate transaction configuration. Compatibility writes use documented row-level [AFTER triggers](https://www.sqlite.org/lang_createtrigger.html) and primary-key [UPSERT](https://www.sqlite.org/lang_upsert.html). The tests record committed edits transactionally rather than inferring commit order from goroutine completion times.
+
 ## Inventory refresh
 
 Preparation reads explicit role remits in its existing bounded metadata transaction. Independent-root text counts toward the same 16 MiB aggregate text bound and 2,000-row collection bound. It does not open or decode history. A changed remit changes the projected metadata revision, so previously issued confirmation and read authority becomes stale under the existing contract.

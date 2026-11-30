@@ -13,6 +13,12 @@ type TemplatePreparationView struct {
 	Members    []TeamMember
 	Rooms      []Room
 	Allowances []TemplatePreparationAllowance
+	RoleRemits []TemplatePreparationRoleRemit
+}
+
+type TemplatePreparationRoleRemit struct {
+	Session string
+	Remit   string
 }
 
 type TemplatePreparationAllowance struct {
@@ -34,8 +40,9 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 	}
 	defer tx.Rollback()
 	checks := []string{
+		`SELECT count(*),coalesce(sum(length(CAST(r.session AS BLOB))+length(CAST(r.remit AS BLOB))),0) FROM team_role_remits r JOIN sessions s ON s.id=r.session AND s.removed_at IS NULL WHERE NOT EXISTS (SELECT 1 FROM team_members tm JOIN sessions parent ON parent.id=tm.lead AND parent.removed_at IS NULL WHERE tm.member=r.session)`,
 		`SELECT count(*),coalesce(sum(length(CAST(s.id AS BLOB))+length(CAST(s.workspace AS BLOB))+length(CAST(w.path AS BLOB))+length(CAST(w.name AS BLOB))+length(CAST(w.label AS BLOB))+length(CAST(s.title AS BLOB))+length(CAST(s.started_at AS BLOB))+length(CAST(s.last_seen AS BLOB))),0) FROM sessions s JOIN workspaces w ON w.key=s.workspace WHERE s.removed_at IS NULL`,
-		`SELECT count(*),coalesce(sum(length(CAST(tm.member AS BLOB))+length(CAST(tm.lead AS BLOB))+length(CAST(tm.since AS BLOB))+length(CAST(tm.remit AS BLOB))),0) FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL`,
+		`SELECT count(*),coalesce(sum(length(CAST(tm.member AS BLOB))+length(CAST(tm.lead AS BLOB))+length(CAST(tm.since AS BLOB))+length(CAST(coalesce((SELECT remit FROM team_role_remits WHERE session=tm.member),tm.remit) AS BLOB))),0) FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL`,
 		`SELECT count(*),coalesce(sum(length(CAST(name AS BLOB))+length(CAST(title AS BLOB))+length(CAST(lead AS BLOB))),0) FROM rooms`,
 		`SELECT count(*),coalesce(sum(length(CAST(rm.room AS BLOB))+length(CAST(rm.member_kind AS BLOB))+length(CAST(rm.member AS BLOB))),0) FROM room_members rm LEFT JOIN sessions s ON rm.member_kind='session' AND s.id=rm.member WHERE rm.member_kind='human' OR (s.id IS NOT NULL AND s.removed_at IS NULL)`,
 		`SELECT count(*),coalesce(sum(length(CAST(tb.lead AS BLOB))+length(CAST(tb.provider AS BLOB))),0) FROM team_budgets tb JOIN sessions s ON s.id=tb.lead AND s.removed_at IS NULL`,
@@ -50,6 +57,22 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 			return out, ErrPreparationMetadataLimit
 		}
 		total += size
+	}
+	remitRows, err := tx.QueryContext(ctx, `SELECT r.session,r.remit FROM team_role_remits r JOIN sessions s ON s.id=r.session AND s.removed_at IS NULL WHERE NOT EXISTS (SELECT 1 FROM team_members tm JOIN sessions parent ON parent.id=tm.lead AND parent.removed_at IS NULL WHERE tm.member=r.session) ORDER BY r.session`)
+	if err != nil {
+		return out, err
+	}
+	for remitRows.Next() {
+		var r TemplatePreparationRoleRemit
+		if err = remitRows.Scan(&r.Session, &r.Remit); err != nil {
+			remitRows.Close()
+			return out, err
+		}
+		out.RoleRemits = append(out.RoleRemits, r)
+	}
+	remitRows.Close()
+	if err = remitRows.Err(); err != nil {
+		return out, err
 	}
 	rows, err := tx.QueryContext(ctx, sessionSelect+` WHERE s.removed_at IS NULL ORDER BY s.id`)
 	if err != nil {
@@ -67,7 +90,7 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT tm.member,tm.lead,tm.since,tm.retired,tm.remit FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL ORDER BY tm.member`)
+	rows, err = tx.QueryContext(ctx, `SELECT tm.member,tm.lead,tm.since,tm.retired,coalesce((SELECT remit FROM team_role_remits WHERE session=tm.member),tm.remit) FROM team_members tm JOIN sessions m ON m.id=tm.member AND m.removed_at IS NULL JOIN sessions l ON l.id=tm.lead AND l.removed_at IS NULL ORDER BY tm.member`)
 	if err != nil {
 		return out, err
 	}

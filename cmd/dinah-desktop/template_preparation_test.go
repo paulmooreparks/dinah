@@ -111,6 +111,9 @@ func TestPreparationPageConfirmationRequiresExistingCapturedConsumer(t *testing.
 
 func TestPreparationTeamUsesStoredRemitsAndIgnoresHeartbeat(t *testing.T) {
 	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "sample.txt"), []byte("invented"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	a := onComputer(t, root)
 	a.settings.WorkspaceRecords = []WorkspaceRecord{{ID: "explicit", ExecutionPath: root, PrimarySourceID: "local", Sources: []WorkspaceSource{{ID: "local", Kind: "local-folder", Path: root}}}}
 	a.settings.BusSessions = map[string]string{"lead-chat": "private-lead", "member-chat": "private-member"}
@@ -144,6 +147,49 @@ func TestPreparationTeamUsesStoredRemitsAndIgnoresHeartbeat(t *testing.T) {
 	var problem *workspaceops.Problem
 	if !errors.As(err, &problem) || problem.Code != "missing_stored_remit" {
 		t.Fatalf("selection: %v", err)
+	}
+	metadata.RoleRemits = []bus.TemplatePreparationRoleRemit{{Session: "private-lead", Remit: "Explicit root remit"}}
+	refreshed, err := a.InventoryWorkspaceTemplate(templateprep.TemplateInventoryRequest{WorkspaceID: "explicit"})
+	if err != nil || len(refreshed.Teams) != 1 {
+		t.Fatalf("refreshed: %+v %v", refreshed, err)
+	}
+	for _, finding := range refreshed.Findings {
+		if finding.Code == "missing_stored_remit" {
+			t.Fatal("explicit root remit remained missing")
+		}
+	}
+	selected, err := a.InventoryWorkspaceTemplate(templateprep.TemplateInventoryRequest{WorkspaceID: "explicit", InventoryID: refreshed.InventoryID, Freshness: refreshed.Freshness, LeadHandle: refreshed.Teams[0].Handle})
+	if err != nil {
+		t.Fatalf("complete team refused: %v", err)
+	}
+	if len(refreshed.Files) == 0 {
+		t.Fatal("initial refreshed listing omitted the invented file")
+	}
+	selected, err = a.InventoryWorkspaceTemplate(templateprep.TemplateInventoryRequest{WorkspaceID: "explicit", InventoryID: selected.InventoryID, Freshness: selected.Freshness, PrepareFiles: []string{refreshed.Files[0].Handle}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports, owner, err := a.bindTemplatePreparation("remit-revalidation")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer owner.Shutdown(context.Background())
+	grant, err := a.ConfirmWorkspaceTemplateFileRead(templateprep.ConfirmWorkspaceTemplateFileReadRequest{Consumer: "remit-revalidation", WorkspaceID: "explicit", InventoryID: selected.InventoryID, Freshness: selected.Freshness, FileHandles: []string{selected.PreparedFiles[0].Handle}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	metadata.RoleRemits[0].Remit = "Revised root remit"
+	session, err := ports.Files.BeginWorkspaceTemplateFileRead(context.Background(), templateprep.BeginWorkspaceTemplateFileReadRequest{Grant: grant.Grant, WorkspaceID: "explicit", InventoryID: selected.InventoryID, Freshness: selected.Freshness})
+	if err != nil {
+		t.Fatal(err)
+	}
+	read, err := ports.Files.ReadWorkspaceTemplateFiles(context.Background(), session.Session, templateprep.ReadWorkspaceTemplateFilesRequest{WorkspaceID: "explicit", InventoryID: selected.InventoryID, Freshness: selected.Freshness, FileHandles: []string{selected.PreparedFiles[0].Handle}})
+	if err == nil && len(read.Findings) == 0 || len(read.Files) != 0 {
+		t.Fatal("remit edit retained old confirmed read authority")
+	}
+	changed, err := a.InventoryWorkspaceTemplate(templateprep.TemplateInventoryRequest{WorkspaceID: "explicit", InventoryID: selected.InventoryID, Freshness: selected.Freshness})
+	if err != nil || changed.Freshness == selected.Freshness {
+		t.Fatalf("remit edit did not refresh inventory: %v", err)
 	}
 }
 

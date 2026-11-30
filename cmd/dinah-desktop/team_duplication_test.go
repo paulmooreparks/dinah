@@ -370,7 +370,7 @@ func TestAnOldMembersRemitIsRecoveredFromItsStartBrief(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.Exec(`UPDATE team_members SET remit = ''`); err != nil {
+	if _, err := db.Exec(`UPDATE team_members SET remit = ''; DELETE FROM team_role_remits`); err != nil {
 		t.Fatal(err)
 	}
 	db.Close()
