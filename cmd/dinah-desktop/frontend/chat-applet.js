@@ -1009,20 +1009,20 @@
           } else if (record.type === 'arriving') {
             var msg = record.message || {};
             li.className = 'activity-row arriving-row' + (msg.decisionAnswer === true ? ' decision-answer-row' : msg.kind === 'host_result' ? ' host-result-row' : ''); li.dataset.arriving = String(record.messageId);
-            var card = document.createElement('section'); card.className = 'card arriving-card' + (msg.kind === 'host_result' && msg.decisionAnswer !== true ? ' host-result-card' : '');
+            let card = document.createElement('section'); card.className = 'card arriving-card' + (msg.kind === 'host_result' && msg.decisionAnswer !== true ? ' host-result-card' : '');
             if (msg.decisionAnswer === true) card.classList.add('decision-answer-card');
             card.innerHTML = '<div class="card-head"><span class="badge" data-state="waiting" title="Waiting to be delivered" aria-label="Waiting to be delivered">Waiting</span><span class="card-title arriving-heading"></span></div><div class="card-body msg-text arriving-text"></div>';
             card.querySelector('.arriving-heading').textContent = 'Arriving: message from ' + speakerName(msg.from) + (msg.workspace ? ' (workspace ' + msg.workspace + ')' : '') + (msg.group ? ', in the group ' + msg.group : '');
             card.querySelector('.arriving-text').textContent = msg.text || ''; li.replaceChildren(card); li._arrivingMessage = msg;
           } else if (record.type === 'arriving-more') {
-            li.className = 'activity-row arriving-row arriving-more'; var words = document.createElement('p'); words.className = 'activity-muted'; words.textContent = record.count === 1 ? 'One more message is waiting.' : record.count + ' more messages are waiting.'; li.replaceChildren(words);
+            li.className = 'activity-row arriving-row arriving-more'; let words = document.createElement('p'); words.className = 'activity-muted'; words.textContent = record.count === 1 ? 'One more message is waiting.' : record.count + ' more messages are waiting.'; li.replaceChildren(words);
           } else if (record.type === 'file') {
-            li.classList.add('file-row'); var words = document.createElement('span'); words.textContent = (record.subagent ? 'The subagent "' + (record.subagent.name || 'Subagent') + '" wrote ' : 'Wrote ') + record.path + ' (' + record.bytes + ' characters)'; li.appendChild(words);
+            li.classList.add('file-row'); let words = document.createElement('span'); words.textContent = (record.subagent ? 'The subagent "' + (record.subagent.name || 'Subagent') + '" wrote ' : 'Wrote ') + record.path + ' (' + record.bytes + ' characters)'; li.appendChild(words);
           } else if (record.type === 'subagent') {
             li.classList.add('subagent-row'); li.dataset.subagent = record.update.subagentSessionId;
             drawSubagentRow(li, s, subagentOf(s, record.update.subagentSessionId) || { id: record.update.subagentSessionId, name: record.update.name, task: record.update.task, state: 'running' });
           } else if (record.type === 'turn') {
-            li.classList.add('turn-row'); var words = document.createElement('span'); words.className = 'activity-muted';
+            li.classList.add('turn-row'); let words = document.createElement('span'); words.className = 'activity-muted';
             var name = providerName(sessionProvider(s)), reasons = { end_turn: name + ' finished its turn.', cancelled: 'You stopped the turn.', steered: 'You stopped the step to steer ' + name + '.', max_tokens: name + ' stopped at its output limit.', max_turn_requests: name + ' stopped at its limit of steps for one turn.', refusal: name + ' declined to go on.' };
             words.textContent = record.error ? 'The turn ended with an error: ' + record.error : reasons[record.stopReason] || 'The turn ended (' + record.stopReason + ').'; li.appendChild(words);
             var meta = []; if (record.seconds != null) meta.push(duration(record.seconds));
@@ -1032,7 +1032,7 @@
             if (!record.error && record.stopReason === 'max_turn_requests') { var button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm turn-continue'; button.textContent = 'Continue'; button.title = 'Ask ' + name + ' to keep going from where it stopped'; li.appendChild(button); }
           } else {
             li.className = record.type === 'provider-note' ? 'activity-row turn-row' : record.type === 'opening-note' ? 'activity-row turn-row opening-note' : 'activity-row turn-row status-row' + (record.kind === 'warning' ? ' status-warning' : '');
-            var text = document.createElement('span'); text.className = 'activity-muted'; text.textContent = record.text || ''; li.appendChild(text);
+            let text = document.createElement('span'); text.className = 'activity-muted'; text.textContent = record.text || ''; li.appendChild(text);
           }
         }
         if (record.needsDraw) {
@@ -4358,7 +4358,7 @@
         function capture(li, groupId) {
           if (li.classList.contains('trimmed-row')) return;
           if (li.classList.contains('work-group')) {
-            var groupId = 'group-' + (++serial), shell = li.cloneNode(true);
+            const groupId = 'group-' + (++serial), shell = li.cloneNode(true);
             shell.querySelector('.tool-group-list').replaceChildren();
             groups[groupId] = { html: shell.outerHTML, complete: !!li._complete, seconds: li._seconds, started: li._started };
             Array.from(li._list.children).forEach(function (child) { capture(child, groupId); });

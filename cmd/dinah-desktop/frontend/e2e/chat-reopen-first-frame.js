@@ -1,6 +1,6 @@
 // Product parity remains separate from the isolated preparation adapter.
 const fs = require('node:fs'), path = require('node:path');
-const { launch } = require('./lib/page');
+const { launch, OUT } = require('./lib/page');
 
 (async () => {
   const t = await launch({ app: () => ({ OpenSessionAt: async (cwd, sessionId) => ({ cwd, sessionId, provider: 'codex', open: true }) }) });
@@ -37,7 +37,8 @@ const { launch } = require('./lib/page');
     await p.waitForFunction(() => __parityFrames.length > 0);
     await t.settled();
     const result = await p.evaluate(() => { __parityRecording = false; return { before: __parityBefore, frames: __parityFrames }; });
-    fs.writeFileSync(path.join(__dirname, '../../../../review-artifacts/pudl-1dfaacaf-product-parity-' + (process.env.DINAH_REOPEN_ROUTE || 'link') + '.json'), JSON.stringify(result, null, 2));
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, 'pudl-1dfaacaf-product-parity-' + (process.env.DINAH_REOPEN_ROUTE || 'link') + '.json'), JSON.stringify(result, null, 2));
     t.ok('the first and every exposed product frame retain tool text and the complete draft', result.frames.every(value => JSON.stringify(value) === JSON.stringify(result.before)));
   } finally { await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

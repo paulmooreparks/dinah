@@ -1,5 +1,5 @@
 // This hidden fixture records the public route by which a closed chat reopens.
-const { launch } = require('./lib/page');
+const { launch, OUT } = require('./lib/page');
 const fs = require('node:fs'), path = require('node:path');
 (async () => {
   const t = await launch({ app: () => ({ OpenSessionAt: async (cwd, sessionId) => ({ cwd, sessionId, provider: 'codex', open: true }) }) });
@@ -31,7 +31,8 @@ const fs = require('node:fs'), path = require('node:path');
     await t.page.waitForFunction(key => window.pudlWindows && pudlWindows.state().open.includes(key), key);
     await t.settled();
     const result = await t.page.evaluate(key => ({ ...__routeAudit, open: pudlWindows.state().open.includes(key), seen: pudlWindows.seen(key), address: location.search }), key);
-    fs.writeFileSync(path.join(__dirname, '../../../../review-artifacts/reopen-route-audit-' + (process.env.DINAH_REOPEN_ROUTE || 'link') + '.json'), JSON.stringify(result, null, 2) + '\n');
+    fs.mkdirSync(OUT, { recursive: true });
+    fs.writeFileSync(path.join(OUT, 'reopen-route-audit-' + (process.env.DINAH_REOPEN_ROUTE || 'link') + '.json'), JSON.stringify(result, null, 2) + '\n');
     t.ok('the address route reopens the closed fixture chat', result.open && result.seen);
     t.ok('the audit captures the reopen call path', result.events.length > 0);
     console.log(JSON.stringify(result));
