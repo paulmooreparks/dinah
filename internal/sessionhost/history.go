@@ -409,6 +409,8 @@ type toolRow struct {
 	content       []string
 	outputBytes   int
 	contentParts  int
+	// shared says content[0] may point into a row text (shareContent).
+	shared bool
 }
 
 // RecordSnapshotToolLocked keeps one row per call. The local Codex adapter
@@ -477,7 +479,38 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 		text += fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", total-maxConversationToolText)
 	}
 	tr.Messages[r.index].Text = text
+	r.shareContent(text)
 }
+
+// shareContent points the call's kept output prefix into the row text that
+// was just saved when the text contains the prefix unchanged, so the history
+// holds one copy of each call's output instead of two. Strings are immutable,
+// so the prefix keeps the same value; only its storage changes. Text that was
+// redacted or cut inside the prefix does not contain it, and the prefix then
+// keeps its own copy as before, so it never keeps an older row text alive.
+func (r *toolRow) shareContent(text string) {
+	if !shareToolOutput || len(r.content) != 1 || r.content[0] == "" {
+		return
+	}
+	at := 0
+	if r.title != "" {
+		at += len(r.title) + 1
+	}
+	if r.status != "" {
+		at += len("Status: ") + len(r.status) + 1
+	}
+	if end := at + len(r.content[0]); end <= len(text) && text[at:end] == r.content[0] {
+		r.content[0], r.shared = text[at:end], true
+		return
+	}
+	if r.shared {
+		r.content[0], r.shared = strings.Clone(r.content[0]), false
+	}
+}
+
+// shareToolOutput lets the tests compare every row against the separate
+// copies the history kept before shareContent.
+var shareToolOutput = true
 
 func (r *toolRow) text() string {
 	var lines []string
@@ -629,6 +662,7 @@ func (h *History) rewriteToolRow(tr *Transcript, r *toolRow) {
 		text += fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", total-maxConversationToolText)
 	}
 	tr.Messages[r.index].Text = text
+	r.shareContent(text)
 }
 
 func (h *History) RecordImageLocked(replay bool, id string, image acp.ContentBlock) {
