@@ -80,10 +80,10 @@ func (b *Bus) InTree(ctx context.Context, root, session string) (bool, error) {
 	}
 }
 
-// Remit is the remit kept for a member, or "" for a chat that has none.
+// Remit is the explicit remit kept for a nonremoved role, or "" when absent.
 func (b *Bus) Remit(ctx context.Context, member string) (string, error) {
 	var remit string
-	err := b.db.QueryRowContext(ctx, `SELECT remit FROM team_members WHERE member = ?`, member).Scan(&remit)
+	err := b.db.QueryRowContext(ctx, `SELECT r.remit FROM team_role_remits r JOIN sessions s ON s.id=r.session AND s.removed_at IS NULL WHERE r.session = ?`, member).Scan(&remit)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", nil
 	}
@@ -129,7 +129,7 @@ func (b *Bus) StartBrief(ctx context.Context, lead, member string) (brief Assign
 
 // TeamMembers are the chats a lead leads, in the order they joined, retired ones too.
 func (b *Bus) TeamMembers(ctx context.Context, lead string) ([]TeamMember, error) {
-	rows, err := b.db.QueryContext(ctx, `SELECT member, lead, since, retired, remit FROM team_members WHERE lead = ? AND EXISTS (SELECT 1 FROM sessions WHERE id=member AND removed_at IS NULL) AND EXISTS (SELECT 1 FROM sessions WHERE id=lead AND removed_at IS NULL) ORDER BY rowid`, lead)
+	rows, err := b.db.QueryContext(ctx, `SELECT member, lead, since, retired, coalesce((SELECT remit FROM team_role_remits WHERE session=member),remit) FROM team_members WHERE lead = ? AND EXISTS (SELECT 1 FROM sessions WHERE id=member AND removed_at IS NULL) AND EXISTS (SELECT 1 FROM sessions WHERE id=lead AND removed_at IS NULL) ORDER BY rowid`, lead)
 	if err != nil {
 		return nil, err
 	}
@@ -326,10 +326,10 @@ func (b *Bus) assignLead(t *sql.Tx, member, lead string) (string, error) {
 	}
 	// A member moved to another lead keeps its remit, which says what it is for and not whom it reports to.
 	var remit string
+	if err := t.QueryRow(`SELECT coalesce((SELECT remit FROM team_role_remits WHERE session=?),'')`, member).Scan(&remit); err != nil {
+		return "", err
+	}
 	if previous != "" {
-		if err := t.QueryRow(`SELECT remit FROM team_members WHERE member = ?`, member).Scan(&remit); err != nil {
-			return "", err
-		}
 		if err := b.leaveTeamGroup(t, member, previous); err != nil {
 			return "", err
 		}

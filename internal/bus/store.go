@@ -428,6 +428,9 @@ func upgrade(db *sql.DB) error {
 	if err := upgradeStatusQueries(db); err != nil {
 		return err
 	}
+	if err := migrateRoleRemits(db); err != nil {
+		return err
+	}
 	// Version zero rows contain bearer tokens. Invalidate them instead of
 	// converting copied plaintext credentials into valid hashes.
 	if _, err := db.Exec(`DELETE FROM web_sessions WHERE token_version != 1`); err != nil {

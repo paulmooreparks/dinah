@@ -27,6 +27,9 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 		children[row.Lead] = append(children[row.Lead], row.Session)
 		remits[row.Session] = row.Remit
 	}
+	for _, row := range metadata.RoleRemits {
+		remits[row.Session] = row.Remit
+	}
 	for lead := range children {
 		sort.Strings(children[lead])
 	}

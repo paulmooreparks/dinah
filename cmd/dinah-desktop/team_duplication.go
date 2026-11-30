@@ -103,10 +103,8 @@ func (a *App) teamDescribeHandler(ctx context.Context, input string) (applet.Res
 			return err
 		}
 		m := bus.TeamMember{Session: rootBus, Lead: lead, Retired: retired}
-		if lead != "" {
-			if remit, err := b.Remit(ctx, rootBus); err == nil {
-				m.Remit = remit
-			}
+		if remit, err := b.Remit(ctx, rootBus); err == nil {
+			m.Remit = remit
 		}
 		root = a.describeNode(ctx, b, m, map[string]bool{rootBus: true})
 		return nil
@@ -125,6 +123,9 @@ func (a *App) describeNode(ctx context.Context, b *bus.Bus, m bus.TeamMember, se
 	if m.Lead != "" {
 		n.Lead = a.chatOfBus(m.Lead)
 		n.Remit, n.RemitSource = a.memberRemit(ctx, b, m)
+	}
+	if m.Lead == "" && strings.TrimSpace(m.Remit) != "" {
+		n.Remit, n.RemitSource = m.Remit, "kept"
 	}
 	if s, err := b.Session(ctx, m.Session); err == nil {
 		n.Workspace, n.WorkspaceName = s.WorkspacePath, s.WorkspaceLabel
