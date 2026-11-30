@@ -37,6 +37,9 @@ func TestPreparationMetadataNeedsNoMessageTables(t *testing.T) {
 	if len(got.Sessions) != 2 || len(got.Members) != 1 || got.Members[0].Remit != "Stored remit" {
 		t.Fatalf("metadata: %+v", got)
 	}
+	if len(got.Rooms) != 1 || got.Rooms[0].Budget != NoTurnBudget {
+		t.Fatalf("group budget changed: %+v", got.Rooms)
+	}
 }
 
 func TestPreparationMetadataCollectionBoundary(t *testing.T) {

@@ -103,7 +103,7 @@ func (s *Service) enter(caller context.Context) (context.Context, func(), error)
 	}, nil
 }
 
-func (s *Service) Shutdown(ctx context.Context) error {
+func (s *Service) CloseAdmission() {
 	s.mu.Lock()
 	if !s.closed {
 		s.closed = true
@@ -113,6 +113,10 @@ func (s *Service) Shutdown(ctx context.Context) error {
 		}
 	}
 	s.mu.Unlock()
+}
+
+func (s *Service) Shutdown(ctx context.Context) error {
+	s.CloseAdmission()
 	select {
 	case <-s.joined:
 		s.mu.Lock()

@@ -252,6 +252,7 @@ type App struct {
 	serviceChats        serviceChatState
 	taskQuestions       taskQuestionState
 	workspaceOperations workspaceOperationState
+	templatePreparation templatePreparationState
 
 	// notices are the operating system's notifications (host_notices.go).
 	notices hostNotices
@@ -394,7 +395,12 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
-	a.closeTaskServices()
+	if !a.closeTaskServices() && !a.closeTaskServices() {
+		// Both attempts own fresh cleanup contexts. Keep the failed Window
+		// and shared dependencies intact if cleanup still cannot join.
+		logf("core", "error", "shared teardown remains pending after retry")
+		return
+	}
 	a.taskServices.mu.Lock()
 	hadTaskHost := a.taskServices.host != nil
 	a.taskServices.mu.Unlock()

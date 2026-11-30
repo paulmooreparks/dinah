@@ -51,12 +51,14 @@ func (s *Service) RegisterConsumer(name string) (TemplatePreparationFiles, error
 	return preparationFiles{service: s, owner: c}, nil
 }
 
-func (s *Service) CloseConsumer(ctx context.Context, name string) error {
+// CloseConsumerAdmission revokes authority and cancels calls without waiting.
+// Trusted composition closes all owners before joining any of them.
+func (s *Service) CloseConsumerAdmission(name string) {
 	s.mu.Lock()
+	defer s.mu.Unlock()
 	c := s.consumers[name]
 	if c == nil {
-		s.mu.Unlock()
-		return workspaceops.ErrNotAuthorized
+		return
 	}
 	if !c.closed {
 		c.closed = true
@@ -75,7 +77,16 @@ func (s *Service) CloseConsumer(ctx context.Context, name string) error {
 			delete(s.sessions, token)
 		}
 	}
+}
+
+func (s *Service) CloseConsumer(ctx context.Context, name string) error {
+	s.CloseConsumerAdmission(name)
+	s.mu.Lock()
+	c := s.consumers[name]
 	s.mu.Unlock()
+	if c == nil {
+		return workspaceops.ErrNotAuthorized
+	}
 	select {
 	case <-c.joined:
 		return nil

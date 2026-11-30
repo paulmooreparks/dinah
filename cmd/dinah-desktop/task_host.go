@@ -114,7 +114,7 @@ func (a *App) startTaskServices() error {
 			a.serviceChats.mu.Lock()
 			a.serviceChats.window = chats
 			a.serviceChats.mu.Unlock()
-			window, err = services.NewWindowWithChats(h, chats)
+			window, err = services.NewWindowWithPreparation(h, chats, a.bindTemplatePreparation)
 		}
 		a.taskServices.mu.Lock()
 		a.taskServices.host = h
@@ -127,12 +127,19 @@ func (a *App) startTaskServices() error {
 	return a.taskServices.err
 }
 
-func (a *App) closeTaskServices() {
+func (a *App) closeTaskServices() bool {
+	a.closeTemplatePreparationAdmission()
 	a.taskServices.mu.Lock()
 	h, w := a.taskServices.host, a.taskServices.window
 	a.taskServices.mu.Unlock()
 	if h == nil {
-		return
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := a.joinTemplatePreparation(ctx); err != nil {
+			logf("core", "error", "preparation calls did not finish: %v", err)
+			return false
+		}
+		return true
 	}
 	h.CloseAdmission()
 	// The chat port closes its admission and cancels its running turns
@@ -147,23 +154,33 @@ func (a *App) closeTaskServices() {
 	defer cancel()
 	if err := w.Shutdown(ctx); err != nil {
 		logf("core", "error", "task services did not finish checkpointing: %v", err)
+		// Retain the Window and its dependencies for another cleanup attempt.
+		return false
+	}
+	if err := a.joinTemplatePreparation(ctx); err != nil {
+		logf("core", "error", "preparation calls did not finish: %v", err)
+		return false
 	}
 	if err := chats.Shutdown(ctx); err != nil {
 		logf("core", "error", "service chat calls did not finish: %v", err)
+		return false
 	}
 	a.closeServiceChats()
 	if err := h.Shutdown(ctx); err != nil {
 		logf("core", "error", "task receipt cleanup did not settle: %v", err)
+		return false
 	}
 	a.taskServices.mu.Lock()
 	interests := make([]func(), 0, len(a.taskServices.interests))
 	for _, release := range a.taskServices.interests {
 		interests = append(interests, release)
 	}
+	a.taskServices.interests = nil
 	a.taskServices.mu.Unlock()
 	for _, release := range interests {
 		release()
 	}
+	return true
 }
 
 func (a *App) taskRecordPort(service string) (services.TaskRecords, error) {

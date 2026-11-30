@@ -75,14 +75,14 @@ func (b *Bus) TemplatePreparationMetadata(ctx context.Context) (TemplatePreparat
 	if err = rows.Err(); err != nil {
 		return out, err
 	}
-	rows, err = tx.QueryContext(ctx, `SELECT name,title,lead FROM rooms ORDER BY name`)
+	rows, err = tx.QueryContext(ctx, `SELECT name,title,lead,turn_budget FROM rooms ORDER BY name`)
 	if err != nil {
 		return out, err
 	}
 	positions := map[string]int{}
 	for rows.Next() {
 		var v Room
-		if err = rows.Scan(&v.Name, &v.Title, &v.Lead); err != nil {
+		if err = rows.Scan(&v.Name, &v.Title, &v.Lead, &v.Budget); err != nil {
 			rows.Close()
 			return out, err
 		}

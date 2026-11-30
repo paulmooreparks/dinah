@@ -70,6 +70,8 @@ var pageMethods = func() map[string]pageMethodClass {
  ChatHistory ChatImageInput ChatWindows HostLocale ModelPrices Notifications
  InstalledPackages OldAttachments PlanPackages PlanPersonalPackages PlanRemovePackages PlanWorkspaceExport PlanWorkspaceImport RestartToUpdate PauseAndRestart`)
 	list(pageQuery, `PlanWorkspaceOperation ReadWorkspaceOperation ListWorkspaceOperations ValidateWorkspaceTemplate`)
+	list(pageQuery, `InventoryWorkspaceTemplate BeginWorkspaceTemplateFileRead ReadWorkspaceTemplateFiles`)
+	list(pageWork, `ConfirmWorkspaceTemplateFileRead`)
 	list(pageWork, `BeginWorkspaceOperation StopWorkspaceOperation ResumeWorkspaceOperation
  AcknowledgeMention
  ApplyOrgChartAction RemoveChats RestoreRemovedChat DeleteRemovedChat EmptyChatRecycleBin
