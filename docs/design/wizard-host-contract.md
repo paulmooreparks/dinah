@@ -440,6 +440,16 @@ ListingIncluded distinguishes a listing update from an omitted listing. When it 
 
 Arrays remain present even when empty. FolderRevision is always present. A changed source/team selection may therefore update Sources, Team and Freshness without changing the listing the person was browsing. These rules replace the earlier cursor binding to the selected source and lead; they add no filesystem watch or remote source check. Verification must cover selection changes during paging, preparation-only responses, empty replacement pages, changed content under a stable item ID, stale and foreign cursors, and replacement inventories refusing old handles.
 
+### Inventory Selection Updates
+
+The preparation implementation uses the following selection semantics for an existing inventory. A non-null SourceHandles array replaces the complete source selection and LeadHandle together. An empty array clears the source selection, and an empty LeadHandle in that same update clears the selected lead. The host validates and applies this combined update atomically.
+
+Omitted or null SourceHandles preserves the existing source selection. With that omission, a nonempty LeadHandle changes only the lead, while an empty or omitted LeadHandle preserves it. Paging and preparation calls that omit both selection fields preserve the complete selection. To clear only the lead, the caller resubmits the current source set with an empty LeadHandle.
+
+For example, `{"sourceHandles":[],"leadHandle":""}` clears both selections, `{"leadHandle":"lead-handle"}` changes only the lead, and `{"prepareFiles":["file-handle"]}` preserves both selections while preparing the named file. These examples omit the required workspace, inventory and freshness fields for readability. A Go request encoder preserves non-nil empty source slices as explicit JSON arrays despite the field's omitempty tag; nil remains omitted. Tests exercise actual encoding and decoding of omitted, null, empty and populated arrays.
+
+Only an effective selection change creates a new Freshness value. It preserves FolderRevision, stable candidate identities and a valid FolderCursor under the listing-continuity rules above. This clarification changes no frozen request fields or types.
+
 ### Selected File Read
 
 ```go
@@ -614,10 +624,25 @@ The review reaches the page through the existing service result path:
 
 A plan token identifies a reviewed package and choices; it supplies no execution authority. The Go caller's context carries cancellation only and is never promoted into the private person context. The host also cancels planning when its window closes. The trusted page path remains the accepted authority boundary; this interface makes no claim to distinguish a physical click from page automation.
 
+The shared operation service admits at most four planning calls at once across page and Go consumers. A further call receives planning_busy and may retry after active work finishes. This bound also applies to packages at or below 16 MiB; packages above that threshold require one of the two additional large-plan slots specified by the admission addendum. No unbounded waiting queue is created.
+
 Errors use the existing operation Problem codes and public error filtering, including invalid_target and invalid_package. Closing the bound window returns not_authorized before starting a new plan. The implementation gate covers the binary Go path, equivalent page and Go reviews for the same inputs and state, malformed and oversized packages, target normalization, retained-byte independence, cancellation, window closure, token expiry and refusal of execution without the person path. Returned tokens must resolve in the same operation service that receives the page's later Begin or Resume.
 
 This addition is estimated at less than one focused working hour because the planner, review cache and service-result transport already exist. Stage A's handed-over implementation is unchanged. The preparation handoff remains 1 December 2026 at about 18:45 Singapore time, followed by Stage B on 2 December at about 20:45. Any implementation finding that threatens those dates is reported immediately.
 
+### Portable Team Allowance Sets
+
+Dinah Team Lead decided this addition on 30 November 2026. Each object in TemplateTeam.Budgets has the following shape:
+
+```json
+{"lead":"lead-role","allowances":[{"provider":"example-provider","allowance":10}]}
+```
+
+The lead resolves to a portable role ID in the same template. Providers are unique within each allowance set. Each allowance is a required nonnegative whole count, including zero, in that provider's effective unit when applied. An empty allowances array represents an empty set. The portable object contains no machine-local chat ID or stored provider unit. Unknown fields in this frozen allowance object are refused, rather than preserved as opaque runtime metadata. Availability of a provider remains a separate planning finding.
+
+The shared decoder accepts the valid object above when lead-role exists. Its negative fixtures include an unknown lead, duplicate providers within the set, a negative count, a fractional count, a missing count, a stored unit and a machine-local chat identity. Each fixture is rejected by the decoder. The previous test-only amount field established no public allowance schema and is replaced by this explicit object.
+
+For a team-level inventory finding, Finding.ItemID equals that team's Team.Handle, including when the team is invalid and has no Team body. This is private picker state. The handle is opaque, valid only in the issuing inventory candidate revision, and never derived from a chat or session ID. Selecting an invalid handle is refused with that team's own finding. A replacement candidate revision invalidates the old handles. Team titles are never identity. The same-title fixture contains two invalid teams and verifies row-specific findings and refusal for both.
 
 ## Template Package Admission Limits
 

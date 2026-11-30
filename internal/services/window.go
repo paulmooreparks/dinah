@@ -45,7 +45,7 @@ var windowPresentations = map[string]WindowPresentation{}
 func HasWindowServices() bool {
 	mu.RLock()
 	defer mu.RUnlock()
-	return len(windowFactories) > 0 || len(chatWindowFactories) > 0
+	return len(windowFactories) > 0 || len(chatWindowFactories) > 0 || len(preparationWindowFactories) > 0
 }
 
 // RegisterChatWindow registers a window service whose factory receives the
@@ -66,7 +66,7 @@ func RegisterChatWindow(name, displayName string, pages []string, make ChatWindo
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil {
+	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil || preparationWindowFactories[name] != nil {
 		panic("services: service registered twice: " + name)
 	}
 	chatWindowFactories[name] = make
@@ -91,7 +91,7 @@ func RegisterWindowNamed(name, displayName string, pages []string, make WindowFa
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil {
+	if registry[name] != nil || windowFactories[name] != nil || chatWindowFactories[name] != nil || preparationWindowFactories[name] != nil {
 		panic("services: service registered twice: " + name)
 	}
 	windowFactories[name] = make
@@ -99,13 +99,18 @@ func RegisterWindowNamed(name, displayName string, pages []string, make WindowFa
 }
 
 type Window struct {
-	mu           sync.Mutex
-	services     map[string]Service
-	records      map[string]TaskRecords
-	presenters   map[string]TaskPresenter
-	display      map[string]WindowPresentation
-	participants []Participant
-	closed       bool
+	mu                 sync.Mutex
+	services           map[string]Service
+	records            map[string]TaskRecords
+	presenters         map[string]TaskPresenter
+	display            map[string]WindowPresentation
+	participants       []Participant
+	preparationOwners  []PreparationOwner
+	closed             bool
+	cleanupRunning     chan struct{}
+	cleanupDone        bool
+	ownersJoined       int
+	participantsJoined int
 }
 
 // NewWindow constructs instances without exposing the root task host to a service.
@@ -236,17 +241,60 @@ func (w *Window) Shutdown(ctx context.Context) error {
 	if w == nil {
 		return nil
 	}
-	w.mu.Lock()
-	if w.closed {
-		w.mu.Unlock()
-		return nil
+	for {
+		w.mu.Lock()
+		if w.cleanupDone {
+			w.mu.Unlock()
+			return nil
+		}
+		if running := w.cleanupRunning; running != nil {
+			w.mu.Unlock()
+			select {
+			case <-running:
+				continue
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		break
 	}
+	first := !w.closed
 	w.closed = true
+	w.cleanupRunning = make(chan struct{})
 	participants := append([]Participant(nil), w.participants...)
+	owners := append([]PreparationOwner(nil), w.preparationOwners...)
 	w.mu.Unlock()
-	var errs []error
-	for _, p := range participants {
-		errs = append(errs, p.Shutdown(ctx))
+	defer func() {
+		w.mu.Lock()
+		close(w.cleanupRunning)
+		w.cleanupRunning = nil
+		w.mu.Unlock()
+	}()
+	if first {
+		for _, owner := range owners {
+			owner.CloseAdmission()
+		}
 	}
-	return errors.Join(errs...)
+	for w.ownersJoined < len(owners) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := owners[w.ownersJoined].Shutdown(ctx); err != nil {
+			return err
+		}
+		w.ownersJoined++
+	}
+	for w.participantsJoined < len(participants) {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		if err := participants[w.participantsJoined].Shutdown(ctx); err != nil {
+			return err
+		}
+		w.participantsJoined++
+	}
+	w.mu.Lock()
+	w.cleanupDone = true
+	w.mu.Unlock()
+	return nil
 }

@@ -50,7 +50,7 @@ func Register(name string, s Service) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if _, taken := registry[name]; taken || windowFactories[name] != nil || chatWindowFactories[name] != nil {
+	if _, taken := registry[name]; taken || windowFactories[name] != nil || chatWindowFactories[name] != nil || preparationWindowFactories[name] != nil {
 		panic("services: service registered twice: " + name)
 	}
 	registry[name] = s
@@ -76,6 +76,9 @@ func Names() []string {
 		out = append(out, name)
 	}
 	for name := range chatWindowFactories {
+		out = append(out, name)
+	}
+	for name := range preparationWindowFactories {
 		out = append(out, name)
 	}
 	sort.Strings(out)

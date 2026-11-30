@@ -112,11 +112,21 @@ func normalizeWorkspaceOperation(req workspaceops.PlanRequest) (workspaceops.Pla
 // product service can manufacture the private person context used by Begin and
 // Resume. The review token is checked independently by the operation service.
 func (a *App) PlanWorkspaceOperation(in WorkspaceOperationRequest) (workspaceops.Review, error) {
-	req, err := normalizeWorkspaceOperation(in.PlanRequest)
+	return a.planWorkspaceOperation(a.workspaceOperationContext(false), in.PlanRequest, in.Package)
+}
+
+func (a *App) planWorkspaceOperation(ctx context.Context, request workspaceops.PlanRequest, data []byte) (workspaceops.Review, error) {
+	if err := ctx.Err(); err != nil {
+		return workspaceops.Review{}, err
+	}
+	req, err := normalizeWorkspaceOperation(request)
 	if err != nil {
 		return workspaceops.Review{}, &workspaceops.Problem{Code: "invalid_target", Reason: err.Error()}
 	}
-	result, err := a.operationService().Plan(a.workspaceOperationContext(false), req, in.Package)
+	result, err := a.operationService().Plan(ctx, req, data)
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return result, err
+	}
 	return result, workspaceops.PublicError(err)
 }
 func (a *App) BeginWorkspaceOperation(id, digest, confirmation string) (workspaceops.View, error) {

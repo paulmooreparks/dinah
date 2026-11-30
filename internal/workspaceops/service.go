@@ -59,18 +59,23 @@ type savedPlan struct {
 type reviewedPlan struct {
 	savedPlan
 	expires time.Time
+	bytes   int64
 }
 
 type Service struct {
-	journal Journal
-	ports   Ports
-	mu      sync.Mutex
-	reviews map[string]reviewedPlan
-	key     []byte
+	journal       Journal
+	ports         Ports
+	mu            sync.Mutex
+	reviews       map[string]reviewedPlan
+	key           []byte
+	retainedBytes int64
+	reviewLimit   int64
+	largePlans    int
+	activePlans   int
 }
 
 func NewService(dir string, ports Ports) *Service {
-	return &Service{journal: Journal{Dir: dir}, ports: ports, reviews: map[string]reviewedPlan{}, key: []byte(rand.Text())}
+	return &Service{journal: Journal{Dir: dir}, ports: ports, reviews: map[string]reviewedPlan{}, key: []byte(rand.Text()), reviewLimit: 512 << 20}
 }
 
 func decodePackage(data []byte) (*workspaces.TemplatePackage, error) {
@@ -81,11 +86,46 @@ func decodePackage(data []byte) (*workspaces.TemplatePackage, error) {
 }
 
 func (s *Service) Plan(ctx context.Context, req PlanRequest, data []byte) (Review, error) {
+	if err := ctx.Err(); err != nil {
+		return Review{}, err
+	}
+	if err := workspaces.CheckTemplatePackageSize(len(data)); err != nil {
+		return Review{}, &Problem{Code: "encoded_package_limit", Reason: err.Error()}
+	}
+	s.mu.Lock()
+	large := len(data) > 16<<20
+	if s.activePlans >= 4 {
+		s.mu.Unlock()
+		return Review{}, &Problem{Code: "planning_busy", Reason: "Four workspace plans are in progress. Retry when one finishes."}
+	}
+	if large {
+		if s.largePlans >= 2 {
+			s.mu.Unlock()
+			return Review{}, &Problem{Code: "large_plan_busy", Reason: "Two large template plans are in progress. Retry when one finishes."}
+		}
+		s.largePlans++
+	}
+	s.activePlans++
+	s.mu.Unlock()
+	defer func() {
+		s.mu.Lock()
+		s.activePlans--
+		if large {
+			s.largePlans--
+		}
+		s.mu.Unlock()
+	}()
 	if s.ports.Observe == nil {
 		return Review{}, errors.New("workspace planning is unavailable")
 	}
+	// The caller keeps its input immutable until return. Admission precedes this copy.
+	data = append([]byte(nil), data...)
 	pkg, err := decodePackage(data)
 	if err != nil {
+		var limit *workspaces.TemplateLimitError
+		if errors.As(err, &limit) {
+			return Review{}, &Problem{Code: limit.Code, Reason: limit.Reason}
+		}
 		return Review{}, &Problem{Code: "invalid_package", Reason: err.Error()}
 	}
 	p, err := s.build(ctx, req, pkg)
@@ -93,25 +133,36 @@ func (s *Service) Plan(ctx context.Context, req PlanRequest, data []byte) (Revie
 		return Review{}, err
 	}
 	token := rand.Text()
-	bundle := reviewedPlan{savedPlan: savedPlan{Version: 1, Plan: p, Package: append([]byte(nil), data...)}, expires: time.Now().Add(5 * time.Minute)}
-	encoded, err := json.Marshal(bundle.savedPlan)
+	encoded, err := json.Marshal(p)
 	if err != nil {
 		return Review{}, err
 	}
-	if err = json.Unmarshal(encoded, &bundle.savedPlan); err != nil {
+	var cached Plan
+	if err = json.Unmarshal(encoded, &cached); err != nil {
 		return Review{}, err
 	}
+	bundle := reviewedPlan{savedPlan: savedPlan{Version: 1, Plan: cached, Package: data}, expires: time.Now().Add(5 * time.Minute), bytes: int64(len(data)) + int64(len(encoded))}
 	s.mu.Lock()
 	for key, old := range s.reviews {
 		if time.Now().After(old.expires) {
+			s.retainedBytes -= old.bytes
 			delete(s.reviews, key)
 		}
 	}
 	if len(s.reviews) >= 64 {
 		s.mu.Unlock()
-		return Review{}, errors.New("too many pending workspace plans")
+		return Review{}, &Problem{Code: "review_budget_exceeded", Reason: "There are 64 pending workspace reviews. Retry after reviews expire."}
+	}
+	if bundle.bytes > s.reviewLimit-s.retainedBytes {
+		s.mu.Unlock()
+		return Review{}, &Problem{Code: "review_budget_exceeded", Reason: "Pending template reviews fill the 512 MiB review budget. Retry after reviews expire."}
+	}
+	if err := ctx.Err(); err != nil {
+		s.mu.Unlock()
+		return Review{}, err
 	}
 	s.reviews[token] = bundle
+	s.retainedBytes += bundle.bytes
 	s.mu.Unlock()
 	// Detach the representation from the cached review's maps and slices.
 	b, _ := json.Marshal(p)
