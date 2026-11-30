@@ -75,6 +75,8 @@ type App struct {
 	refused              refusedCalls
 	diagnosticsMu        sync.Mutex
 	profileMu            sync.Mutex
+	membershipIndex      *logicalMembershipIndex
+	membershipStamp      string
 	profileServer        *desktopprofile.Server
 	profileClosed        bool
 	diagnosticsNext      time.Time
@@ -178,9 +180,10 @@ type App struct {
 	busService *bushost.Service
 	// personMu guards the person's chosen name, kept in the bus and read
 	// from it once (person_name.go).
-	personMu     sync.Mutex
-	personLoaded bool
-	personChosen string
+	personMu       sync.Mutex
+	personLoaded   bool
+	personChosen   string
+	personIdentity atomic.Int64
 	// devinPrices are Devin's model prices, read from its command line
 	// (devin_prices.go).
 	devinPrices devinPriceCache
@@ -649,6 +652,16 @@ func (a *App) SetApprovals(level string) error {
 }
 
 func (a *App) emit(name string, data any) {
+	if name == "bus:changed" {
+		// Person names can be written directly by another bus connection.
+		// Invalidate before consumers reread the pushed identity revision.
+		change, scoped := data.(bus.ViewChangeSet)
+		if !scoped || change.Identity != 0 && a.personIdentity.Swap(change.Identity) != change.Identity {
+			a.personMu.Lock()
+			a.personLoaded = false
+			a.personMu.Unlock()
+		}
+	}
 	r := a.responsiveness.Load()
 	token := r.Begin(name, responsiveness.App)
 	if token.Active() {

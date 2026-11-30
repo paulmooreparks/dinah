@@ -9,7 +9,7 @@
      mentions that chat, which wakes it. The picker that starts a group, or
      adds chats to one, is a window too, so it has an address as every
      window does. A message's thread opens in a window with a box to reply
-     in. Everything is drawn again when the bus changes (bus:changed,
+     in. Pushed bus changes refresh the affected views (bus:changed,
      bus_views.go). A group's or a thread's messages are drawn as a chat
      draws its own, by the shared renderer (chat-text.js), and its box is
      the chat's box (composer.js), so both follow the chat's standard; what
@@ -25,10 +25,17 @@
     return isNaN(d) ? stamp : dinahRegional.format(d, 'dayTime');
   }
   document.addEventListener('dinah:execution-state', function () { listeners.forEach(function (refresh) { refresh(); }); });
-  /* How many times the bus has changed since the page opened, for the
-     conversations to know whether their messages may have changed. */
-  var busChanges = 0;
-  if (host()) host().on('bus:changed', function () { busChanges++; });
+  // Group histories use scoped room revisions instead of all bus activity.
+  var contentEpoch = 0, identityEpoch = 0, roomRevisions = new Map();
+  function roomStamp(key) { return [contentEpoch, identityEpoch, roomRevisions.get(key) || 0].join(':'); }
+  if (host()) host().on('bus:changed', function (change) {
+    if (!change || !change.scoped || change.full) { contentEpoch++; roomRevisions.clear(); }
+    if (change && change.scoped) {
+      identityEpoch = change.identity;
+      (change.rooms || []).forEach(function (room) { roomRevisions.set(room.room, room.revision); });
+      if (roomRevisions.size > 4096) { contentEpoch++; roomRevisions.clear(); }
+    }
+  });
   function firstLine(text) { var line = String(text || '').split('\n').find(function (l) { return l.trim(); }) || ''; return line.length > 140 ? line.slice(0, 139) + '…' : line; }
   function glyphButton(cls, glyph, label) {
     var b = node('button', 'icon-btn ' + cls); b.type = 'button';
@@ -750,12 +757,9 @@
      a message in the box as a quotation, and Edit puts one of the person's
      back in the box, with the chats it mentioned. The person's messages are
      the box's history for Up and Down. */
-  /* stamp, when given, says whether the messages may have changed since
-     they were fetched (the count of bus changes); a redraw asked for by
-     the overview's listeners or the chat list fetches the messages again
-     only when it has, since every redraw of the chat list and every bus
-     change loaded the overview, and every open group then fetched and
-     redrew its whole list. An explicit draw always fetches. */
+  /* A stamp identifies the content and identity revisions used by a read.
+     Overview redraws fetch only changed conversations. Explicit draws fetch
+     even at the same revision. One active read coalesces newer requests. */
   function conversation(root, emptyBody, fetch, box, seenKey, stopped, stamp) {
     root.classList.add('bus-conversation');
     var lastStamp = null;
@@ -805,11 +809,17 @@
     });
     // A message whose file was removed is drawn again, to show it removed.
     function signature(m) { return [m.id, m.from, m.text, JSON.stringify(m.relay || null), (m.mentions || []).map(function (x) { return x.title; }).join('|'), (m.attachments || []).map(function (a) { return a.index + (a.removed ? '-' : ''); }).join('|')].join('\u0000'); }
-    function draw(end) {
+    var pendingRead = null, pendingStamp = null, readAgain = false;
+    function draw(end, automatic) {
       if (disposed || (box.canRead && !box.canRead())) return Promise.resolve();
       if (end === true) navigation.scroll(true);
+      if (pendingRead) {
+        if (!automatic || !stamp || stamp() !== pendingStamp) readAgain = true;
+        return pendingRead;
+      }
       var requested = ++revision, stampNow = stamp ? stamp() : null;
-      return Promise.resolve(fetch()).then(function (ms) {
+      pendingStamp = stampNow;
+      pendingRead = Promise.resolve().then(fetch).then(function (ms) {
         if (disposed || requested !== revision || (box.canRead && !box.canRead())) return;
         lastStamp = stampNow;
         ms = ms || [];
@@ -837,11 +847,15 @@
             return false;
           }, true);
         }, function () { painting = false; if (window.dinahUIState) window.dinahUIState.scrollReady(log); navigation.scroll(); navigation.update(); });
-      }).catch(function (err) { if (!disposed) host().toast(message(err), 'danger'); });
+      }).catch(function (err) { if (!disposed) host().toast(message(err), 'danger'); }).finally(function () {
+        pendingRead = null;
+        if (readAgain && !disposed) { readAgain = false; return draw(); }
+      });
+      return pendingRead;
     }
     function redraw() {
       if (stamp) { var now = stamp(); if (now !== null && now === lastStamp) return Promise.resolve(); }
-      return draw();
+      return draw(undefined, true);
     }
     listeners.add(redraw);
     draw();
@@ -1298,7 +1312,7 @@
           return from(wanted).then(function (older) { loadFrom = wanted; return older; });
         });
         return read.then(function (ms) { if (!fromInbox) markRead(); return ms; });
-      }, box, 'group:' + key, stopped, function () { return String(busChanges); });
+      }, box, 'group:' + key, stopped, function () { return roomStamp(key); });
     var draftChoices = node('div', 'group-draft-choices'), draftLabel = node('label', 'form-field');
     var draftSelect = node('select', 'form-select'); draftSelect.setAttribute('aria-label', 'Other saved drafts');
     draftLabel.append(node('span', 'form-label', 'Other saved drafts'), draftSelect);
@@ -1966,7 +1980,7 @@
 
   document.addEventListener('DOMContentLoaded', function () {
     host().on('bus:changed', function () { load().catch(function () {}); });
-    host().onResync(function () { return load(); });
+    host().onResync(function () { contentEpoch++; roomRevisions.clear(); return load(); });
   });
   // Resolve navigation only after the target row has been marked and scrolled into view.
   function openMessage(target) {

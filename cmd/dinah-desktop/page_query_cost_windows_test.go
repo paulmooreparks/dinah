@@ -15,10 +15,26 @@ import (
 
 // This fixture contains invented records only. Keep its population and read
 // schedule unchanged between before and after profiling runs.
+type pageQueryMeasurement struct {
+	Name          string
+	Calls         int
+	CPUNSPerCall  uint64
+	WallNSPerCall int64
+	BytesPerCall  uint64
+	AllocsPerCall uint64
+	Rows          int
+}
+
 func TestPageQueryCostFixture(t *testing.T) {
 	if os.Getenv("DINAH_PAGE_QUERY_COST") != "1" {
 		t.Skip("opt-in query cost fixture")
 	}
+	measurePageQueryCosts(t, false)
+}
+
+func TestPageQueryCostBudgets(t *testing.T) { measurePageQueryCosts(t, true) }
+
+func measurePageQueryCosts(t *testing.T, enforce bool) {
 	a, _ := providerTestApp(t)
 	orgChartForbidProviderStarts(t, a)
 	ws := t.TempDir()
@@ -50,16 +66,8 @@ func TestPageQueryCostFixture(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	type measurement struct {
-		Name          string
-		Calls         int
-		CPUNSPerCall  uint64
-		WallNSPerCall int64
-		BytesPerCall  uint64
-		AllocsPerCall uint64
-		Rows          int
-	}
-	var results []measurement
+
+	var results []pageQueryMeasurement
 	processCPU := func() uint64 {
 		var created, exited, kernel, user windows.Filetime
 		if err := windows.GetProcessTimes(windows.CurrentProcess(), &created, &exited, &kernel, &user); err != nil {
@@ -94,7 +102,25 @@ func TestPageQueryCostFixture(t *testing.T) {
 		wall := time.Since(start)
 		cpu = processCPU() - cpu
 		runtime.ReadMemStats(&after)
-		results = append(results, measurement{r.name, calls, cpu / calls, wall.Nanoseconds() / calls, (after.TotalAlloc - before.TotalAlloc) / calls, (after.Mallocs - before.Mallocs) / calls, rows})
+		results = append(results, pageQueryMeasurement{r.name, calls, cpu / calls, wall.Nanoseconds() / calls, (after.TotalAlloc - before.TotalAlloc) / calls, (after.Mallocs - before.Mallocs) / calls, rows})
+	}
+	if enforce {
+		for _, result := range results {
+			cpuLimit, byteLimit := uint64(35*time.Millisecond), uint64(3<<20)
+			wantRows := 128
+			if result.Name == "BusGroupMessages" {
+				cpuLimit, byteLimit, wantRows = uint64(8*time.Millisecond), 736<<10, 300
+			}
+			if result.Rows != wantRows {
+				t.Errorf("%s rows = %d, want %d", result.Name, result.Rows, wantRows)
+			}
+			if result.CPUNSPerCall > cpuLimit {
+				t.Errorf("%s CPU per call %d ns exceeds %d", result.Name, result.CPUNSPerCall, cpuLimit)
+			}
+			if result.BytesPerCall > byteLimit {
+				t.Errorf("%s bytes per call %d exceeds %d", result.Name, result.BytesPerCall, byteLimit)
+			}
+		}
 	}
 	encoded, err := json.MarshalIndent(results, "", "  ")
 	if err != nil {

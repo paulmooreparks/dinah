@@ -1,6 +1,6 @@
 # Page query CPU investigation and proposed repair
 
-The baseline is origin/master 1d41ba7c. This work owns the desktop membership/read-model queries, the bus message decoration path and their page consumers. Transcript storage and its formats remain with the storage owner. Product implementation has not started.
+The baseline is origin/master 1d41ba7c. This work owns the desktop membership/read-model queries, the bus message decoration path and their page consumers. Transcript storage and its formats remain with the storage owner. The implementation is under review.
 
 ## Observed cause and rates
 
@@ -16,7 +16,9 @@ The rate receipts are review-artifacts/query-rate-before.json and query-rate-bef
 
 ## Proposed implementation
 
-A revisioned immutable membership index will build ownership once for a captured set of ownership settings and transcript-header evidence. SavedChats and OrgChart will reuse that same index, including generations and ambiguity failures, rather than invoking the global importer for each row. Mutation validation will still recheck under updateSettings. Cache publication must compare its captured revision so a concurrent change cannot publish an old result. Settings publication, ownership-related runtime inventory/header publication and bus recipient-identity changes invalidate it. The implementation review will enumerate those publishers before caching is enabled; caching cannot rely only on a UI event listener.
+A shared membership index memoizes the pure LogicalChatMembers importer for one captured settings revision. Its inputs are ChatBindings, ChatTransfers, ChatTransferHistory, BusSessions, SessionProviders and the full ListedChats records, including freshness. The reference is part of result identity. Settings publication invalidates the index only when these inputs change. Each detached query snapshot retains its matching index; mutation clones omit it and recheck uncached. Unknown references are never retained. Admission is bounded to 4,096 known references and a conservative eight MiB charge. Results are detached before returning. Runtime state, transcript headers, model catalogs/options and display titles remain outside this cache. This smaller boundary supersedes the original proposal to cache ownership with header evidence.
+
+SavedChats captures and validates current runtime, header and bus display metadata on every read. OrgChart reuses that captured header map and performs the existing semantic identity recheck through a helper that does not rebuild display rows. No process-only header counter replaces file metadata detection, and links.go is untouched.
 
 The chart will use its existing pushed chat-state/inventory updates for execution changes without asking the host to reconstruct ownership. Structural invalidation will come from ownership/settings and bus membership changes. Ordinary team usage or status updates will not reread structural relationships. The chart's selection, geometry and existing error/retry behavior stay unchanged.
 
@@ -24,4 +26,30 @@ Message decoration will batch presentation and attachment reads for the selected
 
 The first regression will freeze a larger invented App fixture and record warm and invalidated calls separately. It will enforce allocation budgets with AllocsPerRun and bytes/op, reconstruction counts and bounded SQL query counts independent of unrelated rows. The same fixture and executable configuration will provide before/after process CPU and allocation profiles, with a declared per-call CPU budget after the baseline is measured. Wall-clock timing alone will not be labeled CPU. The warm path must perform zero ownership rebuilds, and invalidation must perform one build shared by concurrent readers. Budgets cannot be inferred from the small importer benchmark above.
 
-Engine review is required before handoff. The implementation must avoid editing transcript storage, capture or migration files and must not delay that work. Approval is requested for this shape before product edits; the per-call budget and room-invalidation audit remain explicit work before the repair can be accepted.
+Engine review is required before handoff. The implementation must avoid editing transcript storage, capture or migration files and must not delay that work. The smaller member-cache boundary and scoped publisher audit were approved before implementation. Implementation review and the final covering checks remain acceptance requirements.
+
+## Publisher audit for review
+
+The runtime settings publication point is App.updateSettings in settings.go. It clones, applies and saves the replacement before publishing a.settings under App.mu. App.startup assigns migrated initial state before consumers start. Production source contains no other whole-settings assignment. Runtime inventory capture, title changes, removals/restores, transfer stages and bus-session binding all publish through updateSettings. The pure membership key covers the six settings inputs listed above. The broader savedChatsSettingsStamp still validates display and ownership boundaries independently; it also controls the structural page push after settings publication. Model-only settings do not change either membership or that structural stamp. Revisions are computed on publication rather than every cached importer call.
+
+Transcript identity evidence is TranscriptHead, consisting of session/provider/workspace/parent/deleted/pending-handoff. Current ConversationLinks reads metadata from links.go, committed after WriteTranscript replacement, and detects external edits/deletion by enumerating files and checking file metadata. Message body/count changes do not change ownership. Headers are validated per read and are excluded from the pure member cache. Replacing this with a process-only publication counter now would miss external file changes. No edit to links.go or transcript storage is proposed in this CPU branch. Existing read boundary validation must still reject a raced identity snapshot.
+
+Bus identity and structure currently have only the global changes.counter, incremented in Bus.tx before commit. The watcher observes it once per second and pushes bus:changed. A new scoped revision projection should be maintained by SQLite triggers so older writers and cross-process changes cannot omit invalidation. Message insert/update/delete changes the corresponding room-content revision. Attachment and presentation changes map through message_id to the room. Session title/workspace and workspace display-label changes invalidate identity-dependent room presentation and chart structure; lifecycle/usage-only changes do not. Room membership, lead and recipient changes invalidate chart relationships. Every revision is published within the source transaction using an independent monotonic view clock, because SetPersonName and old direct writers do not necessarily advance the global counter. The watcher reads both counters and the changed scopes in one SQL statement. Changed-room lookup is indexed by revision. Room tombstones are bounded to 4,096 entries; an older cursor or more than 256 changed rooms requests a full invalidation. Mark-read and ordinary delivery changes retain overview/unread updates without invalidating room content. The watcher sends the scoped changes as additional bus:changed fields; old page behavior can retain the global counter until its consumer is changed. Failure to obtain scope must request a conservative full refresh, not silently skip it.
+
+Review must confirm table and mutation coverage before schema edits, including import, removal/recycle, relay/mention identity and old-writer transactions. This adds no transcript writer or migration dependency. Full initial/resync reads remain available. Concurrent callers must share a rebuild for one captured revision, publish only if that revision is still current and receive detached immutable result values. Mutation authority checks continue to use the captured settings under App.mu and cannot take a potentially stale display cache as authority.
+
+
+## Measured implementation
+
+The frozen baseline is d318d53d. The invented full-App setup contains 128 local chats and 300 room messages, with no provider starts. Each measurement warms the query, then reads it 32 times. Process CPU comes from GetProcessTimes; wall time and runtime allocation counters are separate. The same opt-in fixture and profiling flags produced the before and after receipts in review-artifacts/baseline and review-artifacts/after. These fixtures are separate from the original live attribution.
+
+| Query | Baseline CPU per call | After CPU per call | Baseline bytes per call | After bytes per call |
+| --- | --- | --- | --- | --- |
+| OrgChart | 138.67 ms | 34.18 ms | 16,491,022 | 2,419,690 |
+| BusGroupMessages | 27.83 ms | 4.39 ms | 1,759,137 | 698,620 |
+
+The unprofiled intermediate OrgChart measurement was 25.88 ms. Its CPU ceiling remains 35 ms because the profiled run reaches 34.18 ms; allocation headroom is tightened to three MiB. Group ceilings are tightened to eight ms CPU and 736 KiB. Warm membership imports must remain zero. Decoration of the 300-message fixture with repeated identities permits eleven queries, each with at most 64 parameters.
+
+The page regression proves that execution pushes do not rebuild chart relationships, unrelated rooms do not fetch messages, and newer revisions during one active read coalesce into one follow-up. Initial and resync notifications conservatively refresh. Identity epochs cover mention-only and relay-only dependencies without scanning message history. SQL publisher tests cover old-style direct writers, rollback, old/new associations, deletion tombstones, presentation, decision origins, room renames and person/workspace/session names.
+
+Scope read failures log once per failure interval and send conservative unscoped refresh events while the legacy counter is readable. The successful scope cursor does not advance. Recovery publishes a full snapshot before quiet rounds resume. This also invalidates the person-name cache, so direct writes remain observable during fallback.

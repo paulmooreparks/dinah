@@ -21,7 +21,8 @@ import (
 // Settings are the person's choices that outlast a restart.
 type Settings struct {
 	// logicalEvidence belongs to one detached query snapshot and is never saved.
-	logicalEvidence map[string]sessionhost.TranscriptHead
+	logicalEvidence   map[string]sessionhost.TranscriptHead
+	logicalMembership *logicalMembershipIndex
 	// BackgroundChatLimit bounds chats opened for bus messages. Zero uses eight.
 	BackgroundChatLimit    int                            `json:"backgroundChatLimit,omitempty"`
 	NativeSessions         map[string]nativeSessionRecord `json:"nativeSessions,omitempty"`
@@ -438,7 +439,13 @@ var errSettingsUnchanged = errors.New("the settings are unchanged")
 
 func (a *App) updateSettings(change func(*Settings) error) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	chartChanged := false
+	defer func() {
+		a.mu.Unlock()
+		if chartChanged {
+			a.emit("org:changed", nil)
+		}
+	}()
 	if a.startupErr != nil {
 		return a.startupErr
 	}
@@ -452,6 +459,8 @@ func (a *App) updateSettings(change func(*Settings) error) error {
 	if err := saveSettings(updated); err != nil {
 		return err
 	}
+	a.publishMembershipInputsLocked(updated)
+	chartChanged = savedChatsSettingsStamp(a.settings) != savedChatsSettingsStamp(updated)
 	a.settings = updated
 	a.syncFileAccessWorkspaceRootsLocked()
 	return nil
