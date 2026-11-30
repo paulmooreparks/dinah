@@ -50,10 +50,6 @@ func WriteTranscript(stateDir string, tr *Transcript) error {
 	if err = writeTranscriptJSON(buffer, tr); err == nil {
 		err = buffer.Flush()
 	}
-	// Capture the temporary file's metadata before publication, so a later
-	// replacement cannot label our metadata with another writer's timestamp.
-	// Failure only disables this disposable hint; persistence is unchanged.
-	info, _ := file.Stat()
 	closeErr := file.Close()
 	if err != nil {
 		return err
@@ -61,6 +57,10 @@ func WriteTranscript(stateDir string, tr *Transcript) error {
 	if closeErr != nil {
 		return closeErr
 	}
+	// Capture metadata after closing the writer, as os.WriteFile did, and
+	// before publication. A later replacement must not label our metadata
+	// with another writer's timestamp. Failure only disables this hint.
+	info, _ := os.Stat(p + ".tmp")
 	if err := os.Rename(p+".tmp", p); err != nil {
 		return err
 	}

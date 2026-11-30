@@ -92,6 +92,13 @@ func TestTranscriptStreamMatchesMarshalBytesAndHash(t *testing.T) {
 			if !found || cached.digest != wantHash || sha256.Sum256(got) != wantHash {
 				t.Fatal("published or cached hash differs from json.Marshal")
 			}
+			info, err := os.Stat(path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, ok := CommittedTranscriptMetadata(path, info); !ok {
+				t.Fatal("published metadata hint does not match the closed file")
+			}
 		})
 	}
 }
