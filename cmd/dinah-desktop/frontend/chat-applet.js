@@ -3520,6 +3520,26 @@
       attachments = Array.isArray(value.resources) ? value.resources : [];
       drawAttachments(); typed();
     }
+    /* Closing a page keeps the complete in-memory draft, including file
+       bytes that the restart keeper intentionally does not persist. */
+    function draftState() {
+      var box = $('prompt');
+      return { text: box.value, attachments: attachments, mentions: structuredClone(mentionPicker.selected()),
+        document: context && structuredClone(context), selectionStart: box.selectionStart, selectionEnd: box.selectionEnd,
+        selectionDirection: box.selectionDirection, scrollTop: box.scrollTop,
+        recall: { entries: recall.entries.slice(), at: recall.at, typing: recall.typing } };
+    }
+    function restoreDraftState(value) {
+      var box = $('prompt'), history = value.recall || {};
+      attachments = value.attachments || [];
+      mentionPicker.setSelected(value.mentions || []);
+      recall.entries = history.entries || []; recall.at = history.at == null ? -1 : history.at; recall.typing = history.typing == null ? null : history.typing;
+      box.value = value.text || '';
+      setContext(value.document || null);
+      drawAttachments(); typed();
+      box.setSelectionRange(value.selectionStart || 0, value.selectionEnd || 0, value.selectionDirection || 'none');
+      box.scrollTop = value.scrollTop || 0;
+    }
     function loadRecall() {
       var id = active;
       if (!id || !app().ChatHistory) return Promise.resolve(recall.entries);
@@ -4105,7 +4125,8 @@
         transferRendering: function (next) { next.acceptRendering(dirty, dirtyTools, dirtyGroups, dirtyPlans, renderReady); },
         restoreSavedUpdate: applyUpdate, prependContinuation: prependContinuation, refreshMentions: refreshMentions,
         updateDefaultProvider: function () { if (!active) { chosenProvider = defaultProvider; pending = {}; renderComposerOptions(); loadSkills(); } drawAgentState(); },
-        loadRecall: loadRecall, forgetDraft: function () { if (draftKeeper) { draftKeeper.rekey(draftKey()); draftKeeper.forget(); } }, signIn: signIn, openModels: openModels, pricesChanged: pricesChanged, openHistory: openHistory,
+        loadRecall: loadRecall, draftState: draftState, restoreDraftState: restoreDraftState, retainDraftAttachments: chips.retain,
+        forgetDraft: function () { if (draftKeeper) { draftKeeper.rekey(draftKey()); draftKeeper.forget(); } }, signIn: signIn, openModels: openModels, pricesChanged: pricesChanged, openHistory: openHistory,
         openTemplates: openTemplates, saveRun: saveRun, typed: typed, setContext: setContext,
         stopTurn: stopTurn, drawLoadingChip: drawLoadingChip, follow: follow,
         refresh: function () {
