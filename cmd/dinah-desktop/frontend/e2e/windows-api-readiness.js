@@ -19,7 +19,7 @@ const { launch } = require('./lib/page');
     const before = await t.page.evaluate(() => {
       const check = fn => { try { return { value: fn() }; } catch (error) { return { error: String(error) }; } };
       return {
-        prepareOnly: pudlWindows.prepare === __hostPrepare && typeof pudlWindows.state !== 'function',
+        prepareOnly: typeof pudlWindows.prepare === 'function' && typeof pudlWindows.state !== 'function',
         state: check(() => dinahHelpers.windowState()),
         windows: check(() => dinahOpenWindows()),
         commands: check(() => {

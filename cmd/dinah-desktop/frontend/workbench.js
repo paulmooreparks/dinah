@@ -5,6 +5,12 @@
   // The product's name as people see it (product.js).
   function productName() { return window.dinahProduct ? window.dinahProduct.name : ''; }
   var kinds = new Map();
+  // PUDL's documented synchronous preparation runs before adoption and placement.
+  window.pudlWindows = window.pudlWindows || {};
+  window.pudlWindows.prepare = function (context) {
+    var item = decode(context.key) || (kinds.has(context.key) ? { kind: context.key } : null), cfg = item && kinds.get(item.kind);
+    if (cfg && cfg.prepare) cfg.prepare(context, item);
+  };
   var instances = new Map();
   var launchers = new Map();
   // Explicit destination identities, independent of glyph shape and activation kind.

@@ -10,7 +10,7 @@
   var stage = dialog.querySelector('[data-media-stage]'), img = null;
   var caption = dialog.querySelector('.lightbox-caption'), counter = dialog.querySelector('.lightbox-counter');
   var prevBtn = dialog.querySelector('.lightbox-prev'), nextBtn = dialog.querySelector('.lightbox-next');
-  var items = [], index = 0, opener = null, request = 0, down = null;
+  var items = [], index = 0, opener = null, request = 0, down = null, expansionButtons = new WeakSet();
   // A bus message's pictures are under its text, outside it (chat-text.js,
   // attachments).
   var contentImages = '.msg-text img, .msg-attachments img, .doc-page img, .fm-preview img';
@@ -178,7 +178,10 @@
         return;
       }
       if (image.dataset.mediaExpand) {
-        if (image.parentElement.classList.contains('media-image-frame')) sizeFrame(image.parentElement, image);
+        if (image.parentElement.classList.contains('media-image-frame')) {
+          sizeFrame(image.parentElement, image);
+          bindExpansion(image.parentElement.querySelector('.media-expand'), image);
+        }
         return;
       }
       image.dataset.mediaExpand = 'image'; image.tabIndex = 0;
@@ -187,9 +190,14 @@
       frame.className = 'media-frame media-image-frame'; expand.type = 'button'; expand.className = 'icon-btn media-expand';
       expand.innerHTML = '<span class="glyph" style="--glyph:var(--glyph-search)" aria-hidden="true"></span>';
       expand.setAttribute('aria-label', image.getAttribute('aria-label')); expand.title = expand.getAttribute('aria-label');
-      expand.addEventListener('click', function () { open(image, expand, image.alt || 'Image'); });
+      bindExpansion(expand, image);
       image.replaceWith(frame); frame.append(image, expand); sizeFrame(frame, image);
     });
+  }
+  function bindExpansion(button, image) {
+    if (!button || expansionButtons.has(button)) return;
+    expansionButtons.add(button);
+    button.addEventListener('click', function () { open(image, button, image.alt || 'Image'); });
   }
   function imageAction(event) {
     var image = event.target.closest && event.target.closest('img[data-media-expand]');
@@ -201,7 +209,7 @@
   document.addEventListener('load', function (event) { if (event.target.localName === 'img') enhance(event.target); }, true);
   new MutationObserver(function (changes) { changes.forEach(function (change) { change.addedNodes.forEach(enhance); }); }).observe(document.body, { childList: true, subtree: true });
   enhance(document.body);
-  window.dinahMediaViewer = { open: open, enhance: enhance };
+    window.dinahMediaViewer = { open: open, enhance: enhance, releaseRoot: function (root) { if (opener && root.contains(opener)) opener = null; } };
   // The viewer's keys, for Help › Keyboard Shortcuts.
   if (window.dinahCommands && window.dinahCommands.addHelp) {
     window.dinahCommands.addHelp('Image Viewer', [

@@ -179,6 +179,7 @@
     // A box that is gone, such as one whose chat or group was deleted,
     // drops its draft and saves no more.
     k.forget = function () { if (k.read) k.save(null); else forget(k.key); k.gone = true; };
+      k.dispose = function () { k.gone = true; document.removeEventListener('dinah:ui-state-restored', read); restore = null; };
     function read() {
       if (k.gone) return;
       k.read = true;

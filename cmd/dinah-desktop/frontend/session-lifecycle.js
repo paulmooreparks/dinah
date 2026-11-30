@@ -113,6 +113,12 @@
         if (s.view) s.view.refresh();
         return joined;
       }
+      if (s.retainedHistory) {
+        s.retainedHistory = false; s.restoring = false;
+        if (!s.info.open) { s.saved = true; connectBehind(s); }
+        if (s.view) s.view.refresh();
+        return Promise.resolve(s);
+      }
       var id = s.id;
       s.restoring = true; if (s.view) s.view.refresh();
       return s.restorePromise = Promise.resolve(app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id).then(function (head) {
@@ -167,7 +173,7 @@
       if (front) return openSession(id);
       var s = S(id);
       // What the chat already shows stays in sight while the agent replays, and the replay takes its place.
-      return openResolvedSession(id, false, true, !!(s.saved || s.log.firstChild));
+      return openResolvedSession(id, false, true, !!(s.saved || (s.closedView ? s.closedView.model.rows().length : s.log.firstChild)));
     }
     function connect(m) {
       var s = S(m.sessionId);
@@ -215,17 +221,24 @@
       if (s.info.open && !s.info.historyLoading && !s.failedHistory) return Promise.resolve(s);
       var providerOpened = false; s.failedHistory = false;
       var fullHistory = !!s.loadFull;
-      var kept = quiet && (s.saved || s.log.firstChild) ? { log: s.log, rows: s.rows, trimmed: s.trimmed } : null;
-      if (kept) s.log = kept.log.cloneNode(false);
+      var kept = quiet && (s.saved || (s.closedView ? s.closedView.model.rows().length : s.log.firstChild))
+        ? s.closedView ? { closedModel: s.closedView.model } : { log: s.log, rows: s.rows, trimmed: s.trimmed, workGroup: s.workGroup, current: s.current, lastYou: s.lastYou } : null;
+      s.historyKept = kept;
+      if (s.closedView) {
+        var state = s.closedView.model.snapshot();
+        s.closedView.keptModel = kept && kept.closedModel;
+        state.rows = []; state.current = null; state.group = null; state.groups = {}; state.retiredItems = []; state.omitted = 0; state.loading = true;
+        s.closedView.model = window.dinahChatViewModel.create(state);
+      } else if (kept) s.log = kept.log.cloneNode(false);
       s.keptLog = kept && kept.log;
       s.quiet = !!kept;
       s.saved = false;
-      resetMessageItems(s); s.log.innerHTML = ''; s.rows = {}; s.current = null; s.trimmed = 0; s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
+      resetMessageItems(s); if (s.log) s.log.innerHTML = ''; s.rows = {}; s.current = null; s.trimmed = 0; s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
       s.settling = true;
       s.loading = true; s.replayed = 0; s.failed = ''; s.failedAdvice = ''; s.unoffered = null; s.notFound = null; s.timedOut = false;
       if (s.view) s.view.drawLoadingChip(); // the window's title bar says it is loading
       s.info.resumed = false; // omitted from an opening that replayed, so a stale true would stay
-      s.log.hidden = true;
+      if (s.log) s.log.hidden = true;
       if (!kept) {
         replayProgress(s);
         sessionNote();
@@ -257,7 +270,14 @@
         savedFacts(saved);
         return drawSavedCopy(s, saved).then(function (copy) {
           if (sessions[id] !== s || !s.loading) return;
+          if (s.closedView && copy.closedModel) {
+            kept = { closedModel: copy.closedModel };
+            s.historyKept = kept;
+            s.closedView.keptModel = copy.closedModel; s.quiet = true; s.historyAvailable = true;
+            return;
+          }
           kept = { log: copy.log, rows: copy.rows, trimmed: copy.trimmed };
+          s.historyKept = kept;
           s.keptLog = copy.log; s.quiet = true; s.historyAvailable = true;
           s.log.remove(); // Only the saved display is attached while replay builds separately.
           presentHistory(copy);
@@ -342,7 +362,7 @@
             if (sessions[id] === s && saved && saved.available) {
               s.loading = false;
               s.historyWarning = saved.warning || ''; s.historyComplete = saved.complete !== false; s.historyRecoverable = saved.recoverable !== undefined ? !!saved.recoverable : s.historyComplete;
-              resetMessageItems(s); s.log.replaceChildren(); s.rows = {}; s.current = null;
+              resetMessageItems(s); if (s.log) s.log.replaceChildren(); s.rows = {}; s.current = null;
               await drawSaved(s, saved.messages || []);
             }
           } catch (_) { /* Preserve the provider error when the local copy is unavailable. */ }
@@ -352,8 +372,14 @@
         if (sessions[id] !== s) return null;
         s.loading = false; s.quiet = false; s.displayBuild = null;
         if (kept && !r) {
+          if (s.closedView && kept.closedModel) {
+            s.closedView.model = kept.closedModel; s.closedView.keptModel = null; s.historyKept = null; s.saved = true; s.settling = false;
+            s.closedView.model.event('history-end');
+            return r;
+          }
           // The reconnect failed: the saved copy stays, as it was.
           s.log = kept.log; s.keptLog = null; s.rows = kept.rows; s.trimmed = kept.trimmed; s.current = null; s.saved = true; s.settling = false;
+          s.historyKept = null;
           sessionNote();
           if (s.view) { s.view.drawLoadingChip(); s.view.stateLine(); s.view.sessionNote(); }
           return r;
@@ -395,6 +421,7 @@
       return s;
     }
     function adoptCopy(s, copy) {
+      if (s.closedView && copy.closedModel) { s.closedView.model = copy.closedModel; s.closedView.keptModel = null; s.current = null; s.historyAvailable = true; s.saved = false; return; }
       s.log = copy.log; s.rows = copy.rows; s.trimmed = copy.trimmed;
       s.workGroup = copy.workGroup; s.lastYou = copy.lastYou;
       s.current = null; s.historyAvailable = true; s.saved = false;
@@ -406,6 +433,21 @@
       // the fallback. Show Saved Chat History exports the full saved sequence.
       var copy = await drawSavedCopy(s, { messages: history });
       if (sessions[s.id] !== s) return;
+      if (s.closedView && copy.closedModel) {
+        var before = copy.closedModel.snapshot(), after = s.closedView.model.snapshot(), serial = after.serial;
+        var groups = new Map();
+        before.rows.forEach(function (row) {
+          row.id = 'row-' + (++serial); row.itemKey = null;
+          if (row.type === 'tool') row.toolCallId = 'parent-' + row.id;
+          if (row.group) {
+            if (!groups.has(row.group)) { var next = 'parent-group-' + (++serial); groups.set(row.group, next); after.groups[next] = before.groups[row.group]; }
+            row.group = groups.get(row.group);
+          }
+        });
+        after.rows = before.rows.concat(after.rows); after.omitted += before.omitted; after.serial = serial;
+        s.closedView.model = window.dinahChatViewModel.create(after);
+        return;
+      }
       var nodes = Array.from(copy.log.children).filter(function (li) { return !li.classList.contains('trimmed-row'); });
       var fragment = document.createDocumentFragment();
       nodes.forEach(function (li) { fragment.appendChild(li); });
@@ -439,12 +481,14 @@
       // A pre-open copy without a matching checkpoint cannot skip journal
       // entries. Rebuild the current generation from zero behind that display.
       if (current) {
-        s.log = s.log.cloneNode(false); s.rows = {}; s.current = null; s.trimmed = 0;
+        if (s.closedView) { var state = s.closedView.model.snapshot(); state.rows = []; state.current = null; state.group = null; state.omitted = 0; s.closedView.model = window.dinahChatViewModel.create(state); }
+        else s.log = s.log.cloneNode(false);
+        s.rows = {}; s.current = null; s.trimmed = 0;
         startLog(s.id, current, 0);
         await catchUpLog(s.id);
         if (sessions[s.id] !== s) return;
         if ((s.info.streamGen || info.streamGen) !== current) return drawSnapshot(s, s.info, kept, readParent);
-        if (!s.log.children.length && saved && saved.available) throw new Error('The current journal checkpoint could not be verified. The saved copy remains available.');
+        if (!(s.closedView ? s.closedView.model.rows().length : s.log.children.length) && saved && saved.available) throw new Error('The current journal checkpoint could not be verified. The saved copy remains available.');
       }
       await prependParent(s, readParent);
       if (sessions[s.id] !== s) return;

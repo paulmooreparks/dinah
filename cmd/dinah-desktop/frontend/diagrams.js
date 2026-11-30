@@ -1,7 +1,7 @@
 /* Shared, source-preserving diagram rendering for chats and previews. */
 (function () {
   'use strict';
-  var mermaidReady, serial = 0, cache = new Map();
+  var mermaidReady, serial = 0, cache = new Map(), expansionButtons = new WeakSet();
   var svgNS = 'http://www.w3.org/2000/svg', htmlNS = 'http://www.w3.org/1999/xhtml';
   var svgTags = new Set('svg g defs path text tspan textPath rect circle ellipse line polyline polygon marker pattern mask clipPath linearGradient radialGradient stop title desc style foreignObject use image filter feGaussianBlur feOffset feBlend feColorMatrix feComposite feFlood feMerge feMergeNode'.split(' '));
   var htmlTags = new Set('div span p b strong i em br sub sup ul ol li table tbody tr td th code pre'.split(' '));
@@ -122,7 +122,7 @@
       expand.innerHTML = '<span class="glyph" style="--glyph:var(--glyph-search)" aria-hidden="true"></span>';
       expand.setAttribute('aria-label', 'Expand ' + (language === 'd2' ? 'D2' : 'Mermaid') + ' Diagram');
       expand.title = expand.getAttribute('aria-label');
-      expand.addEventListener('click', function () { window.dinahMediaViewer.open(drawing.querySelector('svg'), expand, (language === 'd2' ? 'D2' : 'Mermaid') + ' Diagram'); });
+      bindExpansion(expand, drawing);
       drawing.replaceWith(frame); frame.append(drawing, expand);
     } else {
       var error = document.createElement('p'); error.className = 'msg-diagram-error';
@@ -137,6 +137,14 @@
       place(target, language, source, result); if (changed) changed(result);
     });
   }
+  function bindExpansion(button, drawing) {
+    if (!button || expansionButtons.has(button)) return;
+    expansionButtons.add(button);
+    button.addEventListener('click', function () { window.dinahMediaViewer.open(drawing.querySelector('svg'), button, button.getAttribute('aria-label').replace(/^Expand /, '')); });
+  }
+  function enhance(root) {
+    root.querySelectorAll('.msg-diagram .media-frame').forEach(function (frame) { bindExpansion(frame.querySelector('.media-expand'), frame.querySelector('.msg-diagram-svg')); });
+  }
   /* A sanitized drawing as an element of this page. It is read again as SVG
      and its nodes are imported, never handed to the HTML parser, which
      reads some XML differently and would make its own elements from it. */
@@ -145,5 +153,5 @@
     if (parsed.querySelector('parsererror') || parsed.documentElement.namespaceURI !== svgNS) throw new Error('The drawing is not a valid SVG.');
     return document.importNode(parsed.documentElement, true);
   }
-  window.dinahDiagrams = { draw: draw, sanitize: sanitize, element: element };
+  window.dinahDiagrams = { draw: draw, sanitize: sanitize, element: element, enhance: enhance };
 })();
