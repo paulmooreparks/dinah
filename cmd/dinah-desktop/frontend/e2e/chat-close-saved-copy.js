@@ -31,11 +31,18 @@ const { launch } = require('./lib/page');
     await p.waitForFunction(() => document.querySelector('.win.active [data-view-id="logs"]')?.textContent.includes('Invented saved row 449'));
     t.ok('reopening during reconnect shows the completed saved copy and preserved draft',
       (await p.locator('.win.active textarea').first().inputValue()) === 'Draft during the saved read');
-    await p.evaluate(() => __finishSavedOpen());
+    await p.evaluate(() => {
+      __emit('agent:updates', { sessionId: 'codex:saved-copy-closed', updates: Array.from({ length: 450 }, (_, i) => ({
+        sessionUpdate: 'agent_message_chunk', turnId: 'invented-replay', itemId: String(i), contentMode: 'snapshot',
+        content: { type: 'text', text: 'Invented saved row ' + i }
+      })) });
+      __finishSavedOpen();
+    });
     await p.waitForFunction(() => !__savedStore.get('codex:saved-copy-closed').loading); await t.settled();
     t.ok('finishing reconnect leaves one current controller and no duplicate saved tree', await p.evaluate(() => {
       const s = __savedStore.get('codex:saved-copy-closed');
-      return !!s.view && !s.closedView && document.querySelectorAll('.win.active .chat-instance').length === 1;
+      return !!s.view && !s.closedView && document.querySelectorAll('.win.active .chat-instance').length === 1 &&
+        document.querySelector('.win.active [data-view-id="logs"]').textContent.includes('Invented saved row 449');
     }));
   } finally { await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

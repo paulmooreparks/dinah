@@ -17,7 +17,7 @@ const { launch } = require('./lib/page');
       { sessionUpdate: 'tool_call', toolCallId: 'rich-command', title: 'Invented command', kind: 'execute', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Invented tool output. '.repeat(1800) } }] }
       ] });
     });
-    await p.locator('.win.active .sent-images img').scrollIntoViewIfNeeded();
+    await p.locator('.win.active .sent-images img').evaluate(image => { image.loading = 'eager'; });
     try {
       await p.waitForFunction(() => document.querySelector('.win.active .msg-diagram svg') && document.querySelector('.win.active .sent-images img')?.naturalWidth && document.querySelector('.win.active .bounded-text-controls'));
     } catch (error) {

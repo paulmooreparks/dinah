@@ -211,7 +211,16 @@
     }
     trim();
     return { apply: apply, event: event, rows: function () { return records.slice(); }, omitted: function () { return omitted; },
-      appendSaved: appendSaved, stampTimes: stampTimes, boundary: function () { current = null; }, images: function (value) { if (current) current.images = value; },
+      appendSaved: appendSaved, stampTimes: stampTimes, remove: function (id) {
+        var row = records.find(function (entry) { return entry.id === id; });
+        if (!row) return;
+        records.splice(records.indexOf(row), 1);
+        if (row.type === 'tool') tools.delete(row.toolCallId);
+        if (row.itemKey) items.set(row.itemKey, { retired: true });
+        if (current === row) current = null;
+        if (lastYou === id) lastYou = null;
+        if (row.group && !records.some(function (entry) { return entry.group === row.group; })) { delete groupInfo[row.group]; if (group === row.group) group = null; }
+      }, boundary: function () { current = null; }, images: function (value) { if (current) current.images = value; },
       setDraft: function (value) { draft = value; }, draft: function () { return draft; }, usage: function () { return usage; },
       snapshot: function () { return { rows: records.slice(), omitted: omitted, current: current && current.id, lastYou: lastYou, group: group, serial: serial,
         draft: draft, usage: usage, groups: groupInfo, working: working, loading: loading, retiredItems: Array.from(items).filter(function (entry) { return entry[1].retired; }).map(function (entry) { return entry[0]; }) }; } };

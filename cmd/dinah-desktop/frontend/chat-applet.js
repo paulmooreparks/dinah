@@ -795,7 +795,9 @@
 
 
     /* Closed chats keep their logical rows and draft independently of a view. */
-    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null;
+    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {};
+    on('agent:account', function (account) { if (account && account.provider) providerAccounts[account.provider] = account; });
+    function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
     var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
     var hostOn = on;
     function chatKey(id, ws) { return id ? window.dinahWorkbench.key({ kind: 'chat-session', workspace: ws, path: id }) : 'chat'; }
@@ -833,19 +835,26 @@
         if (row) { row.label = STEER_LABELS[value.state] || row.label; row.deliveryUnconfirmed = value.state === 'failed'; row.steerState = value.state; row.presentation = null; }
         if (value.state !== 'pending' && value.state !== 'queued') delete retained.steerRows[value.steer];
       }
-      if (name === 'agent:update' && value.update && value.update.status === 'failed' && !s.loading) {
+      if (name === 'agent:update' && value.update && value.update.toolCallId && !s.loading) {
         var failed = model.rows().find(function (row) { return row.type === 'tool' && row.toolCallId === value.update.toolCallId; });
-        if (failed && !failed.rejected && !failed.told) { failed.told = true; retained.failures.push(failed.id); }
+        var detail = failed && (retained.failureDetails || []).find(function (entry) { return entry.row === failed.id; });
+        if (detail) { detail.name = failed.title; detail.command = failed.command; detail.text = failed.text; }
+        if (failed && value.update.status === 'failed' && !failed.rejected && !failed.told) { failed.told = true; retained.failures.push(failed.id); (retained.failureDetails || (retained.failureDetails = [])).push({ row: failed.id, name: failed.title, command: failed.command, text: failed.text }); }
       }
       if (name === 'agent:update' && value.update && value.update.sessionUpdate === 'usage_update') s.usage = s.closedView.model.usage();
       if (name === 'agent:turn') {
         s.stopping = false;
         if (value.seconds != null) s.lastTurn = value.seconds;
-        if (s.usage && s.usage.cost) s.costMark = s.usage.cost.amount;
-        s.suggestionAsked = false;
+        if (s.usage && s.usage.cost) {
+          var spent = s.usage.cost.amount - (s.costMark || 0);
+          var turn = model.rows().at(-1);
+          if (turn && turn.type === 'turn' && spent > 0 && !subscriptionFor(s)) turn.cost = { amount: spent, currency: s.usage.cost.currency };
+          s.costMark = s.usage.cost.amount;
+        }
+        s.suggestion = null; s.suggestionTurn = (s.suggestionTurn || 0) + 1;
+        s.suggestionAsked = !!(value.error || value.stopReason === 'cancelled' || value.stopReason === 'steered');
         if (!s.loading) {
-          var failures = model.rows().filter(function (row) { return retained.failures.indexOf(row.id) >= 0; }).map(function (row) { return { name: row.title, command: row.command, text: row.text }; });
-          headsUp(s, failures, value.error || ''); retained.failures = [];
+          headsUp(s, retained.failureDetails || [], value.error || ''); retained.failures = []; retained.failureDetails = [];
         }
       }
       return true;
@@ -924,6 +933,11 @@
     // A changed name, the person's or a chat's, rewrites the headings of the
     // cards already drawn.
     function redrawDeliveredHeadings() {
+      Object.values(sessions).forEach(function (session) {
+        if (session.closedView) [session.closedView.model, session.closedView.keptModel].forEach(function (model) {
+          if (model) model.rows().forEach(function (row) { if (row.type === 'delivered' || row.type === 'sent') row.presentation = null; });
+        });
+      });
       document.querySelectorAll('li.delivered-row').forEach(function (li) {
         var el = li.querySelector('.delivered-heading');
         if (el && li._delivered) el.textContent = deliveredHeading(li._delivered);
@@ -1007,11 +1021,26 @@
             words.textContent = record.error ? 'The turn ended with an error: ' + record.error : reasons[record.stopReason] || 'The turn ended (' + record.stopReason + ').'; li.appendChild(words);
             var meta = []; if (record.seconds != null) meta.push(duration(record.seconds));
             if (record.usage) meta.push(record.usage.used > record.usage.size ? 'context over its length' : 'context ' + contentPct(record.usage) + '% full');
+            if (record.cost) meta.push(money(record.cost));
             if (meta.length) { var detail = document.createElement('span'); detail.className = 'turn-meta'; detail.textContent = meta.join(' · '); li.appendChild(detail); }
             if (!record.error && record.stopReason === 'max_turn_requests') { var button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm turn-continue'; button.textContent = 'Continue'; button.title = 'Ask ' + name + ' to keep going from where it stopped'; li.appendChild(button); }
           } else {
             li.className = record.type === 'provider-note' ? 'activity-row turn-row' : record.type === 'opening-note' ? 'activity-row turn-row opening-note' : 'activity-row turn-row status-row' + (record.kind === 'warning' ? ' status-warning' : '');
             var text = document.createElement('span'); text.className = 'activity-muted'; text.textContent = record.text || ''; li.appendChild(text);
+          }
+        }
+        if (record.needsDraw) {
+          var el = li.querySelector('.msg-text, .thought, .decision-answer-body');
+          if (record.textPage) window.dinahBoundedText.restore(el, record.textPage);
+          if (record.role === 'thought') window.dinahBoundedText.draw(el, record.text || '', function (text) { el.textContent = text; });
+          else if (record.role !== 'decision-answer') {
+            window.dinahChatText.draw({ el: el, text: record.text || '', done: record.done, kept: record.kept,
+              foot: li.querySelector('.msg-foot'), cwd: s.info.cwd });
+            if (record.images && record.images.length) {
+              var prior = el.querySelector('.sent-images'); if (prior) prior.remove();
+              el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; })
+                .map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+            }
           }
         }
         li.dataset.retainedRow = record.id;
@@ -2836,10 +2865,9 @@
     }
     /* The plan a provider's account is on, when a subscription pays for its
        turns (provider_account.go), or ''. */
-    var accounts = {};
+    var accounts = providerAccounts;
     function subscriptionOf(s) {
-      var acct = accounts[sessionProvider(s)];
-      return acct && acct.subscription ? acct.label || providerName(sessionProvider(s)) : '';
+      return subscriptionFor(s);
     }
     function accountChanged(acct) {
       if (!acct || !acct.provider) return;
@@ -3282,11 +3310,22 @@
     function recoveryButton(m, keep) {
       if (m.recoveryAttached) return;
       m.recoveryAttached = true;
+      m.restorePayload = keep;
       var button = document.createElement('button');
       button.type = 'button'; button.className = 'btn btn-sm steer-recover';
       button.textContent = 'Copy to Draft';
       button.addEventListener('click', function () { restoreSubmission(keep); });
       m.li.appendChild(button);
+    }
+    function bindSteeringDismiss(li, id, button, s) {
+      button.addEventListener('click', function () {
+        app().DismissSteering(s.id, id).then(function () {
+          if (s.closedView) {
+            var row = s.closedView.model.rows().find(function (entry) { return String(entry.steeringRecovery) === String(id); });
+            if (row) s.closedView.model.remove(row.id);
+          } else li.remove();
+        }).catch(fail);
+      });
     }
     async function recoverSteering() {
       if (!active || !app().RecoverSteering) return;
@@ -3294,6 +3333,7 @@
       if (s.working || s.loading) return;
       try {
         var records = await app().RecoverSteering(s.id);
+        if (deleted || s.view !== controller || s.closedView) return;
         for (var record of records || []) {
           if (s.log.querySelector('[data-steering-recovery="' + CSS.escape(String(record.id)) + '"]')) continue;
           var payload = JSON.parse(record.payload);
@@ -3301,12 +3341,8 @@
           m.li.dataset.steeringRecovery = record.id;
           recoveryButton(m, { text: payload.text, files: payload.attachments || [], document: payload.document });
           var dismiss = document.createElement('button');
-          dismiss.type = 'button'; dismiss.className = 'btn btn-sm'; dismiss.textContent = 'Dismiss';
-          (function (row, id, button) {
-            button.addEventListener('click', function () {
-              app().DismissSteering(s.id, id).then(function () { row.remove(); }).catch(fail);
-            });
-          })(m.li, record.id, dismiss);
+          dismiss.type = 'button'; dismiss.className = 'btn btn-sm steer-dismiss'; dismiss.textContent = 'Dismiss';
+          bindSteeringDismiss(m.li, record.id, dismiss, s);
           m.li.appendChild(dismiss);
         }
       } catch (err) { fail(err); }
@@ -4326,10 +4362,11 @@
             drawings.push(new XMLSerializer().serializeToString(svg)); svg.replaceWith(placeholder);
           });
           var stamp = li._time || li.querySelector('.activity-time');
-          var r = { id: 'row-' + (++serial), type: 'static', presentation: shell.outerHTML, drawings: drawings, backings: backings, group: groupId || null, at: stamp && stamp.getAttribute('datetime') };
+          var r = { id: 'row-' + (++serial), type: 'static', presentation: shell.outerHTML, drawings: drawings, backings: backings, group: groupId || null, at: stamp && stamp.getAttribute('datetime'), steeringRecovery: li.dataset.steeringRecovery };
           var m = li._msg || li._thought;
           if (m) {
             r.type = 'message'; r.role = m.kind;
+            r.needsDraw = dirty.has(m);
             ['text', 'label', 'raw', 'doc', 'images', 'restorePayload', 'deliveryUnconfirmed', 'done', 'kept'].forEach(function (name) {
               if (m[name] !== undefined) r[name] = structuredClone(m[name]);
             });
@@ -4349,7 +4386,7 @@
             ['status', 'text', 'cut', 'command', 'rejected', 'told'].forEach(function (name) { if (tool[name] !== undefined) r[name] = tool[name]; });
             identities.set(tool, r.id);
           } else if (li.dataset.subagent) { r.type = 'subagent'; r.update = { subagentSessionId: li.dataset.subagent }; }
-          else if (li.classList.contains('plan-row')) { r.type = 'plan'; r.entries = structuredClone(s.rows.__plan && s.rows.__plan.entries || []); }
+          else if (li.classList.contains('plan-row')) { r.type = 'plan'; r.entries = structuredClone(s.rows.__plan && s.rows.__plan.entries || []); if (dirtyPlans.has(s.rows.__plan)) r.presentation = null; }
           else if (li._providerNote !== undefined) { r.type = 'provider-note'; r.text = li._providerNote; r.textPage = window.dinahBoundedText.state(li.querySelector('.activity-muted')); }
           if (li.dataset.arriving) { r.type = 'arriving'; r.messageId = li.dataset.arriving; r.message = structuredClone(li._arrivingMessage || {}); }
           else if (li.classList.contains('arriving-more')) { r.type = 'arriving-more'; r.count = s.arrivingMore; }
@@ -4364,6 +4401,7 @@
           current: identities.get(s.current), lastYou: identities.get(s.lastYou), group: groups.current || null, groups: groups, working: s.working, loading: s.loading, serial: serial, draft: draft, usage: s.usage, retiredItems: retired }),
           groups: groups, position: closingPosition || navigation.position(), draftMedia: window.dinahChatViewMedia.capture($('attachments'), $('attachments').cloneNode(true)), logAttributes: Array.from(s.log.attributes).map(function (a) { return [a.name, a.value]; }),
           lastYou: identities.get(s.lastYou), failures: (s.failures || []).map(function (r) { return identities.get(r); }).filter(Boolean),
+          failureDetails: (s.failures || []).map(function (r) { return { row: identities.get(r), name: r.name, command: r.command, text: r.text }; }),
           steerRows: Object.fromEntries(Object.entries(s.steerRows || {}).map(function (entry) { return [entry[0], identities.get(entry[1])]; })),
           unreportedSteers: (s.unreportedSteers || []).map(function (r) { return identities.get(r); }) };
       }
@@ -4438,6 +4476,7 @@
             if (recovery) { m.recoveryAttached = true; recovery.addEventListener('click', function () { restoreSubmission(r.restorePayload); }); }
             else if (r.deliveryUnconfirmed) recoveryButton(m, r.restorePayload);
           }
+          if (r.steeringRecovery && li.querySelector('.steer-dismiss')) bindSteeringDismiss(li, r.steeringRecovery, li.querySelector('.steer-dismiss'), s);
           if (m) rows.set(r.id, m);
           if (r.type === 'arriving') s.arriving[r.messageId] = li;
           else if (r.type === 'arriving-more') { s.arrivingMoreLi = li; s.arrivingMore = r.count; }
@@ -4445,7 +4484,7 @@
         });
         (state.retiredItems || []).forEach(function (key) { var parts = JSON.parse(key); textItemIndex(s).set(JSON.stringify([s.id, parts[0], parts[1], parts[2]]), { retired: true }); });
         s.current = rows.get(state.current) || null; s.lastYou = rows.get(state.lastYou) || null;
-        s.failures = retained.failures.map(function (id) { return rows.get(id); }).filter(Boolean);
+        s.failures = (retained.failureDetails || retained.failures.map(function (id) { return { row: id }; })).map(function (entry) { return rows.get(entry.row) || entry; });
         s.steerRows = Object.fromEntries(Object.entries(retained.steerRows).map(function (entry) { return [entry[0], rows.get(entry[1])]; }).filter(function (entry) { return entry[1]; }));
         s.unreportedSteers = retained.unreportedSteers.map(function (id) { return rows.get(id); }).filter(Boolean);
         prepared.groups.forEach(function (group) { summarize(group); });
@@ -4721,7 +4760,7 @@
           return { ready: Promise.resolve(), destroy: function () {} };
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
-        if (s && !s.info.open && !s.loading) s.restoring = true;
+        if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
         var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
         controller.attach(root, opts);
         /* The window is ready once the chat is attached and drawn. Restoring

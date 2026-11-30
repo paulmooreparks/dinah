@@ -165,3 +165,28 @@ test('journal stamps retain the same response times and inherit times for tool r
   m.stampTimes([{ kind: 'you', at: '2026-11-30T10:00:00Z' }, { kind: 'agent', at: '2026-11-30T10:00:01Z' }]);
   assert.deepEqual(Array.from(m.rows(), row => row.at), ['2026-11-30T10:00:00Z', '2026-11-30T10:00:01Z', '2026-11-30T10:00:01Z']);
 });
+
+test('a delivered message replaces its arriving row and clears the final more marker', () => {
+  const m = model();
+  m.event('agent:arriving', { messages: [{ id: 17, text: 'Waiting message' }], more: 3 });
+  m.event('agent:arriving', { messages: [{ id: 17, text: 'Waiting message' }], more: 3 });
+  assert.equal(m.rows().filter(row => row.type === 'arriving').length, 1);
+  const id = m.rows()[0].id;
+  m.apply({ sessionUpdate: 'dinah_delivered', message: { delivered: { id: 17 }, text: 'Delivered message' } });
+  assert.equal(m.rows().length, 1);
+  assert.equal(m.rows()[0].id, id);
+  assert.equal(m.rows()[0].type, 'delivered');
+  assert.equal(m.rows()[0].message.text, 'Delivered message');
+});
+
+test('removing an explicitly dismissed row leaves the remaining transcript and omission count intact', () => {
+  const m = model();
+  m.apply({ sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'Recovered input' } });
+  const removed = m.rows()[0].id;
+  m.apply({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Remaining response' } });
+  m.remove(removed);
+  assert.equal(m.rows().length, 1);
+  assert.equal(m.rows()[0].text, 'Remaining response');
+  assert.equal(m.omitted(), 0);
+  assert.equal(m.snapshot().lastYou, null);
+});

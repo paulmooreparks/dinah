@@ -12,6 +12,10 @@ Presentation caches are transient page memory. They are never written into a tra
 
 An already-loaded picture also retains its decoded pixels as ImageData, with a charge of four bytes per pixel. A new canvas paints those pixels synchronously during preparation and covers the replacement image until its documented decode promise succeeds. This avoids depending on a browser image-cache hit for the first frame. A failed decode leaves the retained picture visible. Closing again captures or reuses the pixels and detaches the old image and cover, so an outstanding decode cannot retain their former page through the parent chain. The temporary capture canvas resets its dimensions after reading the pixels. These operations use the [HTML canvas and image-decoding contracts](https://html.spec.whatwg.org/multipage/canvas.html#pixel-manipulation), without retaining a DOM node in the model.
 
+An update waiting for the render scheduler remains authoritative at close. Capture marks that row for synchronous rendering from its current text during preparation, while preserving its settled rich blocks and any loaded image backing. Recovery rows retain their submission payload and restore both Copy to Draft and Dismiss. A dismissal that completes while closed removes the retained row.
+
+Pending failed-step summaries keep plain data even if their transcript rows leave the row window. Turn costs use shared account facts, and a closed turn clears the prior reply suggestion. These metadata updates do not construct a chat view.
+
 ## Preparation and adoption
 
 The workbench declares the documented PUDL 0.114.0 `pudlWindows.prepare(context)` callback before the window script loads. It routes preparation to the registered item kind. The callback builds a complete detached surface for a closed chat from its retained state. It does not publish a controller, consume the model or modify the draft.

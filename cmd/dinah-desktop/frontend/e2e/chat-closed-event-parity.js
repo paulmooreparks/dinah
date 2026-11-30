@@ -15,12 +15,14 @@ const { launch } = require('./lib/page');
     await p.evaluate(key => pudlWindows.close(key), keys[1]);
     await p.evaluate(() => {
       for (const id of ['codex:live-reference', 'codex:closed-reference']) {
+        __emit('agent:arriving', { sessionId: id, messages: [{ id: 71, from: 'Invented sender', text: 'An invented delivered message.' }, { id: 81, from: 'Another invented sender', text: 'An invented waiting message.' }], more: 1 });
         __emit('agent:updates', { sessionId: id, updates: [
           { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: ' More of the same response.' } },
           { sessionUpdate: 'agent_thought_chunk', content: { type: 'text', text: 'Invented thought.' } },
           { sessionUpdate: 'tool_call', toolCallId: 'next', title: 'Read invented file', kind: 'read', status: 'in_progress' },
           { sessionUpdate: 'tool_call_update', toolCallId: 'next', status: 'completed', content: [{ type: 'content', content: { type: 'text', text: 'Complete invented tool result.' } }] },
           { sessionUpdate: 'plan', entries: [{ content: 'Invented plan step', status: 'completed' }] },
+          { sessionUpdate: 'usage_update', used: 4000, size: 10000, windowKnown: true, cost: { amount: 0.12, currency: 'USD' } },
           { sessionUpdate: 'dinah_status', text: 'Invented retained warning.', kind: 'warning' },
           { sessionUpdate: 'dinah_delivered', message: { delivered: { id: 71, from: 'Invented sender' }, text: 'An invented delivered message.' } },
           { sessionUpdate: 'dinah_team_sent', message: { delivered: { id: 72, roomTitle: 'Invented group' }, text: 'An invented sent message.' } }
