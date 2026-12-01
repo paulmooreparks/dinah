@@ -22,7 +22,8 @@ const { launch, PAGE } = require('./lib/page');
           { role: 'you', text: 'Invented picture.', images: [{ name: 'pixel.png', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1kAAAAASUVORK5CYII=' }] },
           { role: 'tool', text: 'Read invented file' },
           { role: 'tool', text: 'Status: completed\nInvented full result.' },
-          ...Array.from({ length: 40 }, (_, n) => ({ role: 'agent', text: 'Invented row ' + n + '. **Rich text** and `code`.', messageComplete: true }))
+          ...Array.from({ length: 40 }, (_, n) => ({ role: 'agent', text: 'Invented row ' + n + '. **Rich text** and `code`.', messageComplete: true })),
+          { role: 'you', text: 'Invented visible picture.', images: [{ name: 'visible-pixel.png', mimeType: 'image/png', data: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aG1kAAAAASUVORK5CYII=' }] }
         ] };
       },
       ChatEvents: async () => ({ gen: 'fixture', head: 0, events: [] })
@@ -37,7 +38,7 @@ const { launch, PAGE } = require('./lib/page');
           const rect = win.getBoundingClientRect(), log = win.querySelector('.run-log');
           __startupFrames.push({ rows: win.querySelectorAll('.activity-row').length, x: rect.x, y: rect.y, width: rect.width, height: rect.height,
             scrollTop: log && log.parentElement.scrollTop, scrollHeight: log && log.parentElement.scrollHeight,
-            imagesReady: Array.from(win.querySelectorAll('img')).every(image => image.complete && image.naturalWidth > 0) });
+            imagesReady: Array.from(win.querySelectorAll('img')).filter(image => image.alt === 'visible-pixel.png').every(image => image.complete && image.naturalWidth > 0) });
         }
         if (__startupFrames.length < 12) requestAnimationFrame(sample);
       }
