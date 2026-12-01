@@ -10,9 +10,9 @@ const { launch } = require('./lib/page');
     return {
       AnswerPage: async (id, result, error) => { __diagnosticAnswers[id] = { result: result ? JSON.parse(result) : null, error }; },
       ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
-      Sessions: async () => ids.map(sessionId => ({ sessionId, title: 'PRIVATE TITLE', cwd: 'C:/PRIVATE', provider: 'codex', open: false })),
+      Sessions: async () => ids.map(sessionId => ({ sessionId, title: 'PRIVATE TITLE', cwd: 'C:/PRIVATE', provider: 'codex', open: true })),
       ResolveSessionContinuation: async id => id,
-      SavedConversation: async () => { __diagnosticSavedReads++; return { available: true, messages: [{ role: 'agent', text: 'PRIVATE TRANSCRIPT' }] }; },
+      SavedConversation: async () => { __diagnosticSavedReads++; return { available: true, messages: [{ role: 'agent', text: 'PRIVATE TRANSCRIPT', messageComplete: true }] }; },
       StartupChatWork: async () => [],
       OpenSessionAt: async (cwd, sessionId) => ({ sessionId, cwd, provider: 'codex', open: true })
     };
