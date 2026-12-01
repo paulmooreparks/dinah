@@ -2,10 +2,10 @@
   "schema": 1,
   "pudlAttestationRequired": true,
   "pudl": {
-    "version": "0.114.0",
-    "commit": "54431da33bba8c481c81d8e3ef669c6cfbfa21d2",
-    "manifestSha256": "ab560d33712f8ddf707836e2825bf8781f20d04fb511d667e4a6100c5737390d",
-    "archiveSha256": "593e0d98f32f63022d8e4f6a78cfe322e5f5edb35ecd73afb55503fe96b84c6d",
+    "version": "0.114.2",
+    "commit": "9488a93dfaf97dfa6c8443bafd28607651ab4aff",
+    "manifestSha256": "5bfbb941cad30f8ab5783edd1afb93be73d92f58f736337844158d1d4250247c",
+    "archiveSha256": "82b57a4bec29c23cd0ffe7d6bfaf95286d91188537368f2353e5d6baa36fdffb",
     "attestation": "verified"
   },
   "yavc": {
