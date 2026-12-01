@@ -44,11 +44,9 @@ func (a *App) agentTitle(id, title string) string {
 	a.mu.Unlock()
 	var messages []ConversationMessage
 	if s != nil {
-		a.cmu.Lock()
-		if tr := s.HistorySavedLocked(); tr != nil {
+		if tr, err := s.ReadHistory(&a.cmu); err == nil && tr != nil {
 			messages = append(messages, tr.Messages...)
 		}
-		a.cmu.Unlock()
 	}
 	if messages == nil {
 		if tr, err := readTranscript(id); err == nil {

@@ -145,10 +145,8 @@ func (a *App) noteFirstPrompt(s *Session, p *prompt) {
 // hasEarlierPerson says the chat's saved conversation already holds a message
 // the person wrote, so the one being sent is not the first.
 func (a *App) hasEarlierPerson(s *Session) bool {
-	a.cmu.Lock()
-	tr := s.HistorySavedLocked()
-	a.cmu.Unlock()
-	if tr == nil {
+	tr, err := s.ReadHistory(&a.cmu)
+	if err != nil || tr == nil {
 		return false
 	}
 	for _, m := range tr.Messages {

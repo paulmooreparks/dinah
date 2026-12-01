@@ -22,6 +22,7 @@ var HistorySource []byte
 type History struct {
 	saved, replay *Transcript
 	err           error
+	dirty         bool
 
 	// head says the highest number in the chat's event log, and through is its
 	// value when the transcript file was last written, so that a reader of the
@@ -43,6 +44,9 @@ type History struct {
 // write writes the transcript file and notes where the chat's log was.
 func (h *History) write(dir string, tr *Transcript) error {
 	err := WriteTranscript(dir, tr)
+	if err == nil {
+		h.dirty = false
+	}
 	if err == nil && h.head != nil {
 		h.through, h.throughSet = h.head(), true
 	}
@@ -236,6 +240,7 @@ func promptPart(m ConversationMessage) (string, bool) {
 }
 
 func (h *History) InitializeLocked(dir, id, provider, workspace string, replay bool) {
+	h.dirty = true
 	h.tools = nil
 	h.messages = nil
 	tr := &Transcript{SessionID: id, Provider: provider, Workspace: workspace, Complete: !replay, Messages: []ConversationMessage{}}
@@ -272,6 +277,7 @@ func (h *History) InitializeLocked(dir, id, provider, workspace string, replay b
 // consistent with is the new log's, which is 0
 // (docs/plans/session-resume.md).
 func (h *History) ResumeLocked(dir, id, provider, workspace string) string {
+	h.dirty = true
 	old, err := ReadTranscript(dir, id)
 	switch {
 	case err != nil:
@@ -300,6 +306,7 @@ func (h *History) ResumeLocked(dir, id, provider, workspace string) string {
 // PrepareReplayLocked clears the obsolete limitation before the host logs a
 // replacement. FinishReplayLocked completes the same transcript transaction.
 func (h *History) PrepareReplayLocked() (ConversationMessage, bool) {
+	h.dirty = true
 	if h.saved != nil && h.saved.CaptureError == OutsideHistory {
 		h.saved.CaptureError = ""
 	}
@@ -310,6 +317,7 @@ func (h *History) PrepareReplayLocked() (ConversationMessage, bool) {
 	return copyMessages([]ConversationMessage{m})[0], !represented
 }
 func (h *History) FinishReplayLocked(dir string, succeeded bool) {
+	h.dirty = true
 	// Rebuild only from retained rows after replay. Partial raw accumulators and
 	// references to discarded replay transcripts must not survive this lifecycle.
 	defer func() { h.messages = nil }()
@@ -361,6 +369,7 @@ func (h *History) FinishReplayLocked(dir string, succeeded bool) {
 // RecordStatusLocked records a line Dinah says in the chat, with the kind it
 // was said as.
 func (h *History) RecordStatusLocked(replay bool, id, text, kind string) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay
@@ -372,6 +381,7 @@ func (h *History) RecordStatusLocked(replay bool, id, text, kind string) {
 }
 
 func (h *History) RecordMessageLocked(replay bool, id, role, text string, unsupported, merge bool) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay
@@ -410,7 +420,8 @@ type toolRow struct {
 	outputBytes   int
 	contentParts  int
 	// shared says content[0] may point into a row text (shareContent).
-	shared bool
+	shared   bool
+	finished bool
 }
 
 // RecordSnapshotToolLocked keeps one row per call. The local Codex adapter
@@ -418,6 +429,7 @@ type toolRow struct {
 // at completion or replay (codexagent/events.go). Partial output is bounded
 // while its byte count preserves the usual truncation disclosure.
 func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snapshot bool, title, status string, content []string, unsupported bool, visible func(string) string) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay
@@ -445,6 +457,7 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 	}
 	if status != "" {
 		r.status = status
+		r.finished = terminalToolStatus(status)
 	}
 	if snapshot {
 		r.content[0], r.outputBytes = "", 0
@@ -563,6 +576,7 @@ func terminalToolStatus(s string) bool { return s == "completed" || s == "failed
 // that has no row yet, such as the first one seen after the chat was opened,
 // starts one.
 func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, title, status string, content []string, unsupported bool) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay
@@ -583,6 +597,7 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 	}
 	first := rows[callID]
 	if first != nil && !isCall && !terminalToolStatus(status) {
+		first.finished = false
 		if title != "" {
 			first.title = title
 		}
@@ -591,6 +606,7 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 		return
 	}
 	if first != nil && !isCall {
+		first.finished = true
 		// The call ends: its title, if it has a new one, is the first row's,
 		// and this row says how it ended.
 		if title != "" {
@@ -600,7 +616,7 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 		h.insertToolEnding(tr, rows, first, id, strings.Join(append([]string{"Status: " + status}, content...), "\n"))
 		return
 	}
-	row := &toolRow{title: title, status: status}
+	row := &toolRow{title: title, status: status, finished: terminalToolStatus(status)}
 	row.appendContent(content)
 	h.RecordMessageLocked(replay, id, "tool", row.text(), false, false)
 	row.index = len(tr.Messages) - 1
@@ -666,6 +682,7 @@ func (h *History) rewriteToolRow(tr *Transcript, r *toolRow) {
 }
 
 func (h *History) RecordImageLocked(replay bool, id string, image acp.ContentBlock) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay
@@ -680,6 +697,7 @@ func (h *History) RecordImageLocked(replay bool, id string, image acp.ContentBlo
 	tr.Messages[last].Images = append(tr.Messages[last].Images, copyContent([]acp.ContentBlock{image})[0])
 }
 func (h *History) RestoreDeliveryLocked(id string, held []json.RawMessage, start int) []json.RawMessage {
+	h.dirty = true
 	out := copyUpdates(held)
 	saved, replay := h.saved, h.replay
 	if saved != nil && replay != nil && saved != replay && start <= len(replay.Messages) {
@@ -730,22 +748,26 @@ func (h *History) ReplayLengthLocked() int {
 	return len(h.replay.Messages)
 }
 func (h *History) RestoreSavedLocked(tr *Transcript) {
+	h.dirty = true
 	h.saved = copyTranscript(tr)
 	h.messages = nil
 }
 func (h *History) ReplaceDeletedLocked(tr *Transcript) {
+	h.dirty = true
 	h.messages = nil
 	if h.saved != nil {
 		*h.saved = *copyTranscript(tr)
 	}
 }
 func (h *History) ConsumeHandoffLocked(dir string) {
+	h.dirty = true
 	if h.saved != nil && h.saved.PendingHandoff {
 		h.saved.PendingHandoff = false
 		h.err = h.write(dir, h.saved)
 	}
 }
 func (h *History) FinishPromptLocked(dir string, blocks []acp.ContentBlock, queueID string) {
+	h.dirty = true
 	if h.saved == nil {
 		return
 	}
@@ -767,6 +789,7 @@ func (h *History) FinishPromptLocked(dir string, blocks []acp.ContentBlock, queu
 	h.err = h.write(dir, h.saved)
 }
 func (h *History) FinishTurnLocked(dir string) {
+	h.dirty = true
 	h.retireMessageAppends()
 	if h.saved != nil {
 		h.saved.Complete = true
@@ -777,6 +800,7 @@ func (h *History) FinishTurnLocked(dir string) {
 // RecordSentLocked records a message the chat sent in a team's group, once for each message number, and says whether it
 // was new.
 func (h *History) RecordSentLocked(dir, id string, d DeliveredMessage, text string) bool {
+	h.dirty = true
 	tr := h.saved
 	if tr == nil || tr.Deleted {
 		return false
@@ -793,6 +817,7 @@ func (h *History) RecordSentLocked(dir, id string, d DeliveredMessage, text stri
 }
 
 func (h *History) RecordDeliveredLocked(id, prompt string, entries []ConversationMessage) {
+	h.dirty = true
 	tr := h.saved
 	if tr == nil || tr.Deleted || len(entries) == 0 {
 		return
@@ -808,6 +833,7 @@ func (h *History) RecordDeliveredLocked(id, prompt string, entries []Conversatio
 }
 
 func (h *History) BeginHandoffLocked(dir, parent, parentWorkspace, context, summary string, history []ConversationMessage) error {
+	h.dirty = true
 	if h.saved == nil || h.err != nil {
 		return errors.New("the new chat history could not be saved")
 	}

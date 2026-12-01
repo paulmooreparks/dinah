@@ -1,0 +1,218 @@
+package sessionhost
+
+import (
+	"bytes"
+	"errors"
+	"os"
+	"reflect"
+	"sync"
+	"testing"
+	"time"
+)
+
+func idleHistoryFixture(t *testing.T) (*Conversation, *TranscriptCapture, *sync.Mutex, string) {
+	t.Helper()
+	dir := t.TempDir()
+	mu := new(sync.Mutex)
+	s := NewConversation(Identity{ID: "idle", Provider: "test", Cwd: dir}, InitialActivity{Open: true}, false, false)
+	c := NewTranscriptCapture(mu, TranscriptCaptureHost{
+		StateDir:    func() string { return dir },
+		VisibleText: func(s string) string { return s },
+		RedactText:  func(s string) string { return s },
+	})
+	c.Initialize(s, false)
+	c.RecordMessage(s, "you", "retained message", false, false)
+	c.CommitTurn(s, map[string]any{"sessionId": s.ID(), "stopReason": "end_turn"})
+	return s, c, mu, dir
+}
+
+func expireHistory(t *testing.T, s *Conversation, mu *sync.Mutex) time.Time {
+	t.Helper()
+	now := time.Now()
+	mu.Lock()
+	s.residency.lastAccess = now.Add(-IdleHistoryAfter)
+	mu.Unlock()
+	return now
+}
+
+func TestIdleHistoryRoundTripPreservesFileAndFence(t *testing.T) {
+	s, _, mu, dir := idleHistoryFixture(t)
+	before, err := os.ReadFile(TranscriptPath(dir, s.ID()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	want := s.HistorySavedLocked()
+	through, live := s.history.ThroughLocked()
+	mu.Unlock()
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("eligible history was retained")
+	}
+	mu.Lock()
+	if s.history.saved != nil || s.history.replay != nil || s.history.tools != nil || s.history.messages != nil {
+		t.Fatal("eviction retained a transcript or its indexes")
+	}
+	mu.Unlock()
+	got, err := s.ReadHistory(mu)
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("reload differs: %v", err)
+	}
+	mu.Lock()
+	afterThrough, afterLive := s.history.ThroughLocked()
+	mu.Unlock()
+	if through != afterThrough || live != afterLive {
+		t.Fatal("reload changed stream fence")
+	}
+	after, err := os.ReadFile(TranscriptPath(dir, s.ID()))
+	if err != nil || !bytes.Equal(before, after) {
+		t.Fatal("reload rewrote the saved file")
+	}
+}
+
+func TestIdleHistoryLeasePreventsEviction(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	release, err := s.AcquireHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("evicted a leased transcript")
+	}
+	release()
+	release()
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("released lease still pins history")
+	}
+}
+
+func TestIdleHistoryRefusesUnreconstructibleState(t *testing.T) {
+	cases := map[string]func(*Conversation){
+		"working":     func(s *Conversation) { s.activity.working = true },
+		"queued":      func(s *Conversation) { s.activity.queued = []Prompt{{}} },
+		"steering":    func(s *Conversation) { s.activity.steer = &Prompt{} },
+		"carrying":    func(s *Conversation) { s.activity.carrying = []Prompt{{}} },
+		"replaying":   func(s *Conversation) { s.details.replaying = true },
+		"restoring":   func(s *Conversation) { s.details.restoringOptions = true },
+		"configuring": func(s *Conversation) { s.details.configuring = true },
+		"capture":     func(s *Conversation) { s.turns.capture = &Prompt{} },
+		"pending":     func(s *Conversation) { s.turns.pending = []PendingSteer{{}} },
+		"dirty":       func(s *Conversation) { s.history.dirty = true },
+		"failed save": func(s *Conversation) { s.history.err = errors.New("write refused") },
+		"incomplete":  func(s *Conversation) { s.history.saved.Complete = false },
+		"replay copy": func(s *Conversation) { s.history.replay = &Transcript{} },
+		"unfinished tool": func(s *Conversation) {
+			s.history.tools = map[*Transcript]map[string]*toolRow{s.history.saved: {"call": {status: "in_progress"}}}
+		},
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			s, _, mu, _ := idleHistoryFixture(t)
+			now := expireHistory(t, s, mu)
+			mu.Lock()
+			s.mu.Lock()
+			change(s)
+			s.mu.Unlock()
+			mu.Unlock()
+			if s.ReleaseIdleHistory(now) {
+				t.Fatal("evicted active or unpersisted history")
+			}
+		})
+	}
+}
+
+func TestIdleHistoryConcurrentReadersShareReloadedTranscript(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("history did not unload")
+	}
+	var group sync.WaitGroup
+	for range 20 {
+		group.Add(1)
+		go func() {
+			defer group.Done()
+			release, err := s.AcquireHistory()
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			defer release()
+			mu.Lock()
+			if len(s.history.saved.Messages) != 1 {
+				t.Error("reload lost the message")
+			}
+			mu.Unlock()
+		}()
+	}
+	group.Wait()
+	mu.Lock()
+	defer mu.Unlock()
+	if s.residency.users != 0 || s.residency.unloaded {
+		t.Fatal("reload ownership leaked")
+	}
+}
+
+func TestIdleHistoryMissingFileDoesNotBecomeEmptyCapture(t *testing.T) {
+	s, c, mu, dir := idleHistoryFixture(t)
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("history did not unload")
+	}
+	if err := os.Remove(TranscriptPath(dir, s.ID())); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.ReadHistory(mu); err == nil {
+		t.Fatal("missing history was accepted")
+	}
+	if logged := c.RecordUpdateLogged(s, []byte(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late"}}`), true); logged != nil {
+		t.Fatal("failed capture acknowledged an update")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if s.history.saved != nil || !s.residency.unloaded || s.history.err == nil {
+		t.Fatal("reload failure became a fresh transcript")
+	}
+}
+
+func TestIdleHistoryRestoresCompletedToolIndexes(t *testing.T) {
+	for _, snapshot := range []bool{false, true} {
+		t.Run(map[bool]string{false: "merged", true: "snapshot"}[snapshot], func(t *testing.T) {
+			s, capture, mu, dir := idleHistoryFixture(t)
+			record := func(status, text string, initial bool) {
+				mu.Lock()
+				defer mu.Unlock()
+				if snapshot {
+					s.history.RecordSnapshotToolLocked(false, s.ID(), "call", initial || terminalToolStatus(status), "tool", status, []string{text}, false, func(s string) string { return s })
+				} else {
+					s.history.RecordToolLocked(false, s.ID(), "call", initial, "tool", status, []string{text}, false)
+				}
+			}
+			record("in_progress", "first", true)
+			record("completed", "complete", false)
+			capture.CommitTurn(s, map[string]any{"sessionId": s.ID()})
+			mu.Lock()
+			before := s.history.tools[s.history.saved]["call"]
+			want := *before
+			want.content = append([]string(nil), before.content...)
+			mu.Unlock()
+			if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+				t.Fatal("finished tool prevented eviction")
+			}
+			release, err := s.AcquireHistory()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer release()
+			mu.Lock()
+			got := s.history.tools[s.history.saved]["call"]
+			if !reflect.DeepEqual(*got, want) {
+				t.Fatal("tool capture bookkeeping changed after reload")
+			}
+			mu.Unlock()
+			record("completed", "late completed snapshot", false)
+			capture.CommitTurn(s, map[string]any{"sessionId": s.ID()})
+			tr, err := ReadTranscript(dir, s.ID())
+			if err != nil || len(tr.Messages) == 0 {
+				t.Fatalf("late update lost capture: %v", err)
+			}
+		})
+	}
+}

@@ -27,6 +27,7 @@ type Conversation struct {
 	details       *Details
 	activity      *Activity
 	history       History
+	residency     historyResidency
 	// resumed is set once for a chat reopened with session/resume.
 	resumed bool
 	// replayToPage says the page draws this chat's replay as it arrives,
