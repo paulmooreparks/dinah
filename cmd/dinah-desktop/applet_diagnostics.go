@@ -12,7 +12,7 @@ import (
 	"studio/internal/applet"
 )
 
-//go:embed applet_diagnostics.go diagnostics_profile.go diagnostics.schema.json diagnostics-profile.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js
+//go:embed applet_diagnostics.go diagnostics_profile.go diagnostics.schema.json diagnostics-profile.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js frontend/app.js frontend/chat-applet.js
 var diagnosticsSources embed.FS
 
 const diagnosticsPageLimit = 1024 * 1024
