@@ -26,5 +26,16 @@ const { transcriptParity } = require('./lib/transcript-parity.cjs');
     try { await t.page.locator('[data-parity-case="missing"]').evaluate(transcriptParity); }
     catch (error) { missingRejected = String(error).includes('no target inside its owner'); }
     t.ok('a dangling transcript reference is rejected', missingRejected);
+    await t.page.evaluate(() => {
+      const root = document.querySelector('[data-parity-case="original"]');
+      root.querySelector('.activity-row').insertAdjacentHTML('beforeend', '<a href="#" data-cmd="usage-page">Open My Usage Page</a>');
+    });
+    const empty = await t.page.locator('[data-parity-case="original"]').evaluate(transcriptParity);
+    t.ok('an empty fragment remains literal rather than becoming an element reference', empty.rows[0].includes('href="#"'));
+    await t.page.locator('[data-parity-case="original"] a').evaluate(anchor => anchor.setAttribute('href', '#missing-target'));
+    let fragmentRejected = false;
+    try { await t.page.locator('[data-parity-case="original"]').evaluate(transcriptParity); }
+    catch (error) { fragmentRejected = String(error).includes('no target inside its owner'); }
+    t.ok('a named fragment still requires its target', fragmentRejected);
   } finally { await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
