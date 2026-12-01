@@ -12,11 +12,13 @@ Eviction uses the same controller as reload. It refuses leased histories, replay
 
 The idle threshold has one named constant. Every history access refreshes its idle timestamp, so repeated reads can keep a chat resident. Eviction clears saved and replay transcripts together with every map keyed by either transcript. Small stream fences and residency metadata survive.
 
-Completed tool indexes survive as call identifiers, row indexes, counters and offsets into the persisted row text, with a digest that rejects a changed row. They retain no tool-output strings or transcript pointers. Reload reconstructs their payload references from the decoded rows. A raw accumulator that cannot be represented by the persisted text prevents eviction, including a redacted or truncated prefix that the file cannot reconstruct. Paired measurements must report this refusal count, since it can reduce the achievable saving. Completion has its own flag because a merged call's first row keeps its original displayed status after a separate ending row is inserted.
+Completed calls retain only cloned call identifiers and first/last row positions after turn or replay completion. Their raw accumulators are released even when the chat remains resident. The saved row carries the added layout block specified in [the late-update review](idle-history-late-tool-updates.md), so late updates can operate on its canonical visible projection after reload. A shortened or redacted finished result cannot prevent eviction. Open calls remain pinned.
 
 ## Reload and failure
 
-Reload restores the persisted transcript without running session initialization, rewriting the file, starting a provider replay or resetting its log fence. Historical message indexes rebuild through their existing restoration paths. Unfinished tool accumulators prevent eviction because the file alone cannot reconstruct them.
+Reload restores the persisted transcript without running session initialization, rewriting the file, starting a provider replay or resetting its log fence. Historical message indexes rebuild through their existing restoration paths. Unfinished tool accumulators prevent eviction because the file alone cannot reconstruct them. Legacy rows without supported layout metadata remain readable and have a separately reported hold until their next successful save adds metadata.
+
+After a sweep releases at least one chat, the cleanup worker calls the documented `runtime/debug.FreeOSMemory` once, outside all registry, conversation and transcript locks. A sweep that releases no chat makes no such call. Its duration is logged separately; it is a process-wide garbage collection and OS-memory-return request, so receiving measures its cost as well as the retained heap.
 
 A failed reload returns an explicit error. It cannot become a new empty transcript, acknowledge an unrecorded update or start a provider prompt without capture. Deletion and reinitialization must serialize with reload so a file read begun before deletion cannot republish the old transcript.
 
