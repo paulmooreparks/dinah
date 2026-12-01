@@ -83,6 +83,12 @@ type Profile struct {
 	EarlierCommandPrograms []string
 	// WindowProgram is the window program's file name, without ".exe".
 	WindowProgram string
+	// RelayProgram is the file name, without ".exe", of the small program that
+	// forwards a provider's standard input and output to the window's MCP
+	// servers (cmd/dinah-mcp-relay). It is installed beside the window
+	// program. A product that does not ship one leaves it empty and its
+	// providers start the window program as their helper, as before.
+	RelayProgram string
 	// InstanceLock is the name of the window's single-instance lock.
 	InstanceLock string
 	// WindowClass is the Windows class of the main window.
@@ -255,6 +261,7 @@ var dinah = Profile{
 
 	CommandProgram:    "dinah",
 	WindowProgram:     "dinah-desktop",
+	RelayProgram:      "dinah-mcp-relay",
 	InstanceLock:      "dinah-desktop-4b1f0c6e",
 	WindowClass:       "DinahWindow",
 	NotificationClass: "DinahHostNotifications",

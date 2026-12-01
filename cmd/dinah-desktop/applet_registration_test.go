@@ -13,6 +13,55 @@ import (
 	"github.com/tailscale/hujson"
 )
 
+func TestAppletRegistrationMigratesBothOwnedShapes(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "mcp_config.json")
+	legacy := appletRegistrationEntry{Command: filepath.Join(dir, "window"), Args: []string{"--applet-mcp", "--state-dir", dir}}
+	relay := appletRegistrationEntry{Command: filepath.Join(dir, "relay"), Args: []string{"--host-file", filepath.Join(dir, relayDescriptorName), "--service", "applets"}}
+	for _, entry := range []appletRegistrationEntry{legacy, relay, relay, legacy} {
+		if err := registerAppletMCPAt(path, entry); err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var cfg struct {
+			Servers map[string]appletRegistrationEntry `json:"mcpServers"`
+		}
+		if err := json.Unmarshal(data, &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(cfg.Servers[product.AppletServer], entry) {
+			t.Fatal("managed entry did not migrate")
+		}
+	}
+}
+
+func TestAppletRegistrationRefusesForeignRelayDescriptors(t *testing.T) {
+	dir := t.TempDir()
+	entry := appletRegistrationEntry{Command: filepath.Join(dir, "relay"), Args: []string{"--host-file", filepath.Join(dir, relayDescriptorName), "--service", "applets"}}
+	for _, args := range [][]string{
+		{"--host-file", filepath.Join(t.TempDir(), relayDescriptorName), "--service", "applets"},
+		{"--host-file", filepath.Join(dir, "another-host.json"), "--service", "applets"},
+		{"--host-file", filepath.Join(dir, relayDescriptorName), "--service", "idle"},
+		{"--host-file", filepath.Join(dir, relayDescriptorName), "--service", "applets", "extra"},
+	} {
+		path := filepath.Join(t.TempDir(), "mcp_config.json")
+		data, _ := json.Marshal(map[string]any{"mcpServers": map[string]any{product.AppletServer: appletRegistrationEntry{Command: entry.Command, Args: args}}})
+		if err := os.WriteFile(path, data, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := registerAppletMCPAt(path, entry); err == nil {
+			t.Fatal("foreign or malformed entry was accepted")
+		}
+		after, _ := os.ReadFile(path)
+		if !bytes.Equal(data, after) {
+			t.Fatal("rejected configuration changed")
+		}
+	}
+}
+
 func TestAppletRegistrationPreservesConfigAndRepairsPath(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "mcp_config.json")
@@ -390,5 +439,39 @@ func TestARegistrationInTheWayIsReportedWithItsFileAndCommand(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if string(after) != string(data) {
 		t.Fatal("the entry in the way was changed")
+	}
+}
+
+func TestAppletRegistrationSelectsInstalledRelay(t *testing.T) {
+	relay := installRelayBesideTheWindow(t)
+	workspace := t.TempDir()
+	if configOverride == "" {
+		t.Fatal("test configuration isolation is missing")
+	}
+	if err := ensureAppletMCPRegistration(workspace); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(workspace, ".devin", "mcp_config.local.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Servers map[string]appletRegistrationEntry `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(before, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	entry := cfg.Servers["dinah-applets"]
+	want := []string{"--host-file", filepath.Join(configDir(), relayDescriptorName), "--service", "applets"}
+	if entry.Command != relay || strings.Join(entry.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("unexpected relay registration: %+v", entry)
+	}
+	if err := ensureAppletMCPRegistration(workspace); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("registration was not idempotent: %v", err)
 	}
 }

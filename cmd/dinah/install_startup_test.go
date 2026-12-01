@@ -21,15 +21,17 @@ func TestStartupFailureLeavesBothInstalledProgramsUntouched(t *testing.T) {
 	}
 	root := t.TempDir()
 	cli, desktop := filepath.Join(root, "cli"), filepath.Join(root, "desktop")
+	relay := filepath.Join(root, "relay")
+	writeProgram(t, relay, "existing relay")
 	writeProgram(t, cli, "existing command")
 	writeProgram(t, desktop, "existing window")
 	failed := errors.New("startup failed")
 	checked := false
-	err = installProgramsChecked([]installProgram{{self, cli}, {self, desktop}}, info.GoVersion, func() error { checked = true; return failed })
+	err = installProgramsChecked([]installProgram{{self, cli}, {self, desktop}, {self, relay}}, info.GoVersion, func() error { checked = true; return failed })
 	if !checked || !errors.Is(err, failed) {
 		t.Fatalf("checked=%t err=%v", checked, err)
 	}
-	if readProgram(t, cli) != "existing command" || readProgram(t, desktop) != "existing window" {
+	if readProgram(t, cli) != "existing command" || readProgram(t, desktop) != "existing window" || readProgram(t, relay) != "existing relay" {
 		t.Fatal("startup failure replaced installed programs")
 	}
 }

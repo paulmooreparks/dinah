@@ -370,7 +370,20 @@ func (a *App) prepareProviderApplets(provider, workspace string) error {
 	return nil
 }
 
-func managedAppletServers() ([]any, error) {
+// managedAppletServers is the applet server a chat's session starts with. When
+// the product has a relay program beside its window program, the applet tools
+// are served by this window and the helper is the relay, given the window's
+// descriptor file; otherwise the helper is the window program, as before. A
+// window that cannot start its relay fails the opening with that error, and does
+// not start the window program in the relay's place.
+func (a *App) managedAppletServers() ([]any, error) {
+	if relay := relayProgramPath(); relay != "" {
+		descriptor, err := a.relayHostOwner().Descriptor()
+		if err != nil {
+			return nil, fmt.Errorf("start the window's relay: %w", err)
+		}
+		return []any{map[string]any{"name": product.AppletServer, "command": relay, "args": []string{"--host-file", descriptor, "--service", "applets"}, "env": []any{}}}, nil
+	}
 	executable, err := appletHelperExecutable()
 	if err != nil {
 		return nil, err

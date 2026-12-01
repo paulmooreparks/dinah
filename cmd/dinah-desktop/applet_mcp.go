@@ -44,6 +44,9 @@ type appletChannel struct {
 	bound                     bool
 	connected                 bool
 	expires                   time.Time
+	// routes are the relay routes this channel's opening asked for. Revoking the
+	// channel ends them (relay_bus.go). They are guarded by the bridge's lock.
+	routes []string
 }
 type appletBridgeServer struct {
 	mu                   sync.Mutex
@@ -204,10 +207,13 @@ func (a *App) bindAppletChannel(c *appletChannel, session string) error {
 		return errors.New("the applet channel expired")
 	}
 	var drawings []*diagramChannel
+	var routes []string
 	for token, other := range b.channels {
 		if other != c && other.session == session {
 			delete(b.channels, token)
 			drawings = append(drawings, other.drawing)
+			routes = append(routes, other.routes...)
+			other.routes = nil
 		}
 	}
 	c.session, c.bound = session, true
@@ -216,6 +222,9 @@ func (a *App) bindAppletChannel(c *appletChannel, session string) error {
 	for _, d := range drawings {
 		d.revoke()
 	}
+	// Binding a new opening's channel to a chat's session retires the channels
+	// the chat had, and the relay routes they carried with them.
+	a.revokeRelayRoutes(routes)
 	return nil
 }
 
@@ -230,8 +239,11 @@ func (a *App) revokeAppletChannel(c *appletChannel) {
 		b.mu.Lock()
 		delete(b.channels, c.token)
 		d := c.drawing
+		routes := c.routes
+		c.routes = nil
 		b.mu.Unlock()
 		d.revoke()
+		a.revokeRelayRoutes(routes)
 	}
 }
 func (a *App) revokeAppletChannels(conn agentConnection) {
@@ -240,17 +252,21 @@ func (a *App) revokeAppletChannels(conn agentConnection) {
 	a.bridgeMu.Unlock()
 	if b != nil {
 		var drawings []*diagramChannel
+		var routes []string
 		b.mu.Lock()
 		for token, c := range b.channels {
 			if c.conn == conn {
 				delete(b.channels, token)
 				drawings = append(drawings, c.drawing)
+				routes = append(routes, c.routes...)
+				c.routes = nil
 			}
 		}
 		b.mu.Unlock()
 		for _, d := range drawings {
 			d.revoke()
 		}
+		a.revokeRelayRoutes(routes)
 	}
 }
 func (a *App) revokeAppletSession(session string) {

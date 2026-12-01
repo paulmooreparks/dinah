@@ -74,9 +74,11 @@ if ($LASTEXITCODE -ne 0) { throw "the Linux build image could not be built" }
 $tags = "desktop,production,webkit2_41"
 $script = "mkdir -p $dest" +
     " && CGO_ENABLED=0 go build -trimpath $vcs -ldflags '$cliFlags' -o $dest/dinah-linux-amd64 ./cmd/dinah" +
+    " && CGO_ENABLED=0 go build -trimpath $vcs -o $dest/dinah-mcp-relay-linux-amd64 ./cmd/dinah-mcp-relay" +
     " && go build -trimpath $vcs -tags $tags -ldflags '$appFlags' -o $dest/dinah-desktop-linux-amd64 ./cmd/dinah-desktop"
 if ($Test) { $script = "go vet $vcs -tags $tags ./... && go test $vcs -tags $tags ./... && $script" }
 docker run --rm @gitEnv -v "${root}:/src" @mounts -v dinah-go-mod-cache:/go/pkg/mod -v dinah-go-build-cache:/root/.cache/go-build -w /src dinah-linux-build sh -c $script
 if ($LASTEXITCODE -ne 0) { throw "the Linux build failed" }
 Write-Host "built $(Join-Path $out 'dinah-linux-amd64')"
 Write-Host "built $(Join-Path $out 'dinah-desktop-linux-amd64')"
+Write-Host "built $(Join-Path $out 'dinah-mcp-relay-linux-amd64')"

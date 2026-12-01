@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"sync"
@@ -188,15 +189,31 @@ func (s *Server) idleServer(person string) *mcp.Server {
 // the doorbell and the hooks deliver the messages as before. See the
 // channels reference: https://code.claude.com/docs/en/channels-reference
 func (s *Server) Run(ctx context.Context) error {
+	return s.serve(ctx, &mcp.StdioTransport{})
+}
+
+// Serve serves MCP over one admitted local stream until the client leaves, ctx
+// is cancelled or the stream closes. It is the transport the window offers its
+// relay helpers, in place of a helper's own standard input and output. A server
+// serves one stream: the caller builds a fresh Server for each admitted
+// connection, since a Server keeps per-connection state (the session a hook
+// bound, the doorbell). Serve closes the stream when it returns.
+func (s *Server) Serve(ctx context.Context, stream io.ReadWriteCloser) error {
+	defer stream.Close()
+	return s.serve(ctx, &mcp.IOTransport{Reader: stream, Writer: stream})
+}
+
+// serve is Run and Serve over a given transport.
+func (s *Server) serve(ctx context.Context, transport mcp.Transport) error {
 	person := s.bus.PersonName()
 	if s.idle {
-		return s.idleServer(person).Run(ctx, &mcp.StdioTransport{})
+		return s.idleServer(person).Run(ctx, transport)
 	}
 	if s.launched {
 		srv := mcp.NewServer(&mcp.Implementation{Name: "dinah", Version: Version},
 			&mcp.ServerOptions{Instructions: intro(person) + s.delivery(person) + rules(person), Capabilities: &mcp.ServerCapabilities{}})
 		s.register(srv, person)
-		return srv.Run(ctx, &mcp.StdioTransport{})
+		return srv.Run(ctx, transport)
 	}
 	ready := make(chan struct{})
 	srv := mcp.NewServer(&mcp.Implementation{Name: "dinah", Version: Version},
@@ -216,7 +233,7 @@ func (s *Server) Run(ctx context.Context) error {
 			},
 		})
 	s.register(srv, person)
-	t := &channelTransport{inner: &mcp.StdioTransport{}}
+	t := &channelTransport{inner: transport}
 	ss, err := srv.Connect(ctx, t, nil)
 	if err != nil {
 		return err
