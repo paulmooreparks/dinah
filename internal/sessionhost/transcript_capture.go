@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"strings"
 	"sync"
+	"time"
 
 	"studio/internal/acp"
 	"studio/internal/providers"
@@ -39,20 +40,41 @@ func NewTranscriptCapture(mu *sync.Mutex, host TranscriptCaptureHost) *Transcrip
 }
 
 func (c *TranscriptCapture) Initialize(s *Conversation, replay bool) {
+	s.residency.gate.Lock()
+	defer s.residency.gate.Unlock()
 	c.mu.Lock()
+	s.residency.mu, s.residency.dir = c.mu, c.host.StateDir()
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 	defer c.mu.Unlock()
 	s.InitializeHistoryLocked(c.host.StateDir(), replay)
+	s.residency.unloaded = false
+	s.residency.state.CompareAndSwap(-1, 0)
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 }
 
 // Resume opens the chat's saved copy for a reopen without a replay and returns
 // why the copy could not be used, or "" when it was (history.go).
 func (c *TranscriptCapture) Resume(s *Conversation) string {
+	s.residency.gate.Lock()
+	defer s.residency.gate.Unlock()
 	c.mu.Lock()
+	s.residency.mu, s.residency.dir = c.mu, c.host.StateDir()
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 	defer c.mu.Unlock()
-	return s.ResumeHistoryLocked(c.host.StateDir())
+	reason := s.ResumeHistoryLocked(c.host.StateDir())
+	if reason == "" {
+		s.residency.unloaded = false
+		s.residency.state.CompareAndSwap(-1, 0)
+	}
+	return reason
 }
 
 func (c *TranscriptCapture) FinishReplay(s *Conversation, succeeded bool) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if succeeded {
@@ -64,6 +86,11 @@ func (c *TranscriptCapture) FinishReplay(s *Conversation, succeeded bool) {
 }
 
 func (c *TranscriptCapture) RecordMessage(s *Conversation, role, text string, unsupported bool, merge bool) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	replay := s.Replaying()
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -76,6 +103,11 @@ func (c *TranscriptCapture) recordMessageLocked(s *Conversation, replay bool, ro
 
 // RecordUpdate records an update of the conversation in the saved history.
 func (c *TranscriptCapture) RecordUpdate(s *Conversation, update json.RawMessage) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	if s == nil {
 		return
 	}
@@ -92,6 +124,11 @@ func (c *TranscriptCapture) RecordUpdate(s *Conversation, update json.RawMessage
 // event to emit once the section is left, or nil when nothing was logged.
 // Updates of a replay are recorded and numbered by their own path.
 func (c *TranscriptCapture) RecordUpdateLogged(s *Conversation, update json.RawMessage, logIt bool) *LoggedEvent {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return nil
+	}
+	defer release()
 	if s == nil {
 		return nil
 	}
@@ -160,6 +197,12 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			c.recordMessageLocked(s, replay, role, content.Text, content.Type != "text", u.Type == "agent_message_chunk")
 		}
 	case "tool_call", "tool_call_update":
+		beforeLate := s.history.lateToolUpdates
+		defer func() {
+			if s.history.lateToolUpdates != beforeLate && c.host.Log != nil {
+				c.host.Log("chat", "info", "late tool update provider=%s kind=%s count=%d", s.Provider(), u.Type, s.history.lateToolUpdates)
+			}
+		}()
 		var parts []struct {
 			Type    string           `json:"type"`
 			Content acp.ContentBlock `json:"content"`
@@ -206,16 +249,29 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			lines = append(lines, "Status: "+u.Status)
 		}
 		c.recordMessageLocked(s, replay, "tool", strings.Join(append(lines, content...), "\n"), unsupported, false)
+		if !replay {
+			s.history.observeGenericTool(u.ToolCallID, u.Type == "tool_call", u.Status)
+		}
 	}
 }
 
 func (c *TranscriptCapture) ConsumeHandoff(s *Conversation) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s.HistoryConsumeHandoffLocked(c.host.StateDir())
 }
 
 func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	unsupported := false
 	var text []string
 	for _, b := range p.Blocks() {
@@ -245,6 +301,11 @@ func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
 // FinishTurn ends a turn in the saved history: it records how the turn ended
 // and writes the saved copy.
 func (c *TranscriptCapture) FinishTurn(s *Conversation, err error, reason string) {
+	release, loadErr := c.pinHistory(s)
+	if loadErr != nil {
+		return
+	}
+	defer release()
 	c.RecordTurnEnd(s, err, reason)
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -267,6 +328,11 @@ func (c *TranscriptCapture) RecordTurnEnd(s *Conversation, err error, reason str
 // the turn ended, and the log number it records, which includes the event that
 // says so, agree. It returns the event to emit once the section is left.
 func (c *TranscriptCapture) CommitTurn(s *Conversation, turn map[string]any) *LoggedEvent {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return nil
+	}
+	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	logged := AppendChat(s, EventTurn, turn)
@@ -275,6 +341,11 @@ func (c *TranscriptCapture) CommitTurn(s *Conversation, turn map[string]any) *Lo
 }
 
 func (c *TranscriptCapture) RecordImage(s *Conversation, image acp.ContentBlock) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	if image.Data == "" {
 		return
 	}
@@ -292,6 +363,11 @@ func (c *TranscriptCapture) recordImageLocked(s *Conversation, replay bool, imag
 }
 
 func (c *TranscriptCapture) RecordDelivered(s *Conversation, promptText string, entries []ConversationMessage) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	cleanPrompt := c.host.VisibleText(promptText)
@@ -306,6 +382,11 @@ func (c *TranscriptCapture) RecordDelivered(s *Conversation, promptText string, 
 // RecordSent records a message the chat sent in a team's group chat and says so to the page, once for each message; the entry
 // keeps the group and the message's number, so a window folds a run of team traffic without reading tool calls or prose.
 func (c *TranscriptCapture) RecordSent(s *Conversation, d DeliveredMessage, text string) bool {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return false
+	}
+	defer release()
 	c.mu.Lock()
 	clean := c.host.RedactText(text)
 	added := s.HistoryRecordSentLocked(c.host.StateDir(), s.ID(), d, clean)
@@ -318,6 +399,11 @@ func (c *TranscriptCapture) RecordSent(s *Conversation, d DeliveredMessage, text
 }
 
 func (c *TranscriptCapture) ReplayBoundary(s *Conversation, kind string) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	state := s.State()
 	replaying, holding := state.Replaying, state.HoldingReplay
 
@@ -340,6 +426,11 @@ func (c *TranscriptCapture) ReplayBoundary(s *Conversation, kind string) {
 }
 
 func (c *TranscriptCapture) SettleReplay(s *Conversation) {
+	release, err := c.pinHistory(s)
+	if err != nil {
+		return
+	}
+	defer release()
 	held, start := s.DrainHeldReplay()
 	if len(held) == 0 {
 		return
@@ -356,6 +447,10 @@ func (c *TranscriptCapture) SettleReplay(s *Conversation) {
 
 func (c *TranscriptCapture) Tombstone(id string) error {
 	s := c.host.Session(id)
+	if s != nil {
+		s.residency.gate.Lock()
+		defer s.residency.gate.Unlock()
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	tr, err := ReadTranscript(c.host.StateDir(), id)

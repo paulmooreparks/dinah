@@ -20,6 +20,7 @@ func (h *History) retireMessageAppends() {
 // RecordIdentifiedMessageLocked addresses a row independently of intervening
 // notices. Only live unfinished rows retain raw text for split-token redaction.
 func (h *History) RecordIdentifiedMessageLocked(replay bool, id string, identity acp.MessageIdentity, text string, visible func(string) string) {
+	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
 		tr = h.replay

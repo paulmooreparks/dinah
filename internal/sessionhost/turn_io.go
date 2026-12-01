@@ -438,6 +438,19 @@ func steerPrompt(text string) string {
 // prompt, then a steering message if the person steered, then each queued
 // message once a turn ends by itself.
 func (t *TurnIO) Run(s *Conversation, next *Prompt) {
+	// Keep capture resident across the entire chain, including the intervals
+	// between prompt recording, protocol updates and the final persisted fence.
+	releaseHistory, loadErr := s.AcquireHistory()
+	if loadErr != nil {
+		if next != nil {
+			s.HoldPrompt(next)
+		}
+		EmitQueue(t.host.Emit, s)
+		EmitSession(t.host.Emit, s)
+		EmitChat(t.host.Emit, s, EventTurn, map[string]any{"sessionId": s.ID(), "stopReason": "error", "error": loadErr.Error() + "; the unsent prompt remains queued"})
+		return
+	}
+	defer releaseHistory()
 	var submission *Submission
 	defer func() { submission.Release() }()
 	// A chat that closed itself in the background is back on the bus for

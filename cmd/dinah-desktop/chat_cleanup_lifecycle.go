@@ -578,6 +578,7 @@ func (a *App) watchChatCleanup(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-timer.C:
+			a.releaseIdleChatHistories(time.Now())
 			if err := a.reconcileChatRemovals(); err != nil {
 				logf("chat", "error", "chat retention sweep: %v", err)
 			}

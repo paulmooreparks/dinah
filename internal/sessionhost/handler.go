@@ -185,6 +185,16 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 		EmitSession(a.Emit, s)
 		return
 	}
+	// A late provider update can arrive after idle eviction. Reload before
+	// changing replay state, capture, the event log or the page's transcript.
+	if s != nil {
+		releaseHistory, err := s.AcquireHistory()
+		if err != nil {
+			EmitChat(a.Emit, s, EventTurn, map[string]any{"sessionId": s.ID(), "stopReason": "error", "error": err.Error()})
+			return
+		}
+		defer releaseHistory()
+	}
 	// A replayed user message is held until it ends, to be recognised as a
 	// delivery the saved copy holds (delivered.go).
 	if s != nil {

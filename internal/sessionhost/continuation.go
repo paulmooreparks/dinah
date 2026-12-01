@@ -706,10 +706,16 @@ func (c *Continuations) continueWith(s *Conversation, o continueOpts) (result Se
 		return SessionContinuationResult{}, err
 	}
 	timed("saving the new chat's copy")
+	releaseHistory, loadErr := next.AcquireHistory()
+	if loadErr != nil {
+		cleanup()
+		return SessionContinuationResult{}, loadErr
+	}
 	c.mu.Lock()
 	parentHistory := append(append([]ConversationMessage{}, preview.History...), ConversationMessage{Role: "provider_switch", Text: switchNote(kind, provider, o.cwd), Provider: provider, SessionID: info.ID})
 	err = next.HistoryBeginHandoffLocked(c.host.StateDir(), id, s.Cwd(), preview.Context, c.host.Formatter.Summary(preview.History, c.host.SummaryBudget), parentHistory)
 	c.mu.Unlock()
+	releaseHistory()
 	if err != nil {
 		cleanup()
 		return SessionContinuationResult{}, err
@@ -840,9 +846,10 @@ func (c *Continuations) Saved(id string) SavedConversationView {
 func (c *Continuations) PendingContext(s *Conversation) (string, error) {
 	provider, options := s.Provider(), append([]acp.ConfigOption{}, s.Options()...)
 
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	tr := s.HistorySavedLocked()
+	tr, err := s.ReadHistory(c.mu)
+	if err != nil {
+		return "", err
+	}
 	if tr == nil || !tr.PendingHandoff {
 		return "", nil
 	}

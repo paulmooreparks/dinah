@@ -44,7 +44,9 @@ func TestTranscriptStreamMatchesMarshalBytesAndHash(t *testing.T) {
 			t.Fatalf("add fixture coverage for %s", v.Type().Field(i).Name)
 		}
 	}
-	fixtures := []Transcript{{}, {Messages: []ConversationMessage{}}, {ParentHistory: []ConversationMessage{}, StartedQueueIDs: []string{}}, full}
+	fixtures := []Transcript{{}, {Messages: []ConversationMessage{}}, {ParentHistory: []ConversationMessage{}, StartedQueueIDs: []string{}}, full,
+		{SessionID: "tool-layout", Messages: []ConversationMessage{{Role: "tool", Text: "completed result", ToolLayout: &ToolLayout{Version: 1, BodyEnd: 16, ContentParts: 1, HasContent: true}}}},
+	}
 	random := rand.New(rand.NewPCG(17, 29))
 	for n := 0; n < 64; n++ {
 		tr := Transcript{SessionID: fmt.Sprintf("invented-%d", n), Complete: n%2 == 0}
