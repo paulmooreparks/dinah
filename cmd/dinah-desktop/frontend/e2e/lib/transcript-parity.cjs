@@ -28,7 +28,7 @@ function transcriptParity(root) {
       if (attribute.name === 'id') value = name(value);
       else if (lists.has(attribute.name)) value = value.trim().split(/\s+/).filter(Boolean).map(reference).join(' ');
       else if (singles.has(attribute.name) && value) value = reference(value);
-      else if ((attribute.name === 'href' || attribute.name === 'xlink:href') && value.startsWith('#')) value = '#' + reference(value.slice(1));
+      else if ((attribute.name === 'href' || attribute.name === 'xlink:href') && value.startsWith('#') && value.length > 1) value = '#' + reference(value.slice(1));
       value = value.replace(/url\(\s*(['"]?)#([^\s)'"]+)\1\s*\)/g, (_, quote, id) => 'url(#' + reference(id) + ')');
       element.setAttribute(attribute.name, value);
     }
