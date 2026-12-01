@@ -4808,14 +4808,21 @@
     }
     window.dinahUIState.ready.then(reconnectStartupWork).catch(fail);
     function finishStartup() { startupPreparing = false; startupRestores.clear(); }
+    function exposedChat(key) {
+      var item = window.dinahWorkbench.item(key);
+      if (!item || item.kind !== 'chat-session') return false;
+      var exposure = window.pudlWindows.visibility(key);
+      return exposure.ready && exposure.visible;
+    }
     function startupReady() {
-      var keys = window.pudlWindows.state().open.filter(function (key) {
-        var item = window.dinahWorkbench.item(key);
-        return item && item.kind === 'chat-session' && window.pudlWindows.seen(key);
-      });
-      return Promise.all(keys.map(function (key) {
-        return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
-      })).then(function () {
+      var keys = [];
+      return window.pudlWindowsReady.then(function (outcome) {
+        if (outcome.status !== 'ready') return;
+        keys = window.pudlWindows.state().open.filter(exposedChat);
+        return Promise.all(keys.map(function (key) {
+          return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
+        }));
+      }).then(function () {
         return Promise.all(keys.map(function (key) {
           var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
           return win ? window.dinahRender.idle(win) : Promise.resolve();
@@ -4828,6 +4835,12 @@
       }).finally(finishStartup);
     }
     function setupChatWindows() {
+      // Subscribe before initial restoration. Re-query rather than consume a
+      // stale event tail after another listener changes the arrangement.
+      document.addEventListener('pudl:window-visibility', function (event) {
+        var key = event.detail && event.detail.key;
+        if (key && exposedChat(key)) window.pudlApplets.start(key).catch(fail);
+      });
       function init(root, opts, item) {
         var s = item.kind === 'chat-session' ? S(item.path) : null;
         // A chat is drawn in one window. A second window for it, such as one
