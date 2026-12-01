@@ -126,7 +126,7 @@ const { launch } = require('./lib/page');
     await page.waitForFunction(() => window.dinahWorkbench && window.pudlApplets && window.pudlWindows);
     const back = await page.evaluate(k => ({ open: pudlWindows.state().open.includes(k), top: pudlWindows.state().top === k }), backKey);
     ok('the layout is restored with the chat behind another window', back.open && !back.top);
-    await t.waitReady();
+    await t.waitReady('ui-state');
     await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
     ok('the chat behind is not built until it is shown', await page.evaluate(k => {
       const w = document.querySelector('[data-win="' + CSS.escape(k) + '"]');
