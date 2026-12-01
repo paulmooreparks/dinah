@@ -25,7 +25,7 @@ const { launch } = require('./lib/page');
       const p = t.page;
       t.ok(mode + ' worker starts behind the visible chat', await p.evaluate(key => pudlWindows.state().top !== key, keys[1]));
       if (mode === 'bus') await p.evaluate(() => __emit('chat:connect', { sessionId: 'worker', cwd: 'C:/Fixture', background: true }));
-      await p.waitForFunction(() => __workerTurn === true, null, { timeout: 5000 });
+      await p.waitForFunction(() => window.__workerTurn === true, null, { timeout: 5000 });
       t.ok(mode + ' reconnect starts the background turn without exposure', await p.evaluate(key => pudlWindows.state().top !== key, keys[1]));
       await t.settled();
     } catch (error) { failures.push(mode + ': ' + error); console.error(mode, error); }
