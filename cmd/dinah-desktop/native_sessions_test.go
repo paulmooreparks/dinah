@@ -40,7 +40,11 @@ func TestNativeUnsentHandoffAllocatesAndPromptsWithoutResume(t *testing.T) {
 	if !bytes.Equal(original, after) {
 		t.Fatal("source history changed")
 	}
-	if !a.nativeRecord(info.ID).Succeeded {
+	record, recordErr := a.nativeRecord(info.ID)
+	if recordErr != nil {
+		t.Fatal(recordErr)
+	}
+	if !record.Succeeded {
 		t.Fatal("successful first prompt not recorded")
 	}
 }

@@ -109,27 +109,15 @@ func (a *App) ContinueMovedChat(id string) (SessionContinuationResult, error) {
 		return SessionContinuationResult{}, err
 	}
 	key := a.nativeRecoveryKey(id)
-	if err := a.updateSettings(func(settings *Settings) error {
-		if settings.NativeRecoveryAttempts == nil {
-			settings.NativeRecoveryAttempts = map[string]string{}
-		}
-		if settings.NativeRecoveryAttempts[key] != "" {
-			return errors.New("this chat is already being continued")
-		}
-		settings.NativeRecoveryAttempts[key] = id
-		return nil
-	}); err != nil {
+	if err := a.changeNativeAttempt(key, id, true, errors.New("this chat is already being continued")); err != nil {
 		return SessionContinuationResult{}, err
 	}
 	release := func() {
-		_ = a.updateSettings(func(settings *Settings) error {
-			if settings.NativeRecoveryAttempts[key] != id {
-				return errSettingsUnchanged
-			}
-			delete(settings.NativeRecoveryAttempts, key)
-			return nil
-		})
+		if err := a.changeNativeAttempt(key, id, false, nil); err != nil {
+			logf("core", "error", "release moved chat recovery: %v", err)
+		}
 	}
+
 	model := a.nativeRecoveryModel(id, provider)
 	preview, err := a.PreviewSessionRecoveryModel(id, provider, model)
 	if err != nil {

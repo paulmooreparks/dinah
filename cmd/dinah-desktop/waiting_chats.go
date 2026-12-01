@@ -153,7 +153,10 @@ func (a *App) OpenWaitingSession(origin, attempt string) (SessionInfo, error) {
 	var missing *missingNativeError
 	if errors.As(err, &missing) && missing.detail.Recoverable {
 		id := missing.detail.SessionID
-		r := a.nativeRecord(id)
+		r, recordErr := a.nativeRecord(id)
+		if recordErr != nil {
+			return SessionInfo{}, errors.Join(err, recordErr)
+		}
 		if !r.LastFailed && (r.Refused || !r.Prompted) {
 			if tr, readErr := readTranscript(id); readErr == nil && tr != nil {
 				info, err = a.recoverNativeSession(tr.Workspace, id, missing.detail.Provider)
