@@ -86,6 +86,20 @@ func (r *Runtime) ConversationsLocked() []*Conversation {
 	}
 	return out
 }
+
+// ConversationRefsLocked returns a bounded registry snapshot for diagnostics.
+// It copies references only and never enters conversation or history owners.
+func (r *Runtime) ConversationRefsLocked(limit int) ([]*Conversation, int) {
+	limit = min(max(limit, 0), HistoryResidencyMaxChats)
+	out := make([]*Conversation, 0, min(limit, len(r.conversations)))
+	for _, c := range r.conversations {
+		if len(out) == limit {
+			break
+		}
+		out = append(out, c)
+	}
+	return out, len(r.conversations)
+}
 func (r *Runtime) ConversationCountLocked() int       { return len(r.conversations) }
 func (r *Runtime) ProviderLocked(id string) *Provider { return r.providers[id] }
 func (r *Runtime) PutProviderLocked(id string, p *Provider) {
