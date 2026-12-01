@@ -48,6 +48,13 @@ type registeredServer struct {
 // from the session/new request the provider received.
 func busServerOf(t *testing.T, c *testProviderConnection, nth int) registeredServer {
 	t.Helper()
+	return serverNamed(t, c, bus.WindowServer, nth)
+}
+
+// serverNamed returns the nth server of that name that a session was started
+// with, read from the session/new requests the provider received.
+func serverNamed(t *testing.T, c *testProviderConnection, name string, nth int) registeredServer {
+	t.Helper()
 	seen := 0
 	for _, call := range c.calls.Snapshot() {
 		if call.method != "session/new" {
@@ -64,7 +71,7 @@ func busServerOf(t *testing.T, c *testProviderConnection, nth int) registeredSer
 			t.Fatal(err)
 		}
 		for _, server := range params.Servers {
-			if server.Name == bus.WindowServer {
+			if server.Name == name {
 				if seen == nth {
 					return server
 				}
@@ -72,7 +79,7 @@ func busServerOf(t *testing.T, c *testProviderConnection, nth int) registeredSer
 			}
 		}
 	}
-	t.Fatalf("session %d was not started with a bus server", nth)
+	t.Fatalf("session %d was not started with a %s server", nth, name)
 	return registeredServer{}
 }
 
@@ -228,4 +235,61 @@ func TestBindingAnOpeningRetiresTheEarlierOpeningsRoute(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitEnded(t, relayed, "the retired opening's relay")
+}
+
+// With the relay program installed, the applet server a session starts with is
+// the relay, given the window's descriptor file, and it reaches the window's
+// applet tools.
+func TestTheAppletServerIsTheRelayWhenItIsInstalled(t *testing.T) {
+	if testing.Short() {
+		t.Skip("builds the relay program")
+	}
+	relay := installRelayBesideTheWindow(t)
+	a, c := providerTestApp(t)
+	if _, err := a.NewSessionAt(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	server := serverNamed(t, c, product.AppletServer, 0)
+	descriptor := filepath.Join(configDir(), relayDescriptorName)
+	if server.Command != relay || strings.Join(server.Args, " ") != "--host-file "+descriptor+" --service applets" {
+		t.Fatalf("the applet server is not the relay: %+v", server)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+	session := startRelayedServer(t, ctx, server)
+	tools, err := session.ListTools(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, tool := range tools.Tools {
+		found = found || tool.Name == "applet_discover"
+	}
+	if !found {
+		t.Fatalf("the relayed applet server lacks applet_discover; it has %d tools", len(tools.Tools))
+	}
+	result, err := session.CallTool(ctx, &mcp.CallToolParams{Name: "applet_discover", Arguments: map[string]any{"context": "dinah-applet-v1:NOTACONTEXT"}})
+	if err != nil || !result.IsError {
+		t.Fatalf("an unknown context should be refused by the window: %v %+v", err, result)
+	}
+}
+
+// Without the relay program, the applet server is the window program as before.
+func TestTheAppletServerIsTheWindowProgramWhenNoRelayIsInstalled(t *testing.T) {
+	dir := t.TempDir()
+	window := filepath.Join(dir, product.WindowProgram)
+	if runtime.GOOS == "windows" {
+		window += ".exe"
+	}
+	previous := appletHelperExecutable
+	appletHelperExecutable = func() (string, error) { return window, nil }
+	t.Cleanup(func() { appletHelperExecutable = previous })
+	a, c := providerTestApp(t)
+	if _, err := a.NewSessionAt(t.TempDir()); err != nil {
+		t.Fatal(err)
+	}
+	server := serverNamed(t, c, product.AppletServer, 0)
+	if server.Command != window || len(server.Args) == 0 || server.Args[0] != "--applet-mcp" {
+		t.Fatalf("the applet server should be the window program: %+v", server)
+	}
 }
