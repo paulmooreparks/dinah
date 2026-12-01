@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"studio/internal/agents"
 	"studio/internal/acp"
 	"studio/internal/applet"
 	appletHost "studio/internal/applet/host"
@@ -92,7 +93,7 @@ func newFrozenTaskHost(t *testing.T) Host {
 	// and refused before it can touch an account or launch a real program.
 	modules := cloneProviderModules(providerModules)
 	for id, module := range modules {
-		module.Info = func(_ *App, info *AgentProviderInfo, _ []string) {
+		module.Info = func(_ *App, info *AgentProviderInfo, _ []string, _ *agents.Scope) {
 			f.mu.Lock()
 			f.counts.Starts++
 			f.mu.Unlock()

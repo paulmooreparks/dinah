@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"studio/internal/agents"
 	"studio/internal/acp"
 	"studio/internal/claudeagent"
 	"studio/internal/sessionhost"
@@ -124,7 +125,7 @@ func TestStartupPageCostHost(t *testing.T) {
 	for id, module := range modules {
 		info := module.Info
 		if info != nil {
-			module.Info = func(a *App, p *AgentProviderInfo, ws []string) { startupCount(id, "discovery"); info(a, p, ws) }
+			module.Info = func(a *App, p *AgentProviderInfo, ws []string, scope *agents.Scope) { startupCount(id, "discovery"); info(a, p, ws, scope) }
 			modules[id] = module
 		}
 		if module.Adapter == nil {

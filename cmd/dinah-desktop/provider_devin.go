@@ -54,18 +54,18 @@ func init() {
 // devinInfoOf says whether Devin's command line is found, which of the ones on
 // the computer works, and where. Its command line is checked as it is found
 // (agents.FindDevin); a path the person chose is used as chosen.
-func devinInfoOf(a *App, p *AgentProviderInfo, workspaces []string) {
+func devinInfoOf(a *App, p *AgentProviderInfo, workspaces []string, scope *agents.Scope) {
 	a.mu.Lock()
 	p.ExecutableOverride = a.settings.ProviderExecutables[p.ID]
 	p.Pinned = append([]string{}, a.settings.Pinned...)
 	a.mu.Unlock()
 	var found []agents.DevinCandidate
 	if p.ExecutableOverride == "" {
-		p.Path, found = agents.FindDevin(workspaces)
+		p.Path, found = agents.FindDevinScoped(workspaces, scope)
 	}
 	var overrideError error
 	if p.ExecutableOverride != "" {
-		p.Path, overrideError = agents.CheckExecutable(p.ExecutableOverride)
+		p.Path, overrideError = checkOverride(p.ExecutableOverride, scope)
 	}
 	p.Installed = p.Path != ""
 	p.Available = p.Installed
@@ -93,7 +93,7 @@ func devinInfoOf(a *App, p *AgentProviderInfo, workspaces []string) {
 			}
 			p.Detail = agents.DevinMissing(found, "")
 		} else {
-			p.Detail = agents.DevinMissing(found, agents.DevinDesktop())
+			p.Detail = agents.DevinMissing(found, desktopHint(scope))
 		}
 	}
 	if overrideError != nil {

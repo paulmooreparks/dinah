@@ -117,8 +117,14 @@ var (
 // the person's to say (DevinChoices), not something to guess from the order
 // of the search path.
 func FindDevin(workspaces []string) (string, []DevinCandidate) {
+	return FindDevinScoped(workspaces, nil)
+}
+
+// FindDevinScoped is FindDevin limited by a scope. Under a non-nil scope only
+// the devin programs in its folders are checked, so nothing else is started.
+func FindDevinScoped(workspaces []string, scope *Scope) (string, []DevinCandidate) {
 	var out []DevinCandidate
-	for _, path := range executablesIn("devin", workspaces, searchPath()) {
+	for _, path := range executablesFor("devin", workspaces, scope) {
 		out = append(out, checkDevin(path))
 	}
 	if working := DevinChoices(out); len(working) == 1 {

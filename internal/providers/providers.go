@@ -227,6 +227,7 @@ var StatusWords = map[string]string{
 	"adapter-missing": "Not Set Up",
 	"runtime-missing": "Not Set Up",
 	"unsupported":     "Not Offered",
+	"disabled":        "Not Enabled",
 }
 
 // WordsFor is the words for a status code, and for a code the table does not

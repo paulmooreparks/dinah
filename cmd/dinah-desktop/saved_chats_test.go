@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"studio/internal/agents"
 	"studio/internal/acp"
 	"studio/internal/sessionhost"
 )
@@ -104,7 +105,7 @@ func TestDeclaredProvidersDoesNotProbeAvailability(t *testing.T) {
 
 	probes := 0
 	for id, module := range previous {
-		module.Info = func(*App, *AgentProviderInfo, []string) { probes++ }
+		module.Info = func(*App, *AgentProviderInfo, []string, *agents.Scope) { probes++ }
 		modules[id] = module
 	}
 	a.providerModuleSnapshot.Store(&modules)
@@ -138,7 +139,7 @@ func TestCodexPreparationInspectsOnlyCodex(t *testing.T) {
 
 	probes := map[string]int{}
 	for id, module := range previous {
-		module.Info = func(_ *App, info *AgentProviderInfo, _ []string) {
+		module.Info = func(_ *App, info *AgentProviderInfo, _ []string, _ *agents.Scope) {
 			probes[info.ID]++
 			info.Path = filepath.Join(t.TempDir(), "invented-program.exe")
 		}
@@ -151,7 +152,7 @@ func TestCodexPreparationInspectsOnlyCodex(t *testing.T) {
 	}
 	modules = cloneProviderModules(a.providerModuleTable())
 	module := modules["codex"]
-	module.Info = func(_ *App, info *AgentProviderInfo, _ []string) { probes[info.ID]++ }
+	module.Info = func(_ *App, info *AgentProviderInfo, _ []string, _ *agents.Scope) { probes[info.ID]++ }
 	modules["codex"] = module
 	a.providerModuleSnapshot.Store(&modules)
 	if _, err := codexAdapter.prepare(a); err == nil {

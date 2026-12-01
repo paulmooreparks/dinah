@@ -100,6 +100,10 @@ type Settings struct {
 	// their own way, by kind (window_modes.go).
 	WindowModes          map[string]string `json:"windowModes,omitempty"`
 	ProviderExecutables  map[string]string `json:"providerExecutables,omitempty"`
+	// ProviderDiscovery, when present, limits which providers are offered and
+	// where their programs are looked for (provider_discovery.go). Absent
+	// means no limit.
+	ProviderDiscovery *ProviderDiscovery `json:"providerDiscovery,omitempty"`
 	DefaultProvider      string            `json:"defaultProvider,omitempty"`
 	CodexAppletApprovals string            `json:"codexAppletApprovals,omitempty"`
 	// AppletGrants are the applet actions the person allowed always, by

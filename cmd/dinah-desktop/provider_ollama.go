@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/agents"
 	"studio/internal/judge"
 	"studio/internal/ollamaagent"
 )
@@ -21,7 +22,7 @@ import (
 func init() {
 	registerProviderModule("ollama", providerModule{
 		FileReadScope: ollamaFileFolderList,
-		Info:          func(_ *App, p *AgentProviderInfo, _ []string) { ollamaInfo(p) },
+		Info:          func(_ *App, p *AgentProviderInfo, _ []string, _ *agents.Scope) { ollamaInfo(p) },
 		Adapter:       ollamaAdapter,
 		// The choices are Settings > Agents' own, in its order and words.
 		Asking: &askingModule{
@@ -34,7 +35,10 @@ func init() {
 			Build: func(_ *App, _, model string) judge.Judge {
 				return &judge.Ollama{Host: ollamaagent.Host(), Model: model}
 			},
-			Installed: func(_ *App, ctx context.Context, _ string) ([]judge.Model, error) {
+			Installed: func(a *App, ctx context.Context, _ string) ([]judge.Model, error) {
+				if !a.ollamaOffered() {
+					return nil, errors.New("Ollama is not enabled by the providerDiscovery setting")
+				}
 				host := ollamaagent.Host()
 				names, err := ollamaagent.ListModels(ctx, host)
 				if err != nil {
@@ -238,3 +242,7 @@ func ollamaSetAside(a *App, conn agentConnection, id string) (int, error) {
 func ollamaChoose(a *App, conn agentConnection, id, choice string) error {
 	return a.callWithin(conn, 15*time.Second, ollamaagent.ChoiceMethod, map[string]string{"sessionId": id, "choice": choice}, nil)
 }
+
+// ollamaOffered says whether the discovery setting offers Ollama. Nothing
+// reaches Ollama's address unless it does (provider_discovery.go).
+func (a *App) ollamaOffered() bool { return a.providerOffered("ollama") }
