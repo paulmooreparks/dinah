@@ -412,6 +412,11 @@ func (c *TranscriptCapture) RecordSent(s *Conversation, d DeliveredMessage, text
 }
 
 func (c *TranscriptCapture) ReplayBoundary(s *Conversation, kind string) {
+	// Metadata can settle a held replayed user message. Outside replay it
+	// has no boundary to change and must not load a released history.
+	if s == nil || !s.Replaying() {
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return

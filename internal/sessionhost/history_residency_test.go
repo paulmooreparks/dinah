@@ -57,7 +57,7 @@ func TestMetadataNotificationsLeaveReleasedHistoryUnloaded(t *testing.T) {
 	h, _, _ := handlerFixture(t)
 	h.host.LookupConversation = func(string) *Conversation { return s }
 	h.host.RecordConversationUpdate = capture.RecordUpdateLogged
-	h.host.ReplayBoundary = func(*Conversation, string) { t.Fatal("metadata ended replay") }
+	h.host.ReplayBoundary = capture.ReplayBoundary
 	options, commands, title := false, false, false
 	h.host.SetOptions = func(_ *Conversation, _ []acp.ConfigOption) error { options = true; return nil }
 	h.host.SetCommands = func([]Command) { commands = true }

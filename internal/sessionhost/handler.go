@@ -197,7 +197,7 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	}
 	// A replayed user message is held until it ends, to be recognised as a
 	// delivery the saved copy holds (delivered.go).
-	if s != nil && !metadataOnlyUpdate(u.SessionUpdate) {
+	if s != nil {
 		a.ReplayBoundary(s, u.SessionUpdate)
 	}
 	// The chat's event log takes what happens now, appended where the update
