@@ -45,5 +45,6 @@ case "$platform" in
     ;;
   *) echo "unsupported relay platform: $platform" >&2; exit 1 ;;
 esac
+chmod 755 "$relay"
 codesign --force --deep --sign - "build/bin/Dinah.app"
 echo "built $(pwd)/build/bin/Dinah.app"

@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"debug/pe"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -28,8 +29,23 @@ func installRelayBesideTheWindow(t *testing.T) string {
 		window += ".exe"
 	}
 	exe := filepath.Join(dir, name)
-	if out, err := exec.Command("go", "build", "-o", exe, "studio/cmd/dinah-mcp-relay").CombinedOutput(); err != nil {
+	args := []string{"build", "-o", exe}
+	if runtime.GOOS == "windows" {
+		args = append(args, "-ldflags", "-H windowsgui")
+	}
+	if out, err := exec.Command("go", append(args, "studio/cmd/dinah-mcp-relay")...).CombinedOutput(); err != nil {
 		t.Fatalf("building the relay program: %v\n%s", err, out)
+	}
+	if runtime.GOOS == "windows" {
+		binary, err := pe.Open(exe)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer binary.Close()
+		header, ok := binary.OptionalHeader.(*pe.OptionalHeader64)
+		if !ok || header.Subsystem != pe.IMAGE_SUBSYSTEM_WINDOWS_GUI {
+			t.Fatal("relay must use the Windows GUI subsystem")
+		}
 	}
 	previous := appletHelperExecutable
 	appletHelperExecutable = func() (string, error) { return window, nil }

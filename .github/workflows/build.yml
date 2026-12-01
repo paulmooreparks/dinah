@@ -471,7 +471,7 @@ jobs:
           mkdir -p ../out
           go build -trimpath -o ../out/dinah.exe ./cmd/dinah
           go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o ../out/dinah-desktop.exe ./cmd/dinah-desktop
-          go build -trimpath -o ../out/dinah-mcp-relay.exe ./cmd/dinah-mcp-relay
+          go build -trimpath -ldflags "-H windowsgui" -o ../out/dinah-mcp-relay.exe ./cmd/dinah-mcp-relay
           cd ../out && 7z a "../dinah-${{ matrix.name }}.zip" dinah.exe dinah-desktop.exe dinah-mcp-relay.exe
 
       - name: Build for Linux

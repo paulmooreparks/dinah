@@ -67,17 +67,15 @@ func TestRelayOwnerPublishesTheDescriptorTheHelperReads(t *testing.T) {
 // window's applet tools over the host and returns the window's own answer to a
 // call whose context the window does not know.
 func TestRelayProgramReachesTheAppletToolsThroughTheHost(t *testing.T) {
+	testRelayAppletExchange(t, false)
+}
+
+func testRelayAppletExchange(t *testing.T, node bool) {
+	t.Helper()
 	if testing.Short() {
 		t.Skip("builds the relay program")
 	}
-	exe := filepath.Join(t.TempDir(), "dinah-mcp-relay")
-	if runtime.GOOS == "windows" {
-		exe += ".exe"
-	}
-	build := exec.Command("go", "build", "-o", exe, "studio/cmd/dinah-mcp-relay")
-	if out, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("building the relay program: %v\n%s", err, out)
-	}
+	exe := installRelayBesideTheWindow(t)
 	state := t.TempDir()
 	owner := newRelayOwner(state, "dinah-desktop", serveAppletRelay(state))
 	defer owner.Close()
@@ -88,6 +86,9 @@ func TestRelayProgramReachesTheAppletToolsThroughTheHost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	command := exec.Command(exe, "--host-file", descriptor, "--service", "applets")
+	if node {
+		command = exec.Command("node", filepath.Join("testdata", "relay-spawn.cjs"), exe, "--host-file", descriptor, "--service", "applets")
+	}
 	var stderr strings.Builder
 	command.Stderr = &stderr
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "relay-test"}, nil).Connect(ctx, &mcp.CommandTransport{Command: command}, nil)

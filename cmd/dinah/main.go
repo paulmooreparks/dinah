@@ -325,7 +325,11 @@ func install() error {
 	// Both are built here, by the same toolchain, and installed together.
 	if product.RelayProgram != "" {
 		relay := filepath.Join(tmp, programs.FileName(product.RelayProgram))
-		build := exec.Command("go", "build", "-trimpath", "-o", relay, "./cmd/dinah-mcp-relay")
+		args := []string{"build", "-trimpath", "-o", relay}
+		if runtime.GOOS == "windows" {
+			args = append(args, "-ldflags", "-H windowsgui")
+		}
+		build := exec.Command("go", append(args, "./cmd/dinah-mcp-relay")...)
 		build.Env = append(os.Environ(), "CGO_ENABLED=0")
 		build.Stdout, build.Stderr = os.Stdout, os.Stderr
 		if err := build.Run(); err != nil {
