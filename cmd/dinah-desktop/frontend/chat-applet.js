@@ -901,7 +901,7 @@
       return Array.from(chatControllers.values()).map(function (chat) { return chat.skillTarget(); }).filter(Boolean);
     } };
     dinahSkills.subscribe(function (catalog) { chatControllers.forEach(function (chat) { chat.applySkillCatalog(catalog); }); });
-    function ensureChat(s) {
+    function ensureChat(s, buildReason) {
       /* A session has one chat, found by the session rather than by a key
          made from its folder: the agent may report the folder spelled
          otherwise (case, separators) than the window it was started in, and
@@ -910,7 +910,7 @@
       if (s && s.view && Array.from(chatControllers.values()).indexOf(s.view) >= 0) return s.view;
       var item = s ? { kind: 'chat-session', workspace: s.info.cwd || adapter.workspace(), path: s.id } : { kind: 'chat', workspace: adapter.workspace() };
       var key = s ? chatKey(s.id, item.workspace) : 'chat';
-      if (!chatControllers.has(key)) chatControllers.set(key, makeChat(item, key));
+      if (!chatControllers.has(key)) chatControllers.set(key, makeChat(item, key, null, buildReason));
       return chatControllers.get(key);
     }
     /* A bus sender as a heading writes it: the person's name for the person's
@@ -955,6 +955,13 @@
     document.addEventListener('dinah:person-name', redrawDeliveredHeadings);
     document.addEventListener('dinah:bus-chats', redrawDeliveredHeadings);
     var preparedChats = new WeakMap();
+    var diagnosticBuilds = new WeakMap();
+    function noteDiagnosticBuild(root, reason) {
+      if (!diagnosticBuilds.has(root)) diagnosticBuilds.set(root, {
+        reason: ['initial-visible', 'user-exposure', 'startup-work', 'bus-wake'].includes(reason) ? reason : 'unknown',
+        utc: new Date().toISOString()
+      });
+    }
     function retainUnbuilt(s) {
       var item = s && restoredStartupItems.get(s.id);
       if (!s || s.view || s.closedView || !item) return;
@@ -975,6 +982,7 @@
       var s = item.kind === 'chat' ? { info: {}, closedView: closedNewChat } : sessions[item.path], retained = override || s && s.closedView;
       if (!retained) return;
       var root = document.createElement('div'); root.className = 'chat-instance';
+      noteDiagnosticBuild(root, context.diagnosticReason);
       var prefix = context.key + '-view' + (++chatSerial), view = window.dinahWorkbench.mount(root, 'chat-editor', prefix);
       var log = document.createElement('ol');
       retained.logAttributes.forEach(function (attribute) { log.setAttribute(attribute[0], attribute[1]); });
@@ -1101,8 +1109,9 @@
         window.dinahChatViewMedia.detach(stage.kept.root); stage.kept.root.remove(); stage.kept.root = null; stage.kept.view = null;
       }
     }
-    function makeChat(item, initialKey, prepared) {
+    function makeChat(item, initialKey, prepared, buildReason) {
       var root = prepared ? prepared.root : document.createElement('div');
+      noteDiagnosticBuild(root, buildReason);
       root.className = 'chat-instance';
       if (!prepared) document.getElementById('applet-storage').appendChild(root);
       var viewPrefix = prepared ? prepared.prefix : initialKey + '-view' + (++chatSerial);
@@ -4534,6 +4543,7 @@
         return copy;
       }
       var controller = {
+        diagnosticRoot: function () { return deleted ? null : root; },
         draftHandle: draftHandle, attachmentValues: function () { return attachments; },
         materializeHistory: materializeHistory,
         beforeClose: function () { closingPosition = navigation.position(); },
@@ -4834,8 +4844,8 @@
         if (needsHistory) s.restoring = true;
         if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
         var win = root.closest('[data-win]');
-        if (s && s.closedView && !preparedChats.has(win)) prepareClosedChat({ key: own, window: win }, item);
-        var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
+        if (s && s.closedView && !preparedChats.has(win)) prepareClosedChat({ key: own, window: win, diagnosticReason: startupPreparing ? 'initial-visible' : 'user-exposure' }, item);
+        var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s, startupPreparing ? 'initial-visible' : 'user-exposure');
         controller.attach(root, opts);
         if (needsHistory) s.log.hidden = true;
         /* The window is ready once the chat is attached and drawn. Restoring
@@ -4978,7 +4988,49 @@
       currentChat()?.loadRecall();
       currentChat()?.loadSkills();
     }
+    function chatDiagnostics(args) {
+      var result = { state: 'measured', utc: new Date().toISOString(), schemaVersion: 1, truncated: false, chats: [] };
+      var layer = document.querySelector('[data-win-layer]');
+      if (!layer) { result.state = 'unavailable'; return result; }
+      var deadline = Math.min(args.expiresAt, Date.now() + 150), remaining = 20000, scanned = 0;
+      for (var win = layer.firstElementChild; win; win = win.nextElementSibling) {
+        if (++scanned > 1024 || result.chats.length >= args.maxChats || Date.now() >= deadline) {
+          result.truncated = true; result.state = 'partial'; break;
+        }
+        if (!win.classList.contains('win')) continue;
+        var key = win.getAttribute('data-win');
+        if (!key || key.length > 8192) { result.truncated = true; result.state = 'partial'; continue; }
+        var item = window.dinahWorkbench.item(key);
+        if (!item || item.kind !== 'chat-session') continue;
+        var s = sessions[item.path], prepared = preparedChats.get(win);
+        var root = prepared && prepared.root || s && s.view && s.view.diagnosticRoot && s.view.diagnosticRoot();
+        var meta = root && diagnosticBuilds.get(root), visible = null;
+        if (window.pudlWindows && typeof window.pudlWindows.visibility === 'function') {
+          var exposure = window.pudlWindows.visibility(key);
+          if (exposure && exposure.ready) visible = !!exposure.visible;
+        }
+        if (visible === null) result.state = 'partial';
+        var row = { sessionId: item.path, built: !!root, currentlyVisible: visible,
+          buildReason: meta ? meta.reason : 'unknown', builtAtUTC: meta ? meta.utc : '',
+          connectedRows: 0, connectedToolRows: 0, elements: 0 };
+        if (root && root.isConnected) {
+          var walker = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT), node = root, count = 0;
+          do {
+            if (++count > 10000 || --remaining < 0 || (count % 32 === 0 && Date.now() >= deadline)) {
+              row.connectedRows = row.connectedToolRows = row.elements = null;
+              result.state = 'partial'; break;
+            }
+            row.elements++;
+            if (node.classList.contains('activity-row')) row.connectedRows++;
+            if (node.classList.contains('tool-row')) row.connectedToolRows++;
+          } while ((node = walker.nextNode()));
+        }
+        result.chats.push(row);
+      }
+      return result;
+    }
     return {
+      diagnostics: chatDiagnostics,
       commandEnabled: id => !!currentChat()?.commandEnabled(id),
       ensure: ensureChat, reduceClosed: reduceClosed, current: currentChat, active: () => active,
       // The chat whose window is in front and not minimized, for the Chat menu.

@@ -181,6 +181,7 @@
   });
   const { providerName, chatWorking, backgroundWork, earlierSubagents,
     show, showChat, openSession, startNewChat, restartAgent, frontProvider, signIn, setContext } = chats;
+  window.dinahHost.chatDiagnostics = chats.diagnostics;
   // A window that names a chat by id, such as a judgement's record of where
   // its decision went, opens it through the same path as the chat list.
   window.dinahOpenChat = id => openSession(id);
