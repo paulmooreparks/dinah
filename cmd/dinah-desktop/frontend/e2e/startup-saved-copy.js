@@ -34,6 +34,8 @@ const { launch } = require('./lib/page');
         t.ok(mode + ' startup leaves reconnect pending behind the page', true);
         if (mode === 'document') t.ok('an unresolved document preview does not hold the cover', await p.evaluate(() => __previewPending === true));
       }
+      // Command menus update in the next gathered redraw after loading changes.
+      await t.settled();
       failures.push(...t.failures);
     } catch (error) {
       failures.push(mode + ': ' + error); console.error(mode, error);
