@@ -4,10 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
+	"os/exec"
 	"runtime"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"studio/internal/sessionhost"
 )
@@ -41,6 +44,20 @@ func TestDiagnosticProfileEnvelopePrivacy(t *testing.T) {
 }
 
 func TestDiagnosticProfileAllocationBudget(t *testing.T) {
+	const childFlag = "DINAH_TEST_PROFILE_ALLOCATION_CHILD"
+	if os.Getenv(childFlag) != "1" {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestDiagnosticProfileAllocationBudget$", "-test.v=true")
+		cmd.Env = append(os.Environ(), childFlag+"=1")
+		output, err := cmd.CombinedOutput()
+		t.Logf("isolated allocation test:\n%s", output)
+		if err != nil {
+			t.Fatalf("isolated allocation test failed: %v", err)
+		}
+		return
+	}
+
 	a, _ := providerTestApp(t)
 	dir := t.TempDir()
 	capture := sessionhost.NewTranscriptCapture(new(sync.Mutex), sessionhost.TranscriptCaptureHost{
