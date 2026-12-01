@@ -149,7 +149,14 @@
           if (live) startLog(id, saved.streamGen, saved.streamThrough);
           return drawSaved(s, saved.messages || []).then(function () {
             if (startupDisplay) {
-              return (live ? catchUpLog(id) : Promise.resolve()).then(function () {
+              var catchUpTimer;
+              var caughtUp = live ? Promise.race([catchUpLog(id), new Promise(function (resolve) {
+                catchUpTimer = setTimeout(function () {
+                  console.warn('Startup chat catch-up wait expired');
+                  resolve();
+                }, 10000);
+              })]).finally(function () { clearTimeout(catchUpTimer); }) : Promise.resolve();
+              return caughtUp.then(function () {
                 return new Promise(function (resolve) { drawAll(s, resolve, true); });
               }).then(function () {
                 s.startupDisplayPending = false;

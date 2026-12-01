@@ -1,6 +1,6 @@
 const { launch } = require('./lib/page');
 
-(async () => {
+async function run(stuck) {
   const ids = ['front-chat', 'covered-chat'];
   const keys = ids.map(id => 'item-' + Buffer.from(JSON.stringify(['chat-session', 'C:/Fixture', id])).toString('base64url'));
   const query = new URLSearchParams({ open: keys.join(','), top: keys[0], 'z.order': keys.join(',') });
@@ -23,6 +23,8 @@ const { launch } = require('./lib/page');
   }); } });
   try {
     const p = t.page, covered = p.locator('[data-win="' + keys[1] + '"]');
+    const warnings = [];
+    p.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
     t.ok('the covered restored chat starts without a built view', await covered.locator('.chat-instance').count() === 0);
     await p.evaluate(() => {
       __emit('agent:titles', { 'covered-chat': 'Updated covered title' });
@@ -65,6 +67,15 @@ const { launch } = require('./lib/page');
     t.ok('the shown chat retains its normal loading state', await covered.locator('.chat-loading-chip').isVisible());
     await p.evaluate(() => __releaseTrafficHistory());
     await p.waitForFunction(() => typeof window.__releaseTrafficJournal === 'function');
+    if (stuck) {
+      // Leave the journal promise unresolved for the rest of this instance.
+      const started = Date.now();
+      await covered.locator('.activity-row').filter({ hasText: 'Earlier saved response.' }).waitFor({ state: 'visible', timeout: 12000 });
+      t.ok('a stuck journal reveals saved history within the ten-second safety limit', Date.now() - started <= 12000);
+      t.ok('the stuck catch-up limit logs no chat content', warnings.includes('Startup chat catch-up wait expired'));
+      t.ok('the unavailable unfinished response has not been invented', !(await covered.innerText()).includes('Still-running covered response.'));
+      return;
+    }
     await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     t.ok('saved rows stay hidden until unfinished live traffic is caught up', await p.evaluate(() => __trafficFrames.length === 0));
     await p.evaluate(() => { __holdTrafficJournal = false; __releaseTrafficJournal(); });
@@ -81,4 +92,5 @@ const { launch } = require('./lib/page');
     t.ok('exposure shows every received message once and in order', deliveries.length === 2 && deliveries[0].includes('First covered delivery.') && deliveries[1].includes('Second covered delivery.'), JSON.stringify(rows));
     t.ok('the unfinished response remains exactly once after exposure', rows.join('\n').split('Still-running covered response.').length === 2, JSON.stringify(rows));
   } finally { await t.page.evaluate(() => cancelAnimationFrame(window.__trafficFrame)).catch(() => {}); await t.close(); }
-})().catch(error => { console.error(error); process.exitCode = 1; });
+}
+(async () => { await run(false); await run(true); })().catch(error => { console.error(error); process.exitCode = 1; });
