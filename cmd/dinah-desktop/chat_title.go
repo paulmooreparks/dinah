@@ -34,6 +34,36 @@ func (a *App) sessionTitle(id, title string) string {
 	return a.withJudgedTitle(id, a.agentTitle(id, title))
 }
 
+// metadataSessionTitle resolves provider metadata using only resident state.
+// A released chat already has its display title; an unusable provider title
+// must not force a disk read merely to replace that small record.
+func (a *App) metadataSessionTitle(id, title string) string {
+	if !fromAppletContext(title) {
+		return a.withJudgedTitle(id, title)
+	}
+	a.mu.Lock()
+	s := a.runtime.ConversationLocked(id)
+	a.mu.Unlock()
+	if s == nil {
+		return a.withJudgedTitle(id, "")
+	}
+	a.cmu.Lock()
+	tr := s.HistorySavedLocked()
+	a.cmu.Unlock()
+	if tr != nil {
+		for _, m := range tr.Messages {
+			if m.Role == "you" {
+				return a.withJudgedTitle(id, strings.Clone(titleOf(visibleConversationText(m.Text))))
+			}
+		}
+	}
+	previous := s.Title()
+	if fromAppletContext(previous) {
+		previous = ""
+	}
+	return a.withJudgedTitle(id, previous)
+}
+
 // agentTitle is sessionTitle before a judged title is considered.
 func (a *App) agentTitle(id, title string) string {
 	if !fromAppletContext(title) {

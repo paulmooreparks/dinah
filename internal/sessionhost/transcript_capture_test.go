@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"studio/internal/acp"
 )
 
 func TestTranscriptCaptureSharesSerializationAndTurnEndOrder(t *testing.T) {
@@ -94,6 +96,37 @@ func TestTranscriptCaptureSettlesHeldReplayBeforeUnlockedFlush(t *testing.T) {
 	c.SettleReplay(s)
 	if flushes != 1 {
 		t.Fatalf("flush count %d", flushes)
+	}
+}
+
+func TestMetadataNotificationSettlesHeldReplay(t *testing.T) {
+	for _, kind := range []string{"config_option_update", "available_commands_update", "session_info_update"} {
+		t.Run(kind, func(t *testing.T) {
+			var mu sync.Mutex
+			s := NewConversation(Identity{ID: "replay"}, InitialActivity{}, true, false)
+			flushes := 0
+			capture := NewTranscriptCapture(&mu, TranscriptCaptureHost{ReplayBatch: 1, FlushReplay: func(got *Conversation) {
+				if got.State().HoldingReplay || len(got.DrainReplay()) != 1 {
+					t.Fatal("metadata did not settle held delivery")
+				}
+				flushes++
+			}})
+			capture.ReplayBoundary(s, "user_message_chunk")
+			if !s.HoldReplay(json.RawMessage(`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"held user text"}}`)) {
+				t.Fatal("replay was not held")
+			}
+			h, _, _ := handlerFixture(t)
+			h.host.LookupConversation = func(string) *Conversation { return s }
+			h.host.ReplayBoundary = capture.ReplayBoundary
+			h.host.RecordConversationUpdate = capture.RecordUpdateLogged
+			h.host.SetOptions = func(*Conversation, []acp.ConfigOption) error { return nil }
+			h.host.SetCommands = func([]Command) {}
+			h.host.Emit = func(string, any) {}
+			notifyHandler(h, `{"sessionUpdate":"`+kind+`"}`)
+			if flushes != 1 {
+				t.Fatalf("flushes=%d", flushes)
+			}
+		})
 	}
 }
 

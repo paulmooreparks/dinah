@@ -187,7 +187,7 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	}
 	// A late provider update can arrive after idle eviction. Reload before
 	// changing replay state, capture, the event log or the page's transcript.
-	if s != nil {
+	if s != nil && !metadataOnlyUpdate(u.SessionUpdate) {
 		releaseHistory, err := s.AcquireHistory()
 		if err != nil {
 			EmitChat(a.Emit, s, EventTurn, map[string]any{"sessionId": s.ID(), "stopReason": "error", "error": err.Error()})

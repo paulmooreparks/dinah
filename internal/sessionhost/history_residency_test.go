@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"os"
 	"reflect"
@@ -9,7 +10,80 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"studio/internal/acp"
 )
+
+func TestStartupHistoryReleasePreservesSafetyWithoutIdleAge(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	if got := s.ReleaseIdleHistoryReport(time.Now()); got != "recent_access" {
+		t.Fatalf("ordinary idle age changed: %s", got)
+	}
+	release, err := s.AcquireHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.ReleaseStartupHistoryReport(); got != "leased" {
+		t.Fatalf("startup released a reader: %s", got)
+	}
+	release()
+	s.mu.Lock()
+	s.activity.queued = []Prompt{{}}
+	s.mu.Unlock()
+	if got := s.ReleaseStartupHistoryReport(); got != "pending_prompt_or_steer" {
+		t.Fatalf("startup released queued work: %s", got)
+	}
+	s.mu.Lock()
+	s.activity.queued = nil
+	s.mu.Unlock()
+	if got := s.ReleaseStartupHistoryReport(); got != "released" {
+		t.Fatal(got)
+	}
+	tr, err := s.ReadHistory(mu)
+	if err != nil || len(tr.Messages) != 1 || tr.Messages[0].Text != "retained message" {
+		t.Fatalf("startup reload lost saved content: %v", err)
+	}
+}
+
+func TestMetadataNotificationsLeaveReleasedHistoryUnloaded(t *testing.T) {
+	s, capture, mu, _ := idleHistoryFixture(t)
+	if got := s.ReleaseStartupHistoryReport(); got != "released" {
+		t.Fatal(got)
+	}
+	s.residency.read = func(string, string) (*Transcript, error) {
+		t.Fatal("metadata read history")
+		return nil, errors.New("unexpected read")
+	}
+	h, _, _ := handlerFixture(t)
+	h.host.LookupConversation = func(string) *Conversation { return s }
+	h.host.RecordConversationUpdate = capture.RecordUpdateLogged
+	h.host.ReplayBoundary = capture.ReplayBoundary
+	options, commands, title := false, false, false
+	h.host.SetOptions = func(_ *Conversation, _ []acp.ConfigOption) error { options = true; return nil }
+	h.host.SetCommands = func([]Command) { commands = true }
+	h.host.ResolveTitle = func(_, value string) string { title = true; return value }
+	h.host.PublishBusTitle = func(*Conversation) {}
+	h.host.Emit = func(string, any) {}
+	for _, update := range []string{
+		`{"sessionUpdate":"config_option_update","configOptions":[]}`,
+		`{"sessionUpdate":"available_commands_update","availableCommands":[]}`,
+		`{"sessionUpdate":"session_info_update","title":"changed title"}`,
+	} {
+		notifyHandler(h, update)
+	}
+	mu.Lock()
+	resident := s.history.saved != nil || !s.residency.unloaded
+	mu.Unlock()
+	if resident || !options || !commands || !title || s.Title() != "changed title" {
+		t.Fatalf("metadata delivery/residency mismatch: %t %t %t %t", resident, options, commands, title)
+	}
+	s.residency.read = ReadTranscript
+	capture.RecordUpdateLogged(s, json.RawMessage(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late visible text"}}`), false)
+	tr, err := s.ReadHistory(mu)
+	if err != nil || len(tr.Messages) < 2 || tr.Messages[len(tr.Messages)-1].Text != "late visible text" {
+		t.Fatalf("content update did not reload and apply: %v", err)
+	}
+}
 
 func idleHistoryFixture(t *testing.T) (*Conversation, *TranscriptCapture, *sync.Mutex, string) {
 	t.Helper()

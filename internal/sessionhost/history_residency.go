@@ -137,6 +137,16 @@ func (c *Conversation) ReleaseIdleHistory(now time.Time) bool {
 
 // ReleaseIdleHistoryReport returns an observable reason for every refusal.
 func (c *Conversation) ReleaseIdleHistoryReport(now time.Time) string {
+	return c.releaseHistoryReport(now, true)
+}
+
+// ReleaseStartupHistoryReport uses the same safety checks without the ordinary
+// idle-age requirement. Only the host-owned, one-shot startup trigger calls it.
+func (c *Conversation) ReleaseStartupHistoryReport() string {
+	return c.releaseHistoryReport(time.Now(), false)
+}
+
+func (c *Conversation) releaseHistoryReport(now time.Time, requireIdleAge bool) string {
 	r := &c.residency
 	if !r.gate.TryLock() {
 		return "reload_or_replacement"
@@ -159,7 +169,7 @@ func (c *Conversation) ReleaseIdleHistoryReport(now time.Time) string {
 	}()
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if now.Sub(idleHistoryClock)-time.Duration(r.lastAccess.Load()) < IdleHistoryAfter {
+	if requireIdleAge && now.Sub(idleHistoryClock)-time.Duration(r.lastAccess.Load()) < IdleHistoryAfter {
 		return "recent_access"
 	}
 	c.mu.Lock()
