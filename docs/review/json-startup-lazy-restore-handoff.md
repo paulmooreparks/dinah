@@ -1,41 +1,29 @@
 # JSON startup lazy restore
 
-The candidate defers construction of chat views that are covered when the saved layout opens. Exposed chats finish their JSON restore and rendering before the existing startup cover lifts. Window identities, placement and saved scroll state remain in the restored layout. Later-created windows retain their existing policy.
+The implementation is merged at `4bc64e91`, based on idle-history release `dd9937d9`. Its final production-source checkpoint is `92ab877a`; `4803c044` and `89dfd6cb` correct only browser assertions. This record changes documentation only. Installation and hosted verification remain separate from the local evidence below.
 
-The implementation starts from `3de74de5`. Its production-source checkpoint is `ca897e32`; subsequent comparator and documentation changes through `655f2b86` do not change the embedded production frontend. The branch is `frontend/json-startup-lazy-restore`. No merge, publication or installation is included in this handoff.
+## Behavior
 
-## Evidence
+Quiet covered chat pages remain unbuilt until exposure. Startup work uses the restored-open IDs from Dinah's saved layout after `dinahUIState.ready`, without consulting PUDL's unsettled window state. The owning package answers `StartupChatWork` for queued and interrupted chats without loading transcripts or exposing content or paths. The store port must preserve this query and its page-method registration.
 
-All nine focused browser scripts passed at `655f2b86`. They cover reference normalization and incorrect-target rejection, picture readiness, complete initial JSON restore, startup stability, saved restore and mentions, lossless closed reopen, scroll restoration, rich content and closed-event parity. Logs are under `%TEMP%/fe-json-scroll-final-655f2b86/browser-logs`.
+The startup cover waits for visible saved chat display, never agent reconnect or document previews. A chat without a saved copy shows its normal reopening state. The whole cover wait has a ten-second upper limit. Visible pictures decode within that limit; offscreen pictures stay lazy and rejected decodes settle normally. Current picture sizing is preserved.
 
-The compiled headless pair used thirty invented chats, each with four hundred text messages and two pictures. Both captures waited two idle minutes. Eager restore initialized thirty chats, read thirty histories and built 12,000 rows. Lazy restore initialized one chat, read one history and built four hundred rows; the other twenty-nine chats remained unbuilt after the idle period.
+When a covered chat receives traffic, its title, attention and notifications update without constructing its page. Bus wake and queued or interrupted restart work reconnect without exposure. Active chats may prepare zero or one page early; quiet hidden chats remain deferred.
 
-| Build | Renderer private memory |
-| --- | ---: |
-| Eager, `3de74de5` | 0.389267456 GB |
-| Lazy production source, `ca897e32` | 0.140931072 GB |
-| Difference | 0.248336384 GB |
+Exposure holds the transcript behind its loading state until the saved copy and live journal catch-up are drawn. The first visible frame includes earlier history and unfinished live traffic once, in order. If journal catch-up stays pending for ten seconds, the saved rows appear and catch-up continues behind them. This failure path logs the constant `Startup chat catch-up wait expired` through the native UI log. Late appended live rows are possible only after that safety limit.
 
-These are headless Edge renderers serving the compiled desktop frontend, rather than populated native WebView2 renderers. The binaries and isolated profiles are retained under `%TEMP%/fe-json-startup-compiled-ca897e32`; the final captures and hashes are under `%TEMP%/fe-json-headless-final-612a60ae`.
+## Local verification
 
-Both captures contain four hundred matching text rows and identical picture sources, alternative text and intrinsic dimensions. Their initial strict comparison found two differences. The startup-visible picture changes from `loading="lazy"` to `loading="eager"`, which explicitly starts its request before decode is awaited. The offscreen first picture row initially retained a cached height estimate of 172px versus 171px. Exposing that row settled its measured estimate to 172px in both builds. The comparator does not exclude measured height estimates.
+A fresh clean clone of `92ab877a`, with independent dependency `44412958`, ran the startup preflight, all eight browser shares and `go test ./... -count=1 -timeout=15m`. The run finished at 15:54:13 SGT on 1 December 2026. Logs and per-phase completion records are under `%TEMP%/fe-startup-ready-complete-92ab877a`.
 
-The final scroll comparison has identical cross-build geometry. Both builds reached the middle anchor at scrollTop 36725 with a 100px anchor offset, then the bottom at scrollTop 72992. Both stayed at that bottom when the test attempted a programmatic return while following mode remained active. The script reported its stricter same-build round-trip condition as failed in both modes. This does not establish that the return gesture succeeded; it establishes matching behavior between the builds. The cross-build geometry is accepted for this handoff. A PageUp variant that leaves following mode before returning is retained as a non-blocking follow-up.
+The browser run found two test faults. Consecutive user deliveries are grouped into one row, so occurrence and order checks now use transcript text. Queued and interrupted chats may remain unbuilt, so their page count accepts zero or one while retaining wake and answer checks. A fresh clean clone of `89dfd6cb` reran both changed scripts, `startup-hidden-wake` and `startup-unbuilt-traffic`, successfully at 15:54:34. Logs are under `%TEMP%/fe-startup-precheck-4803c044`; that folder name predates the second test correction. Product code is unchanged from the full gate.
 
-The complete final transcript and picture parity hashes match after the identified startup-visible loading policy is canonicalized. Every row and named reference still participates in comparison. The final captures, geometry and the script's full result are under `%TEMP%/fe-json-scroll-final-655f2b86`. The non-blocking return-gesture variant is under `%TEMP%/fe-json-scroll-gesture-655f2b86`.
+The full Go gate's only failure was the set-aside CPU-timing family `TestPageQueryCostBudgets`: BusGroupMessages measured 8.300781 ms against 8 ms. These timing budgets require replacement with work counts. Two reconnect provider-menu audits also remain narrowly flagged as existing master defects, with evidence in [the backlog](../backlog/reconnect-provider-command-audit.md).
 
-The comparator preserves literal empty fragments such as the hidden usage command's `href="#"`. It continues to validate every named target and rejects references that point to a different element. The scoped loading-policy option accepts only the image indexes identified as exposed at startup. Changing an offscreen picture's loading policy still fails its regression test.
+## Renderer evidence and limits
 
-## Native limitation
+The earlier compiled headless pair used thirty invented chats, each with four hundred text messages and two pictures, after two idle minutes. Eager `3de74de5` used 0.389267456 GB of renderer private memory; lazy `ca897e32` used 0.140931072 GB. Eager built thirty controllers and 12,000 rows; lazy built one controller and four hundred rows, with twenty-nine pages still unbuilt. Complete text, picture and named-reference parity matched after the documented visible-image loading policy and unmeasured height estimates were normalized. Captures are under `%TEMP%/fe-json-scroll-final-655f2b86` and `%TEMP%/fe-json-headless-final-612a60ae`.
 
-The release's hidden test mode deliberately leaves its native WebView empty while another browser drives the application. An empty native renderer was excluded from all memory evidence. An isolated diagnostic build added one browser debugging argument through the pinned WebView dependency's browser-options field. The owned-process record confirms that the browser and renderer received the argument, but no debugging endpoint appeared. Native populated-page memory, text/picture rendering and background exposure confirmation remain outstanding.
+Those figures are historical evidence from before the readiness corrections, not a measurement of `92ab877a`. A fresh pair is prepared but has not run. Populated native WebView rendering and memory evidence remain outstanding. Blank hidden native pages are excluded from all evidence; the required test mode is recorded in [the backlog](../backlog/populated-hidden-native-test-mode.md).
 
-The diagnostic source copies, dependency replacement and executables remain outside this branch and must not ship. Their evidence is under `%TEMP%/fe-json-native-612a60ae` and `%TEMP%/fe-json-native-debug-probe-612a60ae`. The backlog requirement is [Populated hidden native test mode](../backlog/populated-hidden-native-test-mode.md).
-
-## Runtime limits and scale
-
-Only viewport-exposed pictures participate in startup readiness. Offscreen pictures remain lazy, rejected decodes settle the wait, and a ten-second safety limit logs pending picture indexes. Saved picture blocks have no dimensions, so the candidate preserves current thumbnail sizing and eager restore's late-picture behavior. It does not add fixed picture boxes or a new layout.
-
-A counter-only live sample contained thirty-eight windows, 140,805 connected elements, 8,794 transcript rows and 3,347 tool rows, with sixteen pending and sixteen blocked render jobs. Startup chat views that are not exposed would contribute no initial controllers, transcript rows or view render jobs under this candidate. Several simultaneously exposed chats still initialize, and other applet kinds retain their current behavior. The aggregate sample does not identify the exposed-chat count, so the fixture's GB saving must not be extrapolated directly to that instance.
-
-The candidate does not implement a store, page service or later-reopen preparation. Independent clean-clone receiving and the hosted combined master gate remain required before release.
+A counter-only live sample contained thirty-eight windows, 140,805 elements, 8,794 transcript rows and 3,347 tool rows. Quiet covered chats contribute no initial page controllers, transcript rows or page render jobs under this implementation. Exposed chats, active startup work and other applet kinds still consume memory. The sample does not identify how many chats were exposed, so the fixture saving cannot be extrapolated into a GB estimate for that instance.
