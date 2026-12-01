@@ -9,12 +9,11 @@ import (
 	"flag"
 	"fmt"
 	"io"
-	"net"
 	"os"
 	"path/filepath"
 	"time"
 
-	"studio/internal/localstream"
+	"studio/internal/localdial"
 	"studio/internal/relaywire"
 )
 
@@ -77,36 +76,33 @@ func run(args []string) error {
 	if endpoint == "" || token == "" {
 		return errors.New("the owning window's relay is unavailable; restart the chat")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), relaywire.AdmissionTimeout)
 	defer cancel()
-	c, err := localstream.Dial(ctx, endpoint)
+	c, err := localdial.Dial(ctx, endpoint)
 	if err != nil {
-		return errors.New("cannot connect to the owning window's relay")
+		return fmt.Errorf("cannot connect to the owning window's relay: %w", err)
 	}
 	defer c.Close()
-	if err := relaywire.Admit(c, token); err != nil {
-		return err
+	// The stream has no deadlines, so the program bounds the admission itself: a
+	// window that accepts the connection and then says nothing ends the program.
+	admitted := make(chan error, 1)
+	go func() { admitted <- relaywire.Admit(c, token) }()
+	select {
+	case err := <-admitted:
+		if err != nil {
+			return err
+		}
+	case <-time.After(relaywire.AdmissionTimeout):
+		return errors.New("the owning window's relay did not answer; restart the chat")
 	}
-	// Either EOF ends this process and closes the other direction. There is no
+	// A provider that closes this program's input is ending the helper, as MCP's
+	// standard input and output transport says, and the program ends with it.
+	// The window closing the connection ends the other copy. There is no
 	// automatic reconnect, which could repeat an already completed mutation.
-	// A provider's still-open stdin may keep this goroutine blocked until the
-	// process exits after the host closes its connection.
-	inputDone := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(c, os.Stdin)
-		inputDone <- err
-		c.Close()
+		_, _ = io.Copy(c, os.Stdin)
+		os.Exit(0)
 	}()
 	_, err = io.Copy(os.Stdout, c)
-	select {
-	case inputErr := <-inputDone:
-		if inputErr != nil {
-			return inputErr
-		}
-		if errors.Is(err, net.ErrClosed) {
-			return nil
-		}
-	default:
-	}
 	return err
 }

@@ -88,9 +88,11 @@ func TestRelayProgramReachesTheAppletToolsThroughTheHost(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
 	defer cancel()
 	command := exec.Command(exe, "--host-file", descriptor, "--service", "applets")
+	var stderr strings.Builder
+	command.Stderr = &stderr
 	session, err := mcp.NewClient(&mcp.Implementation{Name: "relay-test"}, nil).Connect(ctx, &mcp.CommandTransport{Command: command}, nil)
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("%v; the relay program said %q", err, stderr.String())
 	}
 	defer session.Close()
 	tools, err := session.ListTools(ctx, nil)

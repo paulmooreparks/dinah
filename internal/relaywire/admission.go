@@ -6,7 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -97,13 +97,22 @@ func Refusal(offered int) string {
 	return fmt.Sprintf("NO version host=%d relay=%d", Version, offered)
 }
 
-// Admit completes admission before exposing the connection as MCP transport.
-func Admit(c net.Conn, token string) error {
+// Admit completes admission before exposing the stream as MCP transport. A
+// stream that supports deadlines is given AdmissionTimeout and then has the
+// deadline cleared; one that does not (the relay program's pipe, which has none)
+// leaves the bound to its caller.
+func Admit(c io.ReadWriter, token string) error {
 	if !validToken(token) {
 		return errors.New("invalid relay capability")
 	}
-	if err := c.SetDeadline(time.Now().Add(AdmissionTimeout)); err != nil {
-		return err
+	deadlines, bounded := c.(interface{ SetDeadline(time.Time) error })
+	if bounded {
+		// A file stream has the method and says it has no deadlines.
+		if err := deadlines.SetDeadline(time.Now().Add(AdmissionTimeout)); errors.Is(err, os.ErrNoDeadline) {
+			bounded = false
+		} else if err != nil {
+			return err
+		}
 	}
 	if _, err := io.WriteString(c, prefix+strconv.Itoa(Version)+" "+token+"\n"); err != nil {
 		return err
@@ -119,5 +128,8 @@ func Admit(c net.Conn, token string) error {
 		}
 		return errors.New("relay admission refused; restart the chat")
 	}
-	return c.SetDeadline(time.Time{})
+	if bounded {
+		return deadlines.SetDeadline(time.Time{})
+	}
+	return nil
 }
