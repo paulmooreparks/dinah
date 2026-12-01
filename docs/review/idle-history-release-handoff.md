@@ -29,6 +29,8 @@ This result proves that decoded history became unreachable. It does not demonstr
 
 ## Remaining receiving
 
-Desktop integration receiving has not yet run on this head. The combined desktop candidate must be built and tested before installation. No push or install is part of this handoff.
+Review-fix gate 7994 passed on source `7aabbbccad51f958dcb8347f94f46af48799ebca`. The selected ownership, retired-tool and layout tests passed with the race detector in 1.451 seconds. Four desktop tests passed in 0.371 seconds, covering released title queries, applet-context titles, continuation capture and replay batching. The title regression proves that a released chat remains released after both title and earlier-person queries. The lease test acquires an additional lease while both application locks are held, proving that the already-leased path does not acquire either lock. The log is `%TEMP%/engine-idle-return-e587df3e/review-fixes.log`.
+
+These selected desktop checks do not constitute a full desktop gate. The combined desktop candidate must be built and tested before installation. No push or install is part of this handoff.
 
 A secondary change now requests OS memory return once after a sweep actually releases chats. Its repeat pair must report private memory at release, two minutes and five minutes, together with heap in use, heap idle, heap released and the duration of that call. Until that result is recorded, the secondary change has no memory clearance. The idle CPU profile follows the release work and uses a separately queued hidden invented-data instance.
