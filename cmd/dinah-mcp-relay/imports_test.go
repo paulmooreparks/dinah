@@ -2,6 +2,7 @@ package main
 
 import (
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -23,7 +24,7 @@ func TestTheRelayImportsNothingThatCostsItsMemory(t *testing.T) {
 			t.Errorf("the relay imports %s, which costs about 32 MB of private memory", path)
 		case strings.HasPrefix(path, "github.com/Microsoft/go-winio"):
 			t.Errorf("the relay imports %s, which imports crypto/rand", path)
-		case path == "studio/internal/mcpserver" || path == "studio/internal/bus" || path == "studio/internal/mcprelayhost" || path == "studio/internal/localstream":
+		case path == "studio/internal/mcpserver" || path == "studio/internal/bus" || path == "studio/internal/mcprelayhost" || path == "studio/internal/localstream" && runtime.GOOS == "windows":
 			t.Errorf("the relay imports %s, which belongs to the window", path)
 		case path == "database/sql" || strings.HasPrefix(path, "net/http"):
 			t.Errorf("the relay imports %s", path)

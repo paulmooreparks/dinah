@@ -9,7 +9,9 @@ import (
 	"errors"
 	"io"
 	"os"
+	"runtime"
 	"strings"
+	"sync"
 	"unsafe"
 
 	"golang.org/x/sys/windows"
@@ -32,10 +34,13 @@ func Dial(ctx context.Context, address string) (io.ReadWriteCloser, error) {
 		return nil, err
 	}
 	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 		handle, err := windows.CreateFile(name, windows.GENERIC_READ|windows.GENERIC_WRITE, 0, nil, windows.OPEN_EXISTING,
-			windows.FILE_ATTRIBUTE_NORMAL|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
+			windows.FILE_FLAG_OVERLAPPED|windows.SECURITY_SQOS_PRESENT|windows.SECURITY_ANONYMOUS, 0)
 		if err == nil {
-			return os.NewFile(uintptr(handle), address), nil
+			return &pipe{handle: handle}, nil
 		}
 		if err != windows.ERROR_PIPE_BUSY {
 			return nil, err
@@ -45,6 +50,94 @@ func Dial(ctx context.Context, address string) (io.ReadWriteCloser, error) {
 		}
 		// Wait up to a tenth of a second (the call takes milliseconds) for an
 		// instance, then look at ctx again.
-		waitNamedPipe.Call(uintptr(unsafe.Pointer(name)), 100)
+		ok, _, waitErr := waitNamedPipe.Call(uintptr(unsafe.Pointer(name)), 100)
+		if ok == 0 && waitErr != windows.ERROR_SEM_TIMEOUT && waitErr != windows.ERROR_PIPE_BUSY {
+			return nil, waitErr
+		}
 	}
+}
+
+// A pipe serializes each direction independently. mu covers issuing I/O and
+// starting close, so no request can be issued after cancellation. Each request
+// owns a manual-reset event and a pinned OVERLAPPED and buffer until completion.
+// https://learn.microsoft.com/en-us/windows/win32/ipc/synchronous-and-overlapped-input-and-output
+type pipe struct {
+	handle          windows.Handle
+	readMu, writeMu sync.Mutex
+	mu              sync.Mutex
+	closed          bool
+	pending         sync.WaitGroup
+	closeOnce       sync.Once
+	closeErr        error
+}
+
+func (p *pipe) Read(b []byte) (int, error) {
+	p.readMu.Lock()
+	defer p.readMu.Unlock()
+	return p.transfer(b, false)
+}
+
+func (p *pipe) Write(b []byte) (int, error) {
+	p.writeMu.Lock()
+	defer p.writeMu.Unlock()
+	return p.transfer(b, true)
+}
+
+func (p *pipe) transfer(b []byte, write bool) (int, error) {
+	p.mu.Lock()
+	if p.closed {
+		p.mu.Unlock()
+		return 0, os.ErrClosed
+	}
+	if len(b) == 0 {
+		p.mu.Unlock()
+		return 0, nil
+	}
+	event, err := windows.CreateEvent(nil, 1, 0, nil)
+	if err != nil {
+		p.mu.Unlock()
+		return 0, err
+	}
+	o := &windows.Overlapped{HEvent: event}
+	var pinned runtime.Pinner
+	pinned.Pin(o)
+	pinned.Pin(&b[0])
+	p.pending.Add(1)
+	defer p.pending.Done()
+	defer windows.CloseHandle(event)
+	defer pinned.Unpin()
+	var count uint32
+	if write {
+		err = windows.WriteFile(p.handle, b, &count, o)
+	} else {
+		err = windows.ReadFile(p.handle, b, &count, o)
+	}
+	p.mu.Unlock()
+	if err == windows.ERROR_IO_PENDING {
+		err = windows.GetOverlappedResult(p.handle, o, &count, true)
+	}
+	if err == windows.ERROR_OPERATION_ABORTED {
+		err = os.ErrClosed
+	} else if !write && (err == windows.ERROR_BROKEN_PIPE || err == windows.ERROR_PIPE_NOT_CONNECTED || err == windows.ERROR_HANDLE_EOF || err == nil && count == 0) {
+		err = io.EOF
+	}
+	return int(count), err
+}
+
+// Close cancels all requests and joins them before closing their shared handle.
+// CancelIoEx requests cancellation but does not itself wait for completion.
+// https://learn.microsoft.com/en-us/windows/win32/api/ioapiset/nf-ioapiset-cancelioex
+func (p *pipe) Close() error {
+	p.closeOnce.Do(func() {
+		p.mu.Lock()
+		p.closed = true
+		err := windows.CancelIoEx(p.handle, nil)
+		p.mu.Unlock()
+		p.pending.Wait()
+		p.closeErr = windows.CloseHandle(p.handle)
+		if err != nil && err != windows.ERROR_NOT_FOUND {
+			p.closeErr = errors.Join(err, p.closeErr)
+		}
+	})
+	return p.closeErr
 }

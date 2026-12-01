@@ -204,6 +204,11 @@ var devinAdapter = &providerAdapter{
 			}
 			return providerStart{}, errors.New(missing)
 		}
+		if relayProgramPath() != "" {
+			if _, err := a.relayHostOwner().Descriptor(); err != nil {
+				return providerStart{}, fmt.Errorf("start the window's relay: %w", err)
+			}
+		}
 		if err := a.prepareProviderApplets("devin", ws); err != nil {
 			return providerStart{}, fmt.Errorf("prepare the managed applet integration: %w", err)
 		}
@@ -272,6 +277,9 @@ func ensureAppletMCPRegistration(workspace string) error {
 		path = filepath.Join(base, "devin", "mcp_config.json")
 	}
 	entry := appletRegistrationEntry{Command: executable, Args: []string{"--applet-mcp", "--state-dir", configDir()}}
+	if relay := relayProgramPath(); relay != "" {
+		entry = appletRegistrationEntry{Command: relay, Args: []string{"--host-file", filepath.Join(configDir(), relayDescriptorName), "--service", "applets"}}
+	}
 	if err := checkAppletRegistrationSources(workspace, path, entry); err != nil {
 		return err
 	}
@@ -441,6 +449,22 @@ func legacyStateDir() string {
 	return ""
 }
 
+// appletRegistrationState recognizes the two argument shapes written by the
+// product. Both identify the state folder, independently of executable moves.
+func appletRegistrationState(entry appletRegistrationEntry) (string, bool) {
+	if !filepath.IsAbs(entry.Command) {
+		return "", false
+	}
+	args := entry.Args
+	if len(args) == 3 && args[0] == "--applet-mcp" && args[1] == "--state-dir" && filepath.IsAbs(args[2]) {
+		return args[2], true
+	}
+	if len(args) == 4 && args[0] == "--host-file" && filepath.IsAbs(args[1]) && filepath.Base(args[1]) == relayDescriptorName && args[2] == "--service" && args[3] == "applets" {
+		return filepath.Dir(args[1]), true
+	}
+	return "", false
+}
+
 func registerAppletMCPAt(path string, entry appletRegistrationEntry) error {
 	appletRegistrationMu.Lock()
 	defer appletRegistrationMu.Unlock()
@@ -479,7 +503,9 @@ func registerAppletMCPAt(path string, entry appletRegistrationEntry) error {
 		if json.Unmarshal(standard.Pack(), &old) != nil || json.Unmarshal(standard.Pack(), &fields) != nil || fields == nil {
 			return fmt.Errorf("%s has a %s entry that is not a %s helper and conflicts with its own. Remove that entry from the file and %s will register its own", path, product.AppletServer, product.Name, product.Name)
 		}
-		owned := filepath.IsAbs(old.Command) && len(old.Args) == 3 && old.Args[0] == "--applet-mcp" && old.Args[1] == "--state-dir" && ownStateDir(old.Args[2], entry.Args[2], legacyStateDir())
+		oldState, oldShape := appletRegistrationState(old)
+		newState, newShape := appletRegistrationState(entry)
+		owned := oldShape && newShape && ownStateDir(oldState, newState, legacyStateDir())
 		if !owned || len(fields) != 2 {
 			return fmt.Errorf("%s has a %s entry %s that conflicts with %s's own, since %s did not write it (it is another copy's or another program's). Remove that entry from the file and %s will register its own", path, product.AppletServer, describeEntry(old), product.Name, product.Name, product.Name)
 		}
