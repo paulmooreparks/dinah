@@ -31,7 +31,7 @@ func expireHistory(t *testing.T, s *Conversation, mu *sync.Mutex) time.Time {
 	t.Helper()
 	now := time.Now()
 	mu.Lock()
-	s.residency.lastAccess = now.Add(-IdleHistoryAfter)
+	s.residency.lastAccess.Store(now.Add(-IdleHistoryAfter).Sub(idleHistoryClock).Nanoseconds())
 	mu.Unlock()
 	return now
 }
@@ -147,7 +147,7 @@ func TestIdleHistoryConcurrentReadersShareReloadedTranscript(t *testing.T) {
 	group.Wait()
 	mu.Lock()
 	defer mu.Unlock()
-	if s.residency.users != 0 || s.residency.unloaded {
+	if s.residency.state.Load() != 0 || s.residency.unloaded {
 		t.Fatal("reload ownership leaked")
 	}
 }
@@ -296,4 +296,50 @@ func markIdleHistoryFinalizer(s *Conversation, mu *sync.Mutex) <-chan struct{} {
 	runtime.SetFinalizer(s.history.saved, func(*Transcript) { close(done) })
 	mu.Unlock()
 	return done
+}
+
+func TestIdleHistoryLeasedFastPathTakesNeitherSharedLockNorGate(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	release, err := s.AcquireHistory()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	s.residency.gate.Lock()
+	mu.Lock()
+	done := make(chan error, 1)
+	go func() {
+		inner, err := s.AcquireHistory()
+		if err == nil {
+			inner()
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		mu.Unlock()
+		s.residency.gate.Unlock()
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		mu.Unlock()
+		s.residency.gate.Unlock()
+		t.Fatal("retaining a resident lease waited for the owner gate or shared transcript mutex")
+	}
+}
+
+func TestIdleHistoryPeekKeepsReleasedStateAndIdleClock(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("history did not unload")
+	}
+	before := s.residency.lastAccess.Load()
+	tr, err := s.PeekHistory(mu)
+	if err != nil || len(tr.Messages) != 1 {
+		t.Fatalf("peek failed: %v", err)
+	}
+	if s.residency.lastAccess.Load() != before || s.ReleaseIdleHistoryReport(time.Now().Add(6*time.Minute)) != "already_released" {
+		t.Fatal("read-only access made the chat resident")
+	}
 }

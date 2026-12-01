@@ -44,11 +44,12 @@ func (c *TranscriptCapture) Initialize(s *Conversation, replay bool) {
 	defer s.residency.gate.Unlock()
 	c.mu.Lock()
 	s.residency.mu, s.residency.dir = c.mu, c.host.StateDir()
-	s.residency.lastAccess = time.Now()
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 	defer c.mu.Unlock()
 	s.InitializeHistoryLocked(c.host.StateDir(), replay)
 	s.residency.unloaded = false
-	s.residency.lastAccess = time.Now()
+	s.residency.state.CompareAndSwap(-1, 0)
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 }
 
 // Resume opens the chat's saved copy for a reopen without a replay and returns
@@ -58,11 +59,12 @@ func (c *TranscriptCapture) Resume(s *Conversation) string {
 	defer s.residency.gate.Unlock()
 	c.mu.Lock()
 	s.residency.mu, s.residency.dir = c.mu, c.host.StateDir()
-	s.residency.lastAccess = time.Now()
+	s.residency.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 	defer c.mu.Unlock()
 	reason := s.ResumeHistoryLocked(c.host.StateDir())
 	if reason == "" {
 		s.residency.unloaded = false
+		s.residency.state.CompareAndSwap(-1, 0)
 	}
 	return reason
 }

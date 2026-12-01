@@ -44,7 +44,7 @@ func (a *App) agentTitle(id, title string) string {
 	a.mu.Unlock()
 	var messages []ConversationMessage
 	if s != nil {
-		if tr, err := s.ReadHistory(&a.cmu); err == nil && tr != nil {
+		if tr, err := s.PeekHistory(&a.cmu); err == nil && tr != nil {
 			messages = append(messages, tr.Messages...)
 		}
 	}
@@ -57,7 +57,7 @@ func (a *App) agentTitle(id, title string) string {
 		if m.Role != "you" {
 			continue
 		}
-		return titleOf(visibleConversationText(m.Text))
+		return strings.Clone(titleOf(visibleConversationText(m.Text)))
 	}
 	return ""
 }

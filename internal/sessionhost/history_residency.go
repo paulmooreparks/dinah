@@ -4,22 +4,26 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // IdleHistoryAfter is the minimum time without history access before eviction.
 const IdleHistoryAfter = 5 * time.Minute
 
+var idleHistoryClock = time.Now()
+
 // historyResidency has the same lifetime as its conversation. gate serializes
-// file loading, replacement and eviction. The remaining fields require mu,
-// which is the host's transcript mutex. No caller may acquire gate under mu.
+// file loading, replacement and eviction. state and lastAccess are atomic;
+// negative state closes admission while unloaded or checking eviction. Other
+// fields require gate or the host transcript mutex. Never acquire gate under mu.
 type historyResidency struct {
 	gate       sync.Mutex
 	mu         *sync.Mutex
 	dir        string
-	users      int
+	state      atomic.Int64
 	unloaded   bool
-	lastAccess time.Time
+	lastAccess atomic.Int64
 	read       func(string, string) (*Transcript, error)
 }
 
@@ -28,6 +32,13 @@ type historyResidency struct {
 // Unbound conversations, including recovery objects, cannot be evicted.
 func (c *Conversation) AcquireHistory() (func(), error) {
 	r := &c.residency
+	// A turn or another reader already owns residency. Retaining that lease
+	// needs no owner gate and no additional shared transcript-mutex hold.
+	for n := r.state.Load(); n > 0; n = r.state.Load() {
+		if r.state.CompareAndSwap(n, n+1) {
+			return r.releaseLease(), nil
+		}
+	}
 	r.gate.Lock()
 	defer r.gate.Unlock()
 	if r.mu == nil {
@@ -56,18 +67,42 @@ func (c *Conversation) AcquireHistory() (func(), error) {
 		c.history.err = nil
 		r.unloaded = false
 	}
-	r.users++
-	r.lastAccess = time.Now()
+	if r.state.Load() < 0 {
+		r.state.Store(1)
+	} else {
+		r.state.Add(1)
+	}
+	r.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
 	r.mu.Unlock()
+	return r.releaseLease(), nil
+}
+
+func (r *historyResidency) releaseLease() func() {
 	var once sync.Once
 	return func() {
 		once.Do(func() {
-			r.mu.Lock()
-			r.users--
-			r.lastAccess = time.Now()
-			r.mu.Unlock()
+			// Publish the access time before the final lease makes eviction possible.
+			r.lastAccess.Store(time.Since(idleHistoryClock).Nanoseconds())
+			r.state.Add(-1)
 		})
-	}, nil
+	}
+}
+
+// PeekHistory reads a resident copy or the persisted file without making an
+// unloaded chat resident or refreshing its idle clock. It must precede mu.
+func (c *Conversation) PeekHistory(mu *sync.Mutex) (*Transcript, error) {
+	r := &c.residency
+	r.gate.Lock()
+	defer r.gate.Unlock()
+	mu.Lock()
+	if !r.unloaded {
+		tr, err := c.history.SavedLocked(), c.history.err
+		mu.Unlock()
+		return tr, err
+	}
+	dir := r.dir
+	mu.Unlock()
+	return ReadTranscript(dir, c.ID())
 }
 
 // ReadHistory returns an independent row container. Its immutable strings may
@@ -110,15 +145,21 @@ func (c *Conversation) ReleaseIdleHistoryReport(now time.Time) string {
 	if r.mu == nil {
 		return "unmanaged"
 	}
-	r.mu.Lock()
-	defer r.mu.Unlock()
 	if r.unloaded {
 		return "already_released"
 	}
-	if r.users != 0 {
+	if !r.state.CompareAndSwap(0, -1) {
 		return "leased"
 	}
-	if r.lastAccess.IsZero() || now.Sub(r.lastAccess) < IdleHistoryAfter {
+	closed := true
+	defer func() {
+		if closed {
+			r.state.Store(0)
+		}
+	}()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if now.Sub(idleHistoryClock)-time.Duration(r.lastAccess.Load()) < IdleHistoryAfter {
 		return "recent_access"
 	}
 	c.mu.Lock()
@@ -171,6 +212,7 @@ func (c *Conversation) ReleaseIdleHistoryReport(now time.Time) string {
 	h.saved, h.replay = nil, nil
 	h.tools, h.messages = nil, nil
 	r.unloaded = true
+	closed = false
 	return "released"
 }
 
@@ -187,5 +229,5 @@ func (c *Conversation) IdleHistoryDue(now time.Time) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	return !r.unloaded && r.users == 0 && c.history.saved != nil && !r.lastAccess.IsZero() && now.Sub(r.lastAccess) >= IdleHistoryAfter
+	return !r.unloaded && r.state.Load() == 0 && c.history.saved != nil && now.Sub(idleHistoryClock)-time.Duration(r.lastAccess.Load()) >= IdleHistoryAfter
 }
