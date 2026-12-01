@@ -33,6 +33,10 @@ func copyAttachments(in []Attachment) []Attachment {
 func copyMessages(in []ConversationMessage) []ConversationMessage {
 	out := slices.Clone(in)
 	for i := range out {
+		if out[i].ToolLayout != nil {
+			layout := *out[i].ToolLayout
+			out[i].ToolLayout = &layout
+		}
 		out[i].Images = copyContent(out[i].Images)
 		if out[i].Delivered != nil {
 			delivered := *out[i].Delivered

@@ -20,9 +20,12 @@ var HistorySource []byte
 // Every method requires that mutex held, including disk reads and writes.
 // It never acquires the live session mutex or calls the host.
 type History struct {
-	saved, replay *Transcript
-	err           error
-	dirty         bool
+	saved, replay   *Transcript
+	err             error
+	dirty           bool
+	retiredTools    map[string]historyToolPosition
+	lateToolUpdates uint64
+	genericTools    map[string]historyPendingTool
 
 	// head says the highest number in the chat's event log, and through is its
 	// value when the transcript file was last written, so that a reader of the
@@ -43,6 +46,7 @@ type History struct {
 
 // write writes the transcript file and notes where the chat's log was.
 func (h *History) write(dir string, tr *Transcript) error {
+	addLegacyToolLayouts(tr)
 	err := WriteTranscript(dir, tr)
 	if err == nil {
 		h.dirty = false
@@ -240,6 +244,8 @@ func promptPart(m ConversationMessage) (string, bool) {
 }
 
 func (h *History) InitializeLocked(dir, id, provider, workspace string, replay bool) {
+	h.retiredTools = nil
+	h.genericTools = nil
 	h.dirty = true
 	h.tools = nil
 	h.messages = nil
@@ -277,6 +283,8 @@ func (h *History) InitializeLocked(dir, id, provider, workspace string, replay b
 // consistent with is the new log's, which is 0
 // (docs/plans/session-resume.md).
 func (h *History) ResumeLocked(dir, id, provider, workspace string) string {
+	h.retiredTools = nil
+	h.genericTools = nil
 	h.dirty = true
 	old, err := ReadTranscript(dir, id)
 	switch {
@@ -317,6 +325,7 @@ func (h *History) PrepareReplayLocked() (ConversationMessage, bool) {
 	return copyMessages([]ConversationMessage{m})[0], !represented
 }
 func (h *History) FinishReplayLocked(dir string, succeeded bool) {
+	defer h.retireFinishedTools()
 	h.dirty = true
 	// Rebuild only from retained rows after replay. Partial raw accumulators and
 	// references to discarded replay transcripts must not survive this lifecycle.
@@ -437,6 +446,9 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 	if tr == nil || tr.Deleted {
 		return
 	}
+	if h.recordRetiredTool(tr, replay, callID, snapshot && !terminalToolStatus(status), true, snapshot, title, status, content, visible) {
+		return
+	}
 	if unsupported {
 		h.RecordMessageLocked(replay, id, "tool", "", true, false)
 	}
@@ -492,6 +504,7 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 		text += fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", total-maxConversationToolText)
 	}
 	tr.Messages[r.index].Text = text
+	tr.Messages[r.index].ToolLayout = layoutForTool(r, text, total)
 	r.shareContent(text)
 }
 
@@ -584,6 +597,9 @@ func (h *History) RecordToolLocked(replay bool, id, callID string, isCall bool, 
 	if tr == nil || tr.Deleted {
 		return
 	}
+	if h.recordRetiredTool(tr, replay, callID, isCall, false, false, title, status, content, func(s string) string { return s }) {
+		return
+	}
 	if unsupported {
 		h.RecordMessageLocked(replay, id, "tool", "", true, false)
 	}
@@ -657,6 +673,15 @@ func (h *History) insertToolEnding(tr *Transcript, rows map[string]*toolRow, fir
 			r.last++
 		}
 	}
+	for id, position := range h.retiredTools {
+		if position.index >= at {
+			position.index++
+		}
+		if position.last >= at {
+			position.last++
+		}
+		h.retiredTools[id] = position
+	}
 	first.last = at
 }
 
@@ -678,6 +703,7 @@ func (h *History) rewriteToolRow(tr *Transcript, r *toolRow) {
 		text += fmt.Sprintf("\n[%d more characters of this result are in the chat's log]", total-maxConversationToolText)
 	}
 	tr.Messages[r.index].Text = text
+	tr.Messages[r.index].ToolLayout = layoutForTool(r, text, total)
 	r.shareContent(text)
 }
 
@@ -748,11 +774,15 @@ func (h *History) ReplayLengthLocked() int {
 	return len(h.replay.Messages)
 }
 func (h *History) RestoreSavedLocked(tr *Transcript) {
+	h.retiredTools = nil
+	h.genericTools = nil
 	h.dirty = true
 	h.saved = copyTranscript(tr)
 	h.messages = nil
 }
 func (h *History) ReplaceDeletedLocked(tr *Transcript) {
+	h.retiredTools = nil
+	h.genericTools = nil
 	h.dirty = true
 	h.messages = nil
 	if h.saved != nil {
@@ -789,6 +819,7 @@ func (h *History) FinishPromptLocked(dir string, blocks []acp.ContentBlock, queu
 	h.err = h.write(dir, h.saved)
 }
 func (h *History) FinishTurnLocked(dir string) {
+	h.retireFinishedTools()
 	h.dirty = true
 	h.retireMessageAppends()
 	if h.saved != nil {

@@ -195,6 +195,12 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			c.recordMessageLocked(s, replay, role, content.Text, content.Type != "text", u.Type == "agent_message_chunk")
 		}
 	case "tool_call", "tool_call_update":
+		beforeLate := s.history.lateToolUpdates
+		defer func() {
+			if s.history.lateToolUpdates != beforeLate && c.host.Log != nil {
+				c.host.Log("chat", "info", "late tool update provider=%s kind=%s count=%d", s.Provider(), u.Type, s.history.lateToolUpdates)
+			}
+		}()
 		var parts []struct {
 			Type    string           `json:"type"`
 			Content acp.ContentBlock `json:"content"`
@@ -241,6 +247,9 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			lines = append(lines, "Status: "+u.Status)
 		}
 		c.recordMessageLocked(s, replay, "tool", strings.Join(append(lines, content...), "\n"), unsupported, false)
+		if !replay {
+			s.history.observeGenericTool(u.ToolCallID, u.Type == "tool_call", u.Status)
+		}
 	}
 }
 

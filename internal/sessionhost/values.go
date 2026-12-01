@@ -34,6 +34,7 @@ type DeliveredMessage struct {
 }
 
 type ConversationMessage struct {
+	ToolLayout      *ToolLayout        `json:"toolLayout,omitempty"`
 	TurnID          string             `json:"turnId,omitempty"`
 	ItemID          string             `json:"itemId,omitempty"`
 	MessageComplete bool               `json:"messageComplete,omitempty"`
@@ -48,6 +49,21 @@ type ConversationMessage struct {
 	// Kind is how a status row was said, such as "warning" for a line that
 	// warns, so that a chat reopened from its saved copy draws it as it was.
 	Kind string `json:"kind,omitempty"`
+}
+
+// ToolLayout describes the canonical displayed projection after a call retires.
+// All offsets are UTF-8 byte offsets into Text, before its omission notice.
+// It contains no raw output or private token. Unknown versions are not used.
+type ToolLayout struct {
+	Version      int  `json:"version"`
+	TitleEnd     int  `json:"titleEnd"`
+	StatusStart  int  `json:"statusStart"`
+	StatusEnd    int  `json:"statusEnd"`
+	BodyStart    int  `json:"bodyStart"`
+	BodyEnd      int  `json:"bodyEnd"`
+	OmittedBytes int  `json:"omittedBytes"`
+	ContentParts int  `json:"contentParts"`
+	HasContent   bool `json:"hasContent"`
 }
 
 type Transcript struct {

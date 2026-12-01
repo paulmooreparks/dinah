@@ -21,3 +21,15 @@ The saved row is the canonical text after retirement. Small structured layout me
 Every late event increments diagnostics by provider and event kind, including a duplicate terminal event. Diagnostics contain no result text or private tokens. Reload failures remain visible failures and cannot silently acknowledge an update.
 
 Differential receiving compares eviction disabled and enabled after the same retirement boundary. It includes Claude merged and Codex snapshot results that are shortened, results that are redacted, terminal corrections, output deltas, title changes and ID reuse. It compares the visible rows and persistence, checks that no completed payload remains reachable through the finished-call map, and records every unreleased chat with its reason.
+
+## Added saved field
+
+The optional message field is `toolLayout`. Its version 1 shape is shown below. Every number is a nonnegative integer. Title, status and body ranges are UTF-8 byte offsets into the existing `text` field; `bodyEnd` excludes the generated omission notice. `statusStart` and `statusEnd` delimit the complete displayed status line, including `Status: `. Empty ranges are valid. `omittedBytes` counts bytes absent from the canonical projection. `contentParts` preserves separators for merged output, and `hasContent` distinguishes an empty content item from no content item.
+
+```json
+{"toolLayout":{"version":1,"titleEnd":0,"statusStart":0,"statusEnd":0,"bodyStart":0,"bodyEnd":16,"omittedBytes":0,"contentParts":1,"hasContent":true}}
+```
+
+This field is required in the subsequent store port, including its field/chunk encoding, snapshot reconstruction and receiving. All existing fields retain their meaning and their rendered text. An older reader ignores the optional block; compatibility receiving must run the actual older reader against a file containing it. If an older writer removes it, the new reader still renders the existing text verbatim. It can hold that chat with a separate legacy-layout reason until the next successful capture save adds a block. Existing opaque tool text receives an opaque layout on that save, without guessing its header or changing text. Unknown versions remain readable and prevent eviction until supported metadata is available.
+
+Streamed-save byte and hash parity includes messages carrying the new block. The paired memory report lists legacy-layout holds separately from active work or failed capture. A finished chat with no open call and current metadata cannot be held.

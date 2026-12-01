@@ -189,9 +189,11 @@ func TestIdleHistoryRestoresCompletedToolIndexes(t *testing.T) {
 			record("completed", "complete", false)
 			capture.CommitTurn(s, map[string]any{"sessionId": s.ID()})
 			mu.Lock()
-			before := s.history.tools[s.history.saved]["call"]
-			want := *before
-			want.content = append([]string(nil), before.content...)
+			want := s.HistorySavedLocked()
+			position, retired := s.history.retiredTools["call"]
+			if !retired || len(s.history.tools[s.history.saved]) != 0 {
+				t.Fatal("finished call retained an accumulator")
+			}
 			mu.Unlock()
 			if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
 				t.Fatal("finished tool prevented eviction")
@@ -202,9 +204,9 @@ func TestIdleHistoryRestoresCompletedToolIndexes(t *testing.T) {
 			}
 			defer release()
 			mu.Lock()
-			got := s.history.tools[s.history.saved]["call"]
-			if !reflect.DeepEqual(*got, want) {
-				t.Fatal("tool capture bookkeeping changed after reload")
+			got := s.HistorySavedLocked()
+			if !reflect.DeepEqual(got, want) || s.history.retiredTools["call"] != position {
+				t.Fatal("retirement or reload changed visible rows or positions")
 			}
 			mu.Unlock()
 			record("completed", "late completed snapshot", false)

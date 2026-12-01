@@ -20,7 +20,6 @@ type historyResidency struct {
 	users      int
 	unloaded   bool
 	lastAccess time.Time
-	tools      []historyToolDescriptor
 }
 
 // AcquireHistory pins resident capture state. It must precede the transcript
@@ -47,16 +46,9 @@ func (c *Conversation) AcquireHistory() (func(), error) {
 			r.mu.Unlock()
 			return nil, loadErr
 		}
-		toolRows, err := restoreHistoryTools(tr, r.tools)
-		if err != nil {
-			c.history.err = err
-			r.mu.Unlock()
-			return nil, err
-		}
 		c.history.saved, c.history.replay = tr, nil
-		c.history.tools, c.history.messages = toolRows, nil
+		c.history.tools, c.history.messages = nil, nil
 		c.history.err = nil
-		r.tools = nil
 		r.unloaded = false
 	}
 	r.users++
@@ -125,11 +117,19 @@ func (c *Conversation) ReleaseIdleHistory(now time.Time) bool {
 	if h.saved == nil || h.replay != nil || h.err != nil || h.dirty || !h.saved.Complete || h.saved.Deleted {
 		return false
 	}
-	descriptors, ok := describeHistoryTools(h)
-	if !ok {
+	for _, rows := range h.tools {
+		if len(rows) != 0 {
+			return false
+		}
+	}
+	if len(h.genericTools) != 0 {
 		return false
 	}
-	r.tools = descriptors
+	for _, m := range h.saved.Messages {
+		if m.Role == "tool" && !validToolLayout(m) {
+			return false
+		}
+	}
 	h.saved, h.replay = nil, nil
 	h.tools, h.messages = nil, nil
 	r.unloaded = true
