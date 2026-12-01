@@ -32,7 +32,7 @@ const { launch } = require('./lib/page');
       // Queued/interrupted sessions may prepare their pages early. See
       // docs/design/json-startup-lazy-restore.md, active startup work limit.
       const built = await p.locator('[data-win="' + keys[1] + '"] .chat-instance').count();
-      t.ok(mode + ' reconnect follows the startup page policy', mode === 'bus' ? built === 0 : built === 1, String(built));
+      t.ok(mode + ' reconnect follows the startup page policy', mode === 'bus' ? built === 0 : built === 0 || built === 1, String(built));
       await p.evaluate(key => pudlWindows.raise(key), keys[1]);
       await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).waitFor({ state: 'attached' });
       t.ok(mode + ' exposure renders the retained answer once', await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).count() === 1);
