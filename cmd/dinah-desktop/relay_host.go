@@ -38,6 +38,7 @@ type relayOwner struct {
 	prefix     string
 	serve      mcprelayhost.Serve
 	host       *mcprelayhost.Host
+	endpoint   string
 	descriptor string
 	closed     bool
 }
@@ -56,39 +57,76 @@ func newRelayOwner(stateDir, prefix string, serveApplets mcprelayhost.Serve) *re
 func (o *relayOwner) Descriptor() (string, error) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	if err := o.startLocked(); err != nil {
+		return "", err
+	}
+	return o.descriptor, nil
+}
+
+// AddRoute starts the host if it is not running and adds a route that serves
+// each admitted connection with serve. It returns the endpoint and the route's
+// capability, which a helper is given in its environment. Each route is revoked
+// on its own, so one chat's route ending never closes another's.
+func (o *relayOwner) AddRoute(serve mcprelayhost.Serve) (endpoint, token string, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if err := o.startLocked(); err != nil {
+		return "", "", err
+	}
+	token, err = o.host.Add(serve)
+	if err != nil {
+		return "", "", err
+	}
+	return o.endpoint, token, nil
+}
+
+// Revoke ends a route: it closes the connections admitted through it and
+// refuses its capability from then on. A capability the host does not know, or
+// a closed host, is ignored.
+func (o *relayOwner) Revoke(token string) {
+	o.mu.Lock()
+	host := o.host
+	o.mu.Unlock()
+	if host != nil {
+		host.Revoke(token)
+	}
+}
+
+// startLocked starts the host and publishes its descriptor, once.
+func (o *relayOwner) startLocked() error {
 	if o.closed {
-		return "", net.ErrClosed
+		return net.ErrClosed
 	}
 	if o.host != nil {
-		return o.descriptor, nil
+		return nil
 	}
 	if !filepath.IsAbs(o.stateDir) {
-		return "", errors.New("the relay state directory must be absolute")
+		return errors.New("the relay state directory must be absolute")
 	}
 	if err := os.MkdirAll(o.stateDir, 0o700); err != nil {
-		return "", err
+		return err
 	}
 	host, endpoint, err := mcprelayhost.Listen(o.prefix)
 	if err != nil {
-		return "", err
+		return err
 	}
 	applets, err := host.Add(o.serve)
 	if err != nil {
 		host.Close()
-		return "", err
+		return err
 	}
 	data, err := json.Marshal(relayDescriptor{Version: 1, Endpoint: endpoint, Applets: applets})
 	if err != nil {
 		host.Close()
-		return "", err
+		return err
 	}
 	path := filepath.Join(o.stateDir, relayDescriptorName)
 	if err := writeFileAtomic(path, data); err != nil {
 		host.Close()
-		return "", err
+		return err
 	}
-	o.host, o.descriptor = host, path
-	return path, nil
+	o.host, o.endpoint, o.descriptor = host, endpoint, path
+	return nil
 }
 
 // Close stops admission, ends every relayed connection, joins their handlers

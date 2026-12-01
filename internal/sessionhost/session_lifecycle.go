@@ -46,11 +46,11 @@ type SessionLifecycleHost struct {
 	// The capability retains the authority and revokes it when opening fails.
 	ConfigureServers func(ChannelCapability, string, string, []any) ([]any, error)
 	BusSessionID     func(string) string
-	WithBusServer    func(string, string, string, []any) []any
+	WithBusServer    func(channel ChannelCapability, id, workspace, title string, servers []any) []any
 	// AdoptBusServer serves an identity the chat already has to the new
 	// session's agent, registering it on the bus, and reports a failure
 	// where WithBusServer opens the chat without the bus.
-	AdoptBusServer func(id, workspace string, servers []any) ([]any, error)
+	AdoptBusServer func(channel ChannelCapability, id, workspace string, servers []any) ([]any, error)
 	EndBusSession  func(string)
 	Call           func(Connection, string, any, any) error
 	CallWithin     func(Connection, time.Duration, string, any, any) error
@@ -318,8 +318,8 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 	}()
 	if adopt == "" {
 		busID = l.host.BusSessionID("")
-		servers = l.host.WithBusServer(busID, ws, "", servers)
-	} else if servers, err = l.host.AdoptBusServer(adopt, ws, servers); err != nil {
+		servers = l.host.WithBusServer(channel, busID, ws, "", servers)
+	} else if servers, err = l.host.AdoptBusServer(channel, adopt, ws, servers); err != nil {
 		return Info{}, fmt.Errorf("keep the chat's place on the bus: %w", err)
 	}
 	if callbacks.Dispatched != nil {
@@ -761,7 +761,7 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 	}
 	busID := l.host.BusSessionID(id)
 	if channelErr == nil {
-		servers = l.host.WithBusServer(busID, cwd, title, servers)
+		servers = l.host.WithBusServer(channel, busID, cwd, title, servers)
 	}
 	if channelErr != nil {
 		channel.Revoke()

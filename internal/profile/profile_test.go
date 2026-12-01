@@ -19,6 +19,7 @@ func TestDinahProfile(t *testing.T) {
 		EnvPrefix:         "DINAH_",
 		CommandProgram:    "dinah",
 		WindowProgram:     "dinah-desktop",
+		RelayProgram:      "dinah-mcp-relay",
 		InstanceLock:      "dinah-desktop-4b1f0c6e",
 		WindowClass:       "DinahWindow",
 		NotificationClass: "DinahHostNotifications",

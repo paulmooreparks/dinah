@@ -206,8 +206,8 @@ func busServer(id string) (map[string]any, error) {
 // withBusServer adds a chat's bus server to the servers its session starts
 // with, registering the chat on the bus in its workspace. A chat the bus
 // cannot take still opens, without the bus.
-func (a *App) withBusServer(id, cwd, title string, servers []any) []any {
-	out, err := a.registerBusServer(id, cwd, title, servers)
+func (a *App) withBusServer(capability sessionhost.ChannelCapability, id, cwd, title string, servers []any) []any {
+	out, err := a.registerBusServer(capability, id, cwd, title, servers)
 	if err != nil {
 		logf("bus", "error", "putting a chat in %s on the bus: %v", cwd, err)
 		return servers
@@ -219,11 +219,11 @@ func (a *App) withBusServer(id, cwd, title string, servers []any) []any {
 // identity, which a provider switch carries to the chat's new session. It
 // reports a failure instead of opening the chat without the bus, since the
 // switch must not leave the chat without its place on it.
-func (a *App) adoptBusServer(id, cwd string, servers []any) ([]any, error) {
-	return a.registerBusServer(id, cwd, "", servers)
+func (a *App) adoptBusServer(capability sessionhost.ChannelCapability, id, cwd string, servers []any) ([]any, error) {
+	return a.registerBusServer(capability, id, cwd, "", servers)
 }
 
-func (a *App) registerBusServer(id, cwd, title string, servers []any) ([]any, error) {
+func (a *App) registerBusServer(capability sessionhost.ChannelCapability, id, cwd, title string, servers []any) ([]any, error) {
 	err := a.busHost().With(func(b *bus.Bus) error {
 		// The workspace is labelled first, so an untitled chat is shown in
 		// its workspace's name from the start (busWorkspaces).
@@ -239,7 +239,12 @@ func (a *App) registerBusServer(id, cwd, title string, servers []any) ([]any, er
 	})
 	var server map[string]any
 	if err == nil {
-		server, err = busServer(id)
+		// The relay program, when the product has one here, serves the chat's bus
+		// tools from this window. Otherwise the window program is the helper.
+		var relayed bool
+		if server, relayed, err = a.relayBusServer(capability, id); err == nil && !relayed {
+			server, err = busServer(id)
+		}
 	}
 	if err != nil {
 		return nil, err
