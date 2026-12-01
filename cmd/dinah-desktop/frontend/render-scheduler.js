@@ -79,20 +79,20 @@
      it counts as idle. A check waits on this promise, never on a length of
      time (docs/CONTRIBUTING.md, Writing browser checks). */
   var idlers = [];
-  function quiet() {
-    if (running) return false;
+  function quiet(root) {
+    if (running && !root) return false;
     if (document.hidden) return true;
-    if (frame) return false;
+    if (frame && !root) return false;
     var work = false;
-    pending.forEach(function (job) { if (!job.blocked) work = true; });
+    pending.forEach(function (job) { if (!job.blocked && (!root || root === job.root || job.root && root.contains(job.root))) work = true; });
     return !work;
   }
   function settle() {
-    if (!idlers.length || !quiet()) return;
+    if (!idlers.length) return;
     var waiters = idlers; idlers = [];
-    waiters.forEach(function (resolve) { resolve(); });
+    waiters.forEach(function (waiter) { if (quiet(waiter.root)) waiter.resolve(); else idlers.push(waiter); });
   }
-  function idle() { return new Promise(function (resolve) { idlers.push(resolve); settle(); }); }
+  function idle(root) { return new Promise(function (resolve) { idlers.push({ root: root, resolve: resolve }); settle(); }); }
   function enqueue(key, root, draw, after, label) {
     if (running) invalidated = true;
     var previous = pending.get(key);

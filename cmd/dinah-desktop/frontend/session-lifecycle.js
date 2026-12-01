@@ -95,8 +95,10 @@
        a chat at once. A chat with no complete saved copy, or one continued in
        another chat, reopens as before. */
     function restoreChat(s) {
-      if (s.recoveryReview) { s.restoring = false; return Promise.resolve(s); }
       if (s.restorePromise) return s.restorePromise;
+      var displayReady;
+      s.savedDisplayReady = new Promise(function (resolve) { displayReady = resolve; });
+      if (s.recoveryReview) { s.restoring = false; displayReady(); return Promise.resolve(s); }
       /* A window that starts marks its chat as restoring before it calls
          this (chat-applet.js, init), so that its first drawing says so. Only
          the restore below takes that mark off again, so each way out that
@@ -104,17 +106,19 @@
          own progress (s.loading). Left on, the mark kept the window at
          Loading, with its team membership unread and no message box, for as
          long as the window stayed open (17 November 2026). */
-      if (s.loading) { s.restoring = false; return s.displayBuild ? s.displayBuild.then(function () { return s; }) : Promise.resolve(s); }
+      if (s.loading) { s.restoring = false; Promise.resolve(s.displayBuild).then(displayReady, displayReady); return s.displayBuild ? s.displayBuild.then(function () { return s; }) : Promise.resolve(s); }
       // A bus wake can admit the engine's open before this window mounts.
       // Join that operation so its replay stays behind the saved display.
       if (s.info.historyLoading) {
         s.restoring = false;
+        displayReady();
         var joined = reconnectChat(s.id, false);
         if (s.view) s.view.refresh();
         return joined;
       }
       if (s.retainedHistory) {
         s.retainedHistory = false; s.restoring = false;
+        displayReady();
         if (!s.info.open) { s.saved = true; connectBehind(s); }
         if (s.view) s.view.refresh();
         return Promise.resolve(s);
@@ -122,8 +126,8 @@
       var id = s.id;
       s.restoring = true; if (s.view) s.view.refresh();
       return s.restorePromise = Promise.resolve(app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id).then(function (head) {
-        if (sessions[id] !== s) return s;
-        if ((head && head !== id) || !app().SavedConversation) return openSession(id, false);
+        if (sessions[id] !== s) { displayReady(); return s; }
+        if ((head && head !== id) || !app().SavedConversation) { displayReady(); return openSession(id, false); }
         s.savedRead = Promise.resolve(app().SavedConversation(id));
         return s.savedRead.then(function (saved) {
           /* A chat that is live in the engine has no replay to wait for: the
@@ -131,20 +135,22 @@
              turn in progress after it. A live chat without that number stays
              as it is. */
           var live = s.info.open && !!saved && !!saved.streamGen;
-          if (sessions[id] !== s || s.loading) return s;
-          if (s.info.historyLoading) return reconnectChat(id, false);
-          if (s.info.open && !live) return s;
-          if (!saved || !saved.available) { s.savedRead = null; return s.info.open ? s : openSession(id, false); }
+          if (sessions[id] !== s || s.loading) { displayReady(); return s; }
+          if (s.info.historyLoading) { displayReady(); return reconnectChat(id, false); }
+          if (s.info.open && !live) { displayReady(); return s; }
+          if (!saved || !saved.available) { s.savedRead = null; displayReady(); return s.info.open ? s : openSession(id, false); }
           s.historyWarning = saved.warning || ''; s.historyComplete = saved.complete !== false; s.historyRecoverable = saved.recoverable !== undefined ? !!saved.recoverable : s.historyComplete;
           s.savedCursor = saved.streamGen ? { gen: saved.streamGen, through: saved.streamThrough || 0 } : null;
           if (live) startLog(id, saved.streamGen, saved.streamThrough);
           return drawSaved(s, saved.messages || []).then(function () {
+            displayReady();
             if (live) return catchUpLog(id).then(function () { return s; });
             connectBehind(s);
             return s;
           });
         });
-      }).catch(function () { return sessions[id] === s ? openSession(id, false) : s; }).finally(function () {
+      }).catch(function () { displayReady(); return sessions[id] === s ? openSession(id, false) : s; }).finally(function () {
+        displayReady();
         s.restoring = false; s.restorePromise = null; s.savedRead = null;
         if (sessions[id] === s && s.view) s.view.refresh();
       });

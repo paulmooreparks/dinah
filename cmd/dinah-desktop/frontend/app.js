@@ -337,9 +337,17 @@
         if (window.pudlSetTheme) window.pudlSetTheme(['light', 'dark', 'system'].includes(theme) ? theme : 'light');
         window.dinahUIState.restoreLayout();
         // Visible restored chats finish behind the existing startup cover.
-        window.dinahUIState.layoutSettled().then(function () { return chats.startupReady(); })
-          .then(function () { return window.dinahUIState.settleStartupViews(); })
-          .then(showPage, function (error) { fail(error); showPage(); });
+        var startupTimer;
+        var startupLimit = new Promise(function (resolve) {
+          startupTimer = setTimeout(function () {
+            Promise.resolve().then(function () { return app().Log('ui', 'warn', 'Startup view wait expired'); }).catch(function () {});
+            resolve();
+          }, 10000);
+        });
+        Promise.race([startupLimit, window.dinahUIState.layoutSettled().then(function () { return chats.startupReady(); })
+          .then(function () { return window.dinahUIState.settleStartupViews(); })])
+          .then(showPage, function (error) { fail(error); showPage(); })
+          .finally(function () { clearTimeout(startupTimer); chats.finishStartup(); });
       } else showPage();
       drawWorkspaces(st);
       chatBrowser.setTitles(st.titles);

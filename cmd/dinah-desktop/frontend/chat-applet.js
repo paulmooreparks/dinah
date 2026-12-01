@@ -4761,6 +4761,7 @@
       }).catch(fail);
     }
     var startupRestores = new Map(), startupPreparing = true;
+    function finishStartup() { startupPreparing = false; startupRestores.clear(); }
     function startupReady() {
       var keys = window.pudlWindows.state().open.filter(function (key) {
         var item = window.dinahWorkbench.item(key);
@@ -4769,13 +4770,16 @@
       return Promise.all(keys.map(function (key) {
         return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
       })).then(function () {
-        return window.dinahRender.idle();
+        return Promise.all(keys.map(function (key) {
+          var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
+          return win ? window.dinahRender.idle(win) : Promise.resolve();
+        }));
       }).then(function () {
         var windows = keys.map(function (key) { return document.querySelector('.win[data-win="' + CSS.escape(key) + '"]'); }).filter(Boolean);
         return window.dinahStartupPictures.wait(windows, function (pending) {
           if (app().Log) Promise.resolve().then(function () { return app().Log('ui', 'warn', 'Startup picture wait expired: ' + JSON.stringify(pending)); }).catch(function () {});
         });
-      }).finally(function () { startupPreparing = false; startupRestores.clear(); });
+      }).finally(finishStartup);
     }
     function setupChatWindows() {
       function init(root, opts, item) {
@@ -4798,7 +4802,10 @@
            goes on behind its own progress line; it must not hold up the
            windows PUDL starts after the ones in sight. */
         var restored = s && (!s.info.open || (!s.saved && !s.loading && !s.log.firstChild))
-          ? Promise.resolve().then(function () { return restoreChat(s); }) : Promise.resolve();
+          ? Promise.resolve().then(function () {
+            Promise.resolve(restoreChat(s)).catch(function () {});
+            return s.savedDisplayReady;
+          }) : Promise.resolve();
         if (startupPreparing) startupRestores.set(own, restored);
         restored.catch(function () {});
         controller.ready = Promise.resolve();
@@ -4938,7 +4945,7 @@
       providerName, frontProvider, defaultProvider: () => defaultProvider,
       chatWorking, backgroundWork, earlierSubagents,
       show, showChat, openSession, openSavedRecovery, reconnectChat, startNewChat, restartAgent, signIn: signInChatInFront,
-      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows, startupReady,
+      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows, startupReady, finishStartup,
       setTemplates: value => { templates = value; },
       refreshChatTitles: () => chatControllers.forEach(chat => chat.stateLine()),
       /* The chats whose state changed draw themselves again; without a
