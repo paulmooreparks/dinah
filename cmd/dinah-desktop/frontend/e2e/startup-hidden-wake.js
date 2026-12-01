@@ -29,7 +29,10 @@ const { launch } = require('./lib/page');
       await p.waitForFunction(() => window.__workerTurn === true, null, { timeout: 5000 });
       t.ok(mode + ' reconnect starts the background turn without exposure', await p.evaluate(key => pudlWindows.state().top !== key, keys[1]));
       await t.settled();
-      t.ok(mode + ' reconnect keeps the hidden page unbuilt', await p.locator('[data-win="' + keys[1] + '"] .chat-instance').count() === 0);
+      // Queued/interrupted sessions may prepare their pages early. See
+      // docs/design/json-startup-lazy-restore.md, active startup work limit.
+      const built = await p.locator('[data-win="' + keys[1] + '"] .chat-instance').count();
+      t.ok(mode + ' reconnect follows the startup page policy', mode === 'bus' ? built === 0 : built === 1, String(built));
       await p.evaluate(key => pudlWindows.raise(key), keys[1]);
       await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).waitFor({ state: 'attached' });
       t.ok(mode + ' exposure renders the retained answer once', await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).count() === 1);

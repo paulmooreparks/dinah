@@ -221,7 +221,7 @@
        the messages not drawn and exports the full available saved history. */
     var SAVED_DRAW_MESSAGES = 400;
     function drawSavedCopy(owner, saved) {
-      if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); return Promise.resolve({ closedModel: model, displayOwner: owner }); }
+      if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); owner.startupHistoryNeeded = false; return Promise.resolve({ closedModel: model, displayOwner: owner }); }
       var view = ensureChat(owner);
       var copy = Object.assign({}, owner, { displayOwner: owner, log: owner.log.cloneNode(false), view: view, savedDraw: null, workGroup: null, lastYou: null });
       var copies = owner.displayCopies || (owner.displayCopies = new Set()); copies.add(copy);
@@ -235,6 +235,7 @@
     }
     function drawSaved(s, messages) {
       var owner = s.displayOwner || s;
+      owner.startupHistoryNeeded = false;
       if (owner.closedView) {
         var model = window.dinahChatViewModel.fromSaved(messages);
         model.setDraft(owner.closedView.draft);
@@ -957,6 +958,7 @@
       var item = s && restoredStartupItems.get(s.id);
       if (!s || s.view || s.closedView || !item) return;
       if (!s.info.cwd && item) s.info.cwd = item.workspace;
+      s.startupHistoryNeeded = true;
       var draft = { text: '', attachments: [], mentions: [] };
       s.closedView = { draft: draft, draftHandle: {}, model: window.dinahChatViewModel.create({ draft: draft }),
         groups: {}, position: null, draftMedia: [], failures: [], failureDetails: [], steerRows: {}, unreportedSteers: [],
@@ -4835,7 +4837,7 @@
            the chat, which may reconnect to the agent and replay its history,
            goes on behind its own progress line; it must not hold up the
            windows PUDL starts after the ones in sight. */
-        var restored = s && (!s.info.open || (!s.saved && !s.loading && !s.log.firstChild))
+        var restored = s && (s.startupHistoryNeeded || !s.info.open || (!s.saved && !s.loading && !s.log.firstChild))
           ? Promise.resolve().then(function () {
             Promise.resolve(restoreChat(s)).catch(function () {});
             return s.savedDisplayReady;
