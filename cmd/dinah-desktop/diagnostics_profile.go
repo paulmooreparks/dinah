@@ -173,7 +173,7 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 	if err != nil {
 		return applet.Result{}, err
 	}
-	if applet.Validate(schema, encoded) != nil {
+	if applet.Validate(schema, string(encoded)) != nil {
 		return applet.Result{}, errors.New("profile response failed its bounded privacy contract")
 	}
 	return applet.Result{OutputJSON: string(encoded)}, nil
