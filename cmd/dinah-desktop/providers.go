@@ -82,7 +82,7 @@ func (a *App) SetAgentExecutable(provider, path string) error {
 		return errors.New("unknown agent provider")
 	}
 	if path != "" {
-		if _, err := agents.CheckExecutable(path); err != nil {
+		if _, err := checkOverride(path, a.providerDiscovery().Scope()); err != nil {
 			return err
 		}
 		path = filepath.Clean(path)
@@ -271,8 +271,17 @@ func (a *App) DeclaredProviders() []DeclaredProviderInfo {
 // providerInfo fills in whether one agent is installed and where, by the
 // provider's own module (provider_modules.go).
 func (a *App) providerInfo(p *AgentProviderInfo, workspaces []string) {
+	discovery := a.providerDiscovery()
+	// A provider the discovery setting does not offer is refused before any
+	// search, probe or network request is made for it.
+	if !discovery.Offers(p.ID) {
+		p.Installed, p.Available, p.Path = false, false, ""
+		p.Status = "disabled"
+		p.Detail = "This provider is not enabled by the providerDiscovery setting."
+		return
+	}
 	if m, ok := a.providerModuleTable()[p.ID]; ok && m.Info != nil {
-		m.Info(a, p, workspaces)
+		m.Info(a, p, workspaces, discovery.Scope())
 	}
 }
 

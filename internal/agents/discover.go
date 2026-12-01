@@ -26,21 +26,42 @@ import (
 // Devin is found by FindDevin, which also checks that what it finds is the
 // Devin command line.
 func FindExecutable(name string, workspaces []string) string {
+	return FindExecutableScoped(name, workspaces, nil)
+}
+
+// FindExecutableScoped is FindExecutable limited by a scope. A non-nil scope
+// replaces the whole search: only its folders are listed, and neither the
+// process's search path, the account's current one, the install folders nor
+// the registry is consulted.
+func FindExecutableScoped(name string, workspaces []string, scope *Scope) string {
 	if name == "devin" {
-		path, _ := FindDevin(workspaces)
+		path, _ := FindDevinScoped(workspaces, scope)
 		return path
 	}
-	if all := executablesIn(name, workspaces, searchPath()); len(all) > 0 {
+	if all := executablesFor(name, workspaces, scope); len(all) > 0 {
 		return all[0]
 	}
 	return ""
 }
 
+// executablesFor lists the executables of a name under a scope, or under the
+// usual search when the scope is nil. The usual search path is read only then.
+func executablesFor(name string, workspaces []string, scope *Scope) []string {
+	if scope != nil {
+		return executablesInDirs(name, workspaces, scope.Folders, false)
+	}
+	return executablesIn(name, workspaces, searchPath())
+}
+
+// installedPathOf is the account's current search path; a test replaces it to see
+// whether a search read it.
+var installedPathOf = installedPath
+
 // searchPath is the search path, with the one the person's account has now
 // added, since the app's own may predate an install.
 func searchPath() string {
 	path := os.Getenv("PATH")
-	if current := installedPath(); current != "" {
+	if current := installedPathOf(); current != "" {
 		path += string(os.PathListSeparator) + current
 	}
 	return path
@@ -57,10 +78,17 @@ func findExecutableIn(name string, workspaces []string, searchPath string) strin
 // its usual install folder on Windows, in search order and each once, leaving
 // out those inside a workspace.
 func executablesIn(name string, workspaces []string, searchPath string) []string {
+	return executablesInDirs(name, workspaces, filepath.SplitList(searchPath), true)
+}
+
+// executablesInDirs is executablesIn over a list of folders. The install
+// folders on Windows are added only when installFolders is true. A folder
+// that is not absolute is skipped.
+func executablesInDirs(name string, workspaces []string, dirs []string, installFolders bool) []string {
 	var found []string
 	seen := map[string]bool{}
 	var candidates []string
-	for _, dir := range filepath.SplitList(searchPath) {
+	for _, dir := range dirs {
 		if !filepath.IsAbs(dir) {
 			continue
 		}
@@ -68,7 +96,7 @@ func executablesIn(name string, workspaces []string, searchPath string) []string
 			candidates = append(candidates, filepath.Join(dir, name+ext))
 		}
 	}
-	if runtime.GOOS == "windows" {
+	if installFolders && runtime.GOOS == "windows" {
 		switch name {
 		case "devin":
 			candidates = append(candidates, filepath.Join(os.Getenv("LOCALAPPDATA"), "devin", "cli", "bin", "devin.exe"))

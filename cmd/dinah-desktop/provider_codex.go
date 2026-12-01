@@ -95,16 +95,16 @@ func codexSkills(a *App, workspace string, catalog *SkillCatalog) {
 }
 
 // codexInfo says whether Codex's program is found, and where.
-func codexInfo(a *App, p *AgentProviderInfo, workspaces []string) {
+func codexInfo(a *App, p *AgentProviderInfo, workspaces []string, scope *agents.Scope) {
 	a.mu.Lock()
 	p.ExecutableOverride = a.settings.ProviderExecutables[p.ID]
 	p.Pinned = append([]string{}, a.settings.ProviderPinned[p.ID]...)
 	a.mu.Unlock()
 	var overrideError error
 	if p.ExecutableOverride != "" {
-		p.Path, overrideError = agents.CheckExecutable(p.ExecutableOverride)
+		p.Path, overrideError = checkOverride(p.ExecutableOverride, scope)
 	} else {
-		p.Path = agents.FindExecutable(p.ID, workspaces)
+		p.Path = agents.FindExecutableScoped(p.ID, workspaces, scope)
 	}
 	p.Installed = p.Path != ""
 	p.Available = p.Installed

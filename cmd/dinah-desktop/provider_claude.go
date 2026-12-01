@@ -20,7 +20,7 @@ import (
 
 func init() {
 	registerProviderModule("claude", providerModule{
-		Info:          func(a *App, p *AgentProviderInfo, workspaces []string) { a.claudeInfo(p, workspaces) },
+		Info:          func(a *App, p *AgentProviderInfo, workspaces []string, scope *agents.Scope) { a.claudeInfo(p, workspaces, scope) },
 		Adapter:       claudeAdapter,
 		Picture:       claudePicture,
 		SessionParams: claudeSessionParams,
@@ -85,7 +85,7 @@ func (w *claudeAdapterWork) set(installing bool, failed string) {
 
 // claudeInfo fills in Claude's entry: Node.js, which runs the adapter, the
 // adapter, and the billing. It runs nothing.
-func (a *App) claudeInfo(p *AgentProviderInfo, workspaces []string) {
+func (a *App) claudeInfo(p *AgentProviderInfo, workspaces []string, scope *agents.Scope) {
 	a.mu.Lock()
 	p.ExecutableOverride = a.settings.ProviderExecutables["claude"]
 	p.Pinned = append([]string{}, a.settings.ProviderPinned["claude"]...)
@@ -93,9 +93,9 @@ func (a *App) claudeInfo(p *AgentProviderInfo, workspaces []string) {
 	a.mu.Unlock()
 	var overrideError error
 	if p.ExecutableOverride != "" {
-		p.Path, overrideError = agents.CheckExecutable(p.ExecutableOverride)
+		p.Path, overrideError = checkOverride(p.ExecutableOverride, scope)
 	} else {
-		p.Path = agents.FindExecutable("node", workspaces)
+		p.Path = agents.FindExecutableScoped("node", workspaces, scope)
 	}
 	work := &a.claudeAdapters
 	work.mu.Lock()

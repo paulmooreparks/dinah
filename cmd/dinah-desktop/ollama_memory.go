@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"studio/internal/ollamaagent"
@@ -15,6 +16,10 @@ type OllamaMemoryReading struct {
 
 // OllamaMemory reads the documented ps and show APIs. It never loads a model.
 func (a *App) OllamaMemory() (OllamaMemoryReading, error) {
+	// A provider the discovery setting does not offer is not asked anything.
+	if !a.ollamaOffered() {
+		return OllamaMemoryReading{}, errors.New("Ollama is not enabled by the providerDiscovery setting")
+	}
 	a.mu.Lock()
 	limit := ollamaContextCap(a.settings)
 	a.mu.Unlock()
