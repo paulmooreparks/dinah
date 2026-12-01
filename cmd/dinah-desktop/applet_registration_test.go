@@ -441,3 +441,37 @@ func TestARegistrationInTheWayIsReportedWithItsFileAndCommand(t *testing.T) {
 		t.Fatal("the entry in the way was changed")
 	}
 }
+
+func TestAppletRegistrationSelectsInstalledRelay(t *testing.T) {
+	relay := installRelayBesideTheWindow(t)
+	workspace := t.TempDir()
+	if configOverride == "" {
+		t.Fatal("test configuration isolation is missing")
+	}
+	if err := ensureAppletMCPRegistration(workspace); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(workspace, ".devin", "mcp_config.local.json")
+	before, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var cfg struct {
+		Servers map[string]appletRegistrationEntry `json:"mcpServers"`
+	}
+	if err := json.Unmarshal(before, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	entry := cfg.Servers["dinah-applets"]
+	want := []string{"--host-file", filepath.Join(configDir(), relayDescriptorName), "--service", "applets"}
+	if entry.Command != relay || strings.Join(entry.Args, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("unexpected relay registration: %+v", entry)
+	}
+	if err := ensureAppletMCPRegistration(workspace); err != nil {
+		t.Fatal(err)
+	}
+	after, err := os.ReadFile(path)
+	if err != nil || string(after) != string(before) {
+		t.Fatalf("registration was not idempotent: %v", err)
+	}
+}

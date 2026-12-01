@@ -32,5 +32,18 @@ cd "$(dirname "$0")/../../cmd/dinah-desktop"
 command -v wails >/dev/null || { echo "the macOS build needs the Wails command line; see the top of this script" >&2; exit 1; }
 wails build -platform "$platform" -tags "desktop,production" -skipbindings -s -trimpath \
   -ldflags "-s -w -X main.appVersion=$version"
+# The window resolves its relay beside its own executable inside the bundle.
+relay="build/bin/Dinah.app/Contents/MacOS/dinah-mcp-relay"
+case "$platform" in
+  darwin/universal)
+    CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o build/bin/relay-arm64 ../dinah-mcp-relay
+    CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -o build/bin/relay-amd64 ../dinah-mcp-relay
+    lipo -create build/bin/relay-arm64 build/bin/relay-amd64 -output "$relay"
+    ;;
+  darwin/arm64|darwin/amd64)
+    CGO_ENABLED=0 GOOS=darwin GOARCH="${platform#darwin/}" go build -trimpath -o "$relay" ../dinah-mcp-relay
+    ;;
+  *) echo "unsupported relay platform: $platform" >&2; exit 1 ;;
+esac
 codesign --force --deep --sign - "build/bin/Dinah.app"
 echo "built $(pwd)/build/bin/Dinah.app"
