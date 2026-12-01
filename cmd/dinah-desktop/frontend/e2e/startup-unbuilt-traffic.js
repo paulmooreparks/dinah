@@ -88,8 +88,9 @@ async function run(stuck) {
     t.ok('the first transcript frame includes saved history and unfinished live traffic once in order', expected.every((text, index) => firstText.split(text).length === 2 && (!index || firstText.indexOf(expected[index - 1]) < firstText.indexOf(text))), JSON.stringify(first));
     const rows = await covered.locator('.activity-row').allTextContents();
     t.ok('exposure includes history saved before the new traffic', rows.some(text => text.includes('Earlier saved response.')), JSON.stringify(rows));
-    const deliveries = rows.filter(text => /covered delivery/.test(text));
-    t.ok('exposure shows every received message once and in order', deliveries.length === 2 && deliveries[0].includes('First covered delivery.') && deliveries[1].includes('Second covered delivery.'), JSON.stringify(rows));
+    const transcript = rows.join('\n'), deliveries = ['First covered delivery.', 'Second covered delivery.'];
+    // Master groups consecutive user messages into one row.
+    t.ok('exposure shows every received message once and in order', deliveries.every(text => transcript.split(text).length === 2) && transcript.indexOf(deliveries[0]) < transcript.indexOf(deliveries[1]), JSON.stringify(rows));
     t.ok('the unfinished response remains exactly once after exposure', rows.join('\n').split('Still-running covered response.').length === 2, JSON.stringify(rows));
   } finally { await t.page.evaluate(() => cancelAnimationFrame(window.__trafficFrame)).catch(() => {}); await t.close(); }
 }
