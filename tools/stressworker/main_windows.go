@@ -97,6 +97,7 @@ func run(s spec) (out outcome, err error) {
 		windows.TerminateJobObject(job, 1)
 		return out, err
 	}
+	fmt.Fprintf(os.Stderr, "STRESSWORKER_CHILD_STARTED pid=%d at=%s\n", process.ProcessId, time.Now().UTC().Format(time.RFC3339Nano))
 	deadline := time.Now().Add(time.Duration(s.Milliseconds * float64(time.Millisecond)))
 	cancel := make(chan struct{})
 	go func() {

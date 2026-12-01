@@ -62,6 +62,28 @@ test('default policy is twenty minutes and rejects session-changing commands',as
  const dir=fixture();try{const result=await run(['-LockPath',join(dir,'lock'),'Set-Location',dir]);assert.notEqual(result.code,0);assert.match(result.output,/external program or script/i);}finally{rmSync(dir,{recursive:true,force:true});}
 });
 
+test('an invalid supplied supervisor fails before admission without building a replacement',async()=>{
+ const dir=fixture();try{
+  const lock=join(dir,'lock');
+  const result=await run(['-LockPath',lock,'-Supervisor',join(dir,'missing.exe'),process.execPath,'-e','process.exit(0)']);
+  assert.notEqual(result.code,0);assert.match(result.output,/existing absolute file path/);
+  assert.doesNotMatch(result.output,/supervisor_build_started|lease_admitted|STRESSWORKER_CHILD_STARTED/);
+  assert(!existsSync(lock+'.owner.json'));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test('a failed supervisor build records its phase and never admits a lease',async()=>{
+ const dir=fixture();try{
+  const lock=join(dir,'lock');
+  const result=await run(['-LockPath',lock,process.execPath,'-e','process.exit(0)'],{env:{...process.env,GOFLAGS:'-not-a-go-build-flag'}});
+  assert.notEqual(result.code,0);assert.match(result.output,/supervisor_build_started/);
+  assert.match(result.output,/supervisor_build_finished[^\n]*elapsedMs=\d+[^\n]*exitCode=[1-9]\d*/);
+  assert.match(result.output,/Could not build the lock process-tree supervisor/);
+  assert.doesNotMatch(result.output,/lease_admitted|STRESSWORKER_CHILD_STARTED/);
+  assert(!existsSync(lock+'.owner.json'));
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
 test('nested wrapper borrows the ticket and leaves the outer lease held',async()=>{
  const dir=fixture();try{
   const lock=join(dir,'lock'),receipt=join(dir,'borrow.json'),child=join(dir,'nested.ps1');

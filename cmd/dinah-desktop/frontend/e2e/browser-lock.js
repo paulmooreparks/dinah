@@ -92,6 +92,24 @@ async function corruptSequence() {
 }
 (async () => {
   try {
+    // Compile once before the wrapper's admission/completion timer starts.
+    // A slow build has its own unchanged 20-second bound and failure label.
+    const supervisor = path.join(root, 'stressworker.exe');
+    const buildStarted = Date.now();
+    console.log('TEST_LOCK_PHASE supervisor_build_started at=' + new Date().toISOString());
+    const build = child('go', ['-C', path.resolve(__dirname, '../../../..'), 'build', '-o', supervisor, './tools/stressworker']);
+    try {
+      await build.wait(c => c.closed, 'supervisor build (20-second build budget)');
+    } catch (error) {
+      if (!build.closed) {
+        const cleanup = child('taskkill.exe', ['/PID', String(build.p.pid), '/T', '/F']);
+        await cleanup.wait(c => c.closed, 'supervisor build process-tree cleanup');
+      }
+      throw error;
+    } finally {
+      console.log('TEST_LOCK_PHASE supervisor_build_finished at=' + new Date().toISOString() + ' elapsedMs=' + (Date.now() - buildStarted) + ' exitCode=' + build.code);
+    }
+    assert.equal(build.code, 0, 'supervisor build failed: ' + build.text);
     const first = powershell(); await first.wait(readyPS, 'PowerShell acquisition');
     const ticket = fs.readFileSync(lockPath + '.owner.json', 'utf8');
     const parallel = node(ticket); await parallel.wait(readyNode, 'validated batch child'); await release(parallel);
@@ -183,8 +201,11 @@ async function corruptSequence() {
 
     const modulePath = path.join(__dirname, 'lib/browser-lock.js');
     const command = `require(${JSON.stringify(modulePath)}).acquire({lockPath:${JSON.stringify(lockPath)}}).then(async release=>{console.log('WRAPPER_READY');await release();process.exit(7);}).catch(e=>{console.error(e);process.exit(1);});`;
-    const wrapper = child('pwsh', ['-NoProfile', '-File', path.resolve(__dirname, '../../../../scripts/with-test-lock.ps1'), '-LockPath', lockPath, process.execPath, '-e', command]);
+    const wrapper = child('pwsh', ['-NoProfile', '-File', path.resolve(__dirname, '../../../../scripts/with-test-lock.ps1'), '-LockPath', lockPath, '-Supervisor', supervisor, process.execPath, '-e', command]);
     await wrapper.wait(c => c.closed, 'command wrapper completion');
+    for (const marker of ['TEST_LOCK_PHASE supervisor_reused', 'TEST_LOCK_PHASE lease_admitted', 'STRESSWORKER_CHILD_STARTED']) assert(wrapper.text.includes(marker), wrapper.text);
+    assert(!wrapper.text.includes('TEST_LOCK_PHASE supervisor_build_started'), 'wrapper rebuilt the prebuilt supervisor: ' + wrapper.text);
+    console.log(wrapper.text.trim());
     assert(wrapper.text.includes('WRAPPER_READY'), wrapper.text);
     assert.equal(wrapper.code, 7, wrapper.text);
     assert.equal(tickets().length, 0);

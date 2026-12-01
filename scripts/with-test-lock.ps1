@@ -4,13 +4,15 @@ param()
 $ErrorActionPreference = 'Stop'
 $commandLine = @($args)
 $requestedLockPath = $null
+$providedSupervisor = $null
 $holdMinutes = 20
-while ($commandLine.Count -ge 2 -and $commandLine[0] -in @('-LockPath', '-HoldMinutes')) {
+while ($commandLine.Count -ge 2 -and $commandLine[0] -in @('-LockPath', '-HoldMinutes', '-Supervisor')) {
   if ($commandLine[0] -eq '-LockPath') { $requestedLockPath = $commandLine[1] }
+  elseif ($commandLine[0] -eq '-Supervisor') { $providedSupervisor = $commandLine[1] }
   else { $holdMinutes = [double]::Parse($commandLine[1], [Globalization.CultureInfo]::InvariantCulture) }
   $commandLine = @($commandLine | Select-Object -Skip 2)
 }
-if (-not $commandLine.Count) { throw 'Usage: with-test-lock.ps1 [-LockPath path] [-HoldMinutes minutes] command arguments' }
+if (-not $commandLine.Count) { throw 'Usage: with-test-lock.ps1 [-LockPath path] [-HoldMinutes minutes] [-Supervisor absolute-path] command arguments' }
 if ([double]::IsNaN($holdMinutes) -or [double]::IsInfinity($holdMinutes) -or $holdMinutes -le 0 -or $holdMinutes -gt 1440) { throw 'HoldMinutes must be positive and at most 1440.' }
 $Command = $commandLine[0]
 $CommandArgs = @($commandLine | Select-Object -Skip 1)
@@ -26,9 +28,24 @@ $scratch = Join-Path ([IO.Path]::GetTempPath()) ('dinah-test-lock-' + [Guid]::Ne
 [IO.Directory]::CreateDirectory($scratch) | Out-Null
 try {
   # Compile before admission so compilation cannot consume or strand a lease.
-  $supervisor = Join-Path $scratch 'stressworker.exe'
-  & go -C ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))) build -o $supervisor ./tools/stressworker
-  if ($LASTEXITCODE -ne 0) { throw 'Could not build the lock process-tree supervisor.' }
+  if ($providedSupervisor) {
+    if (-not [IO.Path]::IsPathFullyQualified($providedSupervisor) -or -not (Test-Path -LiteralPath $providedSupervisor -PathType Leaf)) { throw 'The supplied lock supervisor must be an existing absolute file path.' }
+    $supervisor = $providedSupervisor
+    [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_reused at={0:o}' -f [DateTimeOffset]::UtcNow))
+  } else {
+    $supervisor = Join-Path $scratch 'stressworker.exe'
+    $buildClock = [Diagnostics.Stopwatch]::StartNew()
+    $buildCode = 'not_returned'
+    [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_build_started at={0:o}' -f [DateTimeOffset]::UtcNow))
+    try {
+      & go -C ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))) build -o $supervisor ./tools/stressworker
+      $buildCode = $LASTEXITCODE
+    } finally {
+      $buildClock.Stop()
+      [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_build_finished at={0:o} elapsedMs={1} exitCode={2}' -f [DateTimeOffset]::UtcNow, $buildClock.ElapsedMilliseconds, $buildCode))
+    }
+    if ($buildCode -ne 0) { throw 'Could not build the lock process-tree supervisor.' }
+  }
   $invocation = Join-Path $scratch 'command.json'
   @{command=$resolved.Source; args=$CommandArgs} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $invocation -Encoding utf8
   $workerSpec = Join-Path $scratch 'worker.json'
@@ -38,6 +55,7 @@ try {
     $env:DINAH_BROWSER_TEST_TICKET = $lease.Ticket
   }
   $started = [DateTimeOffset]::UtcNow
+  [Console]::Error.WriteLine(('TEST_LOCK_PHASE lease_admitted at={0:o} borrowed={1}' -f $started, ($null -eq $lease)))
   $childCommand = Join-Path $PSHOME 'pwsh.exe'
   $childArgs = @('-NoProfile','-File',(Join-Path $PSScriptRoot 'test-lock-command.ps1'),$invocation)
   if ($resolved.CommandType -eq 'Application' -and [IO.Path]::GetExtension($resolved.Source) -eq '.exe') {
