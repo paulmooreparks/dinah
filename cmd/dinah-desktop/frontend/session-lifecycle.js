@@ -152,7 +152,9 @@
               var catchUpTimer;
               var caughtUp = live ? Promise.race([catchUpLog(id), new Promise(function (resolve) {
                 catchUpTimer = setTimeout(function () {
-                  console.warn('Startup chat catch-up wait expired');
+                  if (app() && app().Log) {
+                    Promise.resolve().then(function () { return app().Log('ui', 'warn', 'Startup chat catch-up wait expired'); }).catch(function () {});
+                  }
                   resolve();
                 }, 10000);
               })]).finally(function () { clearTimeout(catchUpTimer); }) : Promise.resolve();

@@ -8,7 +8,9 @@ async function run(stuck) {
   const t = await launch({ args: { ids, layout: '?' + query }, app: ({ ids, layout }) => {
     window.__trafficHistory = [{ role: 'agent', text: 'Earlier saved response.', messageComplete: true }];
     window.__trafficJournal = [];
+    window.__trafficLogs = [];
     return ({
+    Log: async (area, level, message) => { __trafficLogs.push([area, level, message]); },
     ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
     Sessions: async () => ids.map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: true, working: sessionId === 'covered-chat', streamGen: 'traffic', streamHead: sessionId === 'covered-chat' ? __trafficJournal.length : 0 })),
     ResolveSessionContinuation: async id => id,
@@ -23,8 +25,6 @@ async function run(stuck) {
   }); } });
   try {
     const p = t.page, covered = p.locator('[data-win="' + keys[1] + '"]');
-    const warnings = [];
-    p.on('console', message => { if (message.type() === 'warning') warnings.push(message.text()); });
     t.ok('the covered restored chat starts without a built view', await covered.locator('.chat-instance').count() === 0);
     await p.evaluate(() => {
       __emit('agent:titles', { 'covered-chat': 'Updated covered title' });
@@ -72,7 +72,7 @@ async function run(stuck) {
       const started = Date.now();
       await covered.locator('.activity-row').filter({ hasText: 'Earlier saved response.' }).waitFor({ state: 'visible', timeout: 12000 });
       t.ok('a stuck journal reveals saved history within the ten-second safety limit', Date.now() - started <= 12000);
-      t.ok('the stuck catch-up limit logs no chat content', warnings.includes('Startup chat catch-up wait expired'));
+      t.ok('the stuck catch-up limit reaches the native log without chat content', await p.evaluate(() => __trafficLogs.some(entry => JSON.stringify(entry) === JSON.stringify(['ui', 'warn', 'Startup chat catch-up wait expired']))));
       t.ok('the unavailable unfinished response has not been invented', !(await covered.innerText()).includes('Still-running covered response.'));
       return;
     }
