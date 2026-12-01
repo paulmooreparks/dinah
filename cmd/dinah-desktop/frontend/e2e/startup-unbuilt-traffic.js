@@ -11,7 +11,10 @@ const { launch } = require('./lib/page');
     ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
     Sessions: async () => ids.map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: true, streamGen: 'traffic', streamHead: 0 })),
     ResolveSessionContinuation: async id => id,
-    SavedConversation: async () => ({ available: true, streamGen: 'traffic', streamThrough: 0, messages: structuredClone(__trafficHistory) }),
+    SavedConversation: async id => {
+      if (id === 'covered-chat' && window.__holdTrafficHistory) await new Promise(resolve => { window.__releaseTrafficHistory = resolve; });
+      return { available: true, streamGen: 'traffic', streamThrough: 0, messages: structuredClone(__trafficHistory) };
+    },
     ChatEvents: async () => ({ gen: 'traffic', head: 0, events: [] })
   }); } });
   try {
@@ -34,11 +37,32 @@ const { launch } = require('./lib/page');
     });
     await p.evaluate(() => dinahRender.idle());
     t.ok('received traffic keeps the quiet hidden page unbuilt', await covered.locator('.chat-instance').count() === 0);
+    await p.evaluate(key => {
+      window.__holdTrafficHistory = true; window.__trafficFrames = [];
+      function sample() {
+        const win = document.querySelector('[data-win="' + key + '"]');
+        if (win.classList.contains('active')) {
+          const rows = [...win.querySelectorAll('.activity-row')];
+          if (rows.some(row => row.getClientRects().length)) __trafficFrames.push(rows.map(row => row.textContent));
+        }
+        window.__trafficFrame = requestAnimationFrame(sample);
+      }
+      sample();
+    }, keys[1]);
     await p.evaluate(key => pudlWindows.raise(key), keys[1]);
-    await covered.locator('.activity-row').filter({ hasText: 'Second covered delivery.' }).waitFor({ state: 'attached' });
+    await p.waitForFunction(() => typeof window.__releaseTrafficHistory === 'function');
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    t.ok('exposure keeps transcript rows hidden while earlier history is pending', await p.evaluate(() => __trafficFrames.length === 0));
+    t.ok('the shown chat retains its normal loading state', await covered.locator('.chat-loading-chip').isVisible());
+    await p.evaluate(() => __releaseTrafficHistory());
+    await covered.locator('.activity-row').filter({ hasText: 'Earlier saved response.' }).waitFor({ state: 'attached' });
+    await t.settled();
+    await p.waitForFunction(() => __trafficFrames.length > 0);
+    const first = await p.evaluate(() => { cancelAnimationFrame(__trafficFrame); return __trafficFrames[0]; });
+    t.ok('the first transcript frame includes history and received messages together', ['Earlier saved response.', 'First covered delivery.', 'Second covered delivery.'].every(text => first.some(row => row.includes(text))), JSON.stringify(first));
     const rows = await covered.locator('.activity-row').allTextContents();
     t.ok('exposure includes history saved before the new traffic', rows.some(text => text.includes('Earlier saved response.')), JSON.stringify(rows));
     const deliveries = rows.filter(text => /covered delivery/.test(text));
     t.ok('exposure shows every received message once and in order', deliveries.length === 2 && deliveries[0].includes('First covered delivery.') && deliveries[1].includes('Second covered delivery.'), JSON.stringify(rows));
-  } finally { await t.close(); }
+  } finally { await t.page.evaluate(() => cancelAnimationFrame(window.__trafficFrame)).catch(() => {}); await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });

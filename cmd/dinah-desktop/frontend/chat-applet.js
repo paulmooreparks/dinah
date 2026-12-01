@@ -977,7 +977,7 @@
       var prefix = context.key + '-view' + (++chatSerial), view = window.dinahWorkbench.mount(root, 'chat-editor', prefix);
       var log = document.createElement('ol');
       retained.logAttributes.forEach(function (attribute) { log.setAttribute(attribute[0], attribute[1]); });
-      log.hidden = !!(s.loading && !s.quiet);
+      log.hidden = !!(s.startupHistoryNeeded || s.loading && !s.quiet);
       if (!s.loading) log.style.visibility = '';
       var bindings = [], groups = new Map(), groupState = retained.model.snapshot().groups;
       function fromHTML(html) { var template = document.createElement('template'); template.innerHTML = html; return template.content.firstElementChild; }
@@ -1088,7 +1088,7 @@
       window.dinahChatViewMedia.prepare(view.id('attachments'), retained.draftMedia);
       var host = context.window.querySelector('.dinah-applet');
       if (!host) throw new Error('The chat window has no applet surface.');
-      var pending = host.querySelector('[data-applet-loading]'); if (pending) pending.remove();
+      var pending = host.querySelector('[data-applet-loading]'); if (pending && !s.startupHistoryNeeded) pending.remove();
       host.appendChild(root);
       var stage = { root: root, prefix: prefix, view: view, log: log, bindings: bindings, groups: groups, groupState: groupState, retained: retained, item: item };
       preparedChats.set(context.window, stage);
@@ -4828,11 +4828,14 @@
           return { ready: Promise.resolve(), destroy: function () {} };
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
+        var needsHistory = !!(s && s.startupHistoryNeeded);
+        if (needsHistory) s.restoring = true;
         if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
         var win = root.closest('[data-win]');
         if (s && s.closedView && !preparedChats.has(win)) prepareClosedChat({ key: own, window: win }, item);
         var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
         controller.attach(root, opts);
+        if (needsHistory) s.log.hidden = true;
         /* The window is ready once the chat is attached and drawn. Restoring
            the chat, which may reconnect to the agent and replay its history,
            goes on behind its own progress line; it must not hold up the
@@ -4844,7 +4847,7 @@
           }) : Promise.resolve();
         if (startupPreparing) startupRestores.set(own, restored);
         restored.catch(function () {});
-        controller.ready = Promise.resolve();
+        controller.ready = needsHistory ? restored : Promise.resolve();
         return controller;
       }
       // New Chat starts its chat in the workspace chosen in the Workspace
