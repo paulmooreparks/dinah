@@ -7,15 +7,16 @@ const { launch } = require('./lib/page');
   keys.forEach(key => query.set('p.' + key, 'maximized:0.1,0.1,0.8,0.8'));
   const t = await launch({ args: { ids, layout: '?' + query }, app: ({ ids, layout }) => {
     window.__trafficHistory = [{ role: 'agent', text: 'Earlier saved response.', messageComplete: true }];
+    window.__trafficJournal = [];
     return ({
     ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
-    Sessions: async () => ids.map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: true, streamGen: 'traffic', streamHead: 0 })),
+    Sessions: async () => ids.map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: true, working: sessionId === 'covered-chat', streamGen: 'traffic', streamHead: sessionId === 'covered-chat' ? __trafficJournal.length : 0 })),
     ResolveSessionContinuation: async id => id,
     SavedConversation: async id => {
       if (id === 'covered-chat' && window.__holdTrafficHistory) await new Promise(resolve => { window.__releaseTrafficHistory = resolve; });
       return { available: true, streamGen: 'traffic', streamThrough: 0, messages: structuredClone(__trafficHistory) };
     },
-    ChatEvents: async () => ({ gen: 'traffic', head: 0, events: [] })
+    ChatEvents: async (id, gen, after) => ({ gen: 'traffic', head: id === 'covered-chat' ? __trafficJournal.length : 0, events: id === 'covered-chat' ? __trafficJournal.filter(entry => entry.n > after) : [], truncated: false, reset: false })
   }); } });
   try {
     const p = t.page, covered = p.locator('[data-win="' + keys[1] + '"]');
@@ -34,6 +35,11 @@ const { launch } = require('./lib/page');
         __trafficHistory.push({ role: 'you', text });
         __emit('agent:sent', { sessionId: 'covered-chat', kind: 'asked', text });
       }
+      // This unfinished response exists only in the live journal, beyond the
+      // saved copy's streamThrough boundary. No turn-completion event follows.
+      const update = { sessionUpdate: 'agent_message_chunk', turnId: 'covered-running-turn', itemId: 'covered-answer', contentMode: 'snapshot', content: { type: 'text', text: 'Still-running covered response.' } };
+      __trafficJournal.push({ n: 1, name: 'agent:update', data: { update } });
+      __emit('agent:update', { sessionId: 'covered-chat', gen: 'traffic', n: 1, update });
     });
     await p.evaluate(() => dinahRender.idle());
     t.ok('received traffic keeps the quiet hidden page unbuilt', await covered.locator('.chat-instance').count() === 0);
@@ -59,10 +65,13 @@ const { launch } = require('./lib/page');
     await t.settled();
     await p.waitForFunction(() => __trafficFrames.length > 0);
     const first = await p.evaluate(() => { cancelAnimationFrame(__trafficFrame); return __trafficFrames[0]; });
-    t.ok('the first transcript frame includes history and received messages together', ['Earlier saved response.', 'First covered delivery.', 'Second covered delivery.'].every(text => first.some(row => row.includes(text))), JSON.stringify(first));
+    const expected = ['Earlier saved response.', 'First covered delivery.', 'Second covered delivery.', 'Still-running covered response.'];
+    const firstText = first.join('\n');
+    t.ok('the first transcript frame includes saved history and unfinished live traffic once in order', expected.every((text, index) => firstText.split(text).length === 2 && (!index || firstText.indexOf(expected[index - 1]) < firstText.indexOf(text))), JSON.stringify(first));
     const rows = await covered.locator('.activity-row').allTextContents();
     t.ok('exposure includes history saved before the new traffic', rows.some(text => text.includes('Earlier saved response.')), JSON.stringify(rows));
     const deliveries = rows.filter(text => /covered delivery/.test(text));
     t.ok('exposure shows every received message once and in order', deliveries.length === 2 && deliveries[0].includes('First covered delivery.') && deliveries[1].includes('Second covered delivery.'), JSON.stringify(rows));
+    t.ok('the unfinished response remains exactly once after exposure', rows.join('\n').split('Still-running covered response.').length === 2, JSON.stringify(rows));
   } finally { await t.page.evaluate(() => cancelAnimationFrame(window.__trafficFrame)).catch(() => {}); await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
