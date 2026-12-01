@@ -11,6 +11,9 @@ import "regexp"
 // Prefix begins every context.
 const Prefix = "dinah-applet-v1:"
 
+// MaxTokenBytes bounds a token recognized by the redaction grammar.
+const MaxTokenBytes = len(Prefix) + 128 + 1 + 128
+
 // Redacted replaces a context that is removed.
 const Redacted = "[private applet context]"
 

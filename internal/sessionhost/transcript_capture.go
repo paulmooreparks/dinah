@@ -24,15 +24,16 @@ type TranscriptCapture struct {
 
 type TranscriptCaptureHost struct {
 	// Session and FlushReplay run outside the shared transcript mutex.
-	Session     func(string) *Conversation
-	FlushReplay func(*Conversation)
-	ReplayBatch int
-	StateDir    func() string
-	VisibleText func(string) string
-	RedactText  func(string) string
-	Log         func(string, string, string, ...any)
-	TurnEnd     func(string, string, error)
-	Emit        func(string, any)
+	Session        func(string) *Conversation
+	FlushReplay    func(*Conversation)
+	ReplayBatch    int
+	StateDir       func() string
+	VisibleText    func(string) string
+	NewVisibleText func() *VisibleTextStream
+	RedactText     func(string) string
+	Log            func(string, string, string, ...any)
+	TurnEnd        func(string, string, error)
+	Emit           func(string, any)
 }
 
 func NewTranscriptCapture(mu *sync.Mutex, host TranscriptCaptureHost) *TranscriptCapture {
@@ -242,7 +243,7 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			}
 		}
 		if u.ToolCallID != "" && providers.For(s.Provider()).SnapshotToolCalls {
-			s.HistoryRecordSnapshotToolLocked(replay, s.ID(), u.ToolCallID, u.Type == "tool_call" || terminalToolStatus(u.Status), c.host.VisibleText(u.Title), u.Status, content, unsupported, c.host.VisibleText)
+			s.HistoryRecordSnapshotToolLocked(replay, s.ID(), u.ToolCallID, u.Type == "tool_call" || terminalToolStatus(u.Status), c.host.VisibleText(u.Title), u.Status, content, unsupported, c.host.VisibleText, c.host.NewVisibleText)
 			return
 		}
 		// The Claude adapter streams a call as updates that its history
