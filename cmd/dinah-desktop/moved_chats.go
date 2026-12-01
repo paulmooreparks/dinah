@@ -109,11 +109,12 @@ func (a *App) ContinueMovedChat(id string) (SessionContinuationResult, error) {
 		return SessionContinuationResult{}, err
 	}
 	key := a.nativeRecoveryKey(id)
-	if err := a.changeNativeAttempt(key, id, true, errors.New("this chat is already being continued")); err != nil {
+	token, err := a.reserveNativeAttempt(key, id, errors.New("this chat is already being continued"))
+	if err != nil {
 		return SessionContinuationResult{}, err
 	}
 	release := func() {
-		if err := a.changeNativeAttempt(key, id, false, nil); err != nil {
+		if err := a.releaseNativeAttempt(key, id, token); err != nil {
 			logf("core", "error", "release moved chat recovery: %v", err)
 		}
 	}

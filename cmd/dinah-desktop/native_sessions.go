@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -56,7 +57,9 @@ func (a *App) nativeRecoveryKey(id string) string {
 	return id
 }
 
-func (a *App) beforeNativePrompt(s *Session) error { return a.beginNativePrompt(s) }
+func (a *App) beforeNativePrompt(s *Session) error {
+	return a.beginNativePrompt(context.Background(), s)
+}
 func (a *App) afterNativePrompt(s *Session, promptErr error) error {
 	return a.finishNativePrompt(s, promptErr)
 }
@@ -128,7 +131,7 @@ func (a *App) recoverNativeSession(ws, id, provider string) (SessionInfo, error)
 	if _, _, active := a.busCoordinator().CurrentDeliveryAttempt(id); active {
 		return SessionInfo{}, refusal
 	}
-	if err := a.changeNativeAttempt(key, id, true, refusal); err != nil {
+	if _, err := a.reserveNativeAttempt(key, id, refusal); err != nil {
 		return SessionInfo{}, err
 	}
 	model := a.nativeRecoveryModel(id, provider)

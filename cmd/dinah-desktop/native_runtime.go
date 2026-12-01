@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -18,6 +20,7 @@ type nativeRuntimeRecord struct {
 	Version       int                 `json:"version"`
 	Identity      string              `json:"identity"`
 	Native        nativeSessionRecord `json:"native,omitempty"`
+	AttemptToken  string              `json:"attemptToken,omitempty"`
 	Attempt       string              `json:"attempt,omitempty"`
 	RecoveryKey   string              `json:"recoveryKey,omitempty"`
 	RecoveryOwner string              `json:"recoveryOwner,omitempty"`
@@ -28,10 +31,8 @@ func nativeRuntimePath(kind, id string) string {
 	return filepath.Join(configDir(), "native-runtime", kind+"-"+hex.EncodeToString(sum[:])+".json")
 }
 
-// The runtime mutex joins record writes and permanent deletion. It is never
-// acquired while holding App.mu, and no record I/O runs under App.mu.
-func readNativeRuntime(kind, id string) (nativeRuntimeRecord, bool, error) {
-	path := nativeRuntimePath(kind, id)
+func readNativeRuntime(file *statefile.File, id string) (nativeRuntimeRecord, bool, error) {
+	path := file.Path()
 	for _, name := range []string{path, path + ".pending"} {
 		info, err := os.Lstat(name)
 		if errors.Is(err, os.ErrNotExist) {
@@ -48,7 +49,7 @@ func readNativeRuntime(kind, id string) (nativeRuntimeRecord, bool, error) {
 			return nativeRuntimeRecord{}, false, errors.New("native recovery record exceeds its bound or is not a regular file")
 		}
 	}
-	data, err := statefile.Read(path)
+	data, err := file.Read()
 	if errors.Is(err, os.ErrNotExist) {
 		return nativeRuntimeRecord{}, false, nil
 	}
@@ -68,7 +69,7 @@ func readNativeRuntime(kind, id string) (nativeRuntimeRecord, bool, error) {
 	return record, true, nil
 }
 
-func writeNativeRuntime(kind, id string, record nativeRuntimeRecord) error {
+func writeNativeRuntime(file *statefile.File, id string, record nativeRuntimeRecord) error {
 	if folderClosed() {
 		return errFolderClosed
 	}
@@ -83,11 +84,11 @@ func writeNativeRuntime(kind, id string, record nativeRuntimeRecord) error {
 	if len(data) > nativeRuntimeLimit {
 		return errors.New("native recovery record exceeds its bound")
 	}
-	path := nativeRuntimePath(kind, id)
+	path := file.Path()
 	if err = statefile.Directory(filepath.Dir(path)); err != nil {
 		return err
 	}
-	return statefile.Write(path, data)
+	return file.Write(data)
 }
 
 func (a *App) nativeRemoved(id string) bool {
@@ -98,9 +99,12 @@ func (a *App) nativeRemoved(id string) bool {
 }
 
 func (a *App) nativeRecord(id string) (nativeSessionRecord, error) {
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
-	record, exists, err := readNativeRuntime("session", id)
+	lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"session", id})
+	if err != nil {
+		return nativeSessionRecord{}, err
+	}
+	defer lease.release()
+	record, exists, err := readNativeRuntime(lease.file("session", id), id)
 	if err != nil {
 		return nativeSessionRecord{}, err
 	}
@@ -114,15 +118,18 @@ func (a *App) nativeRecord(id string) (nativeSessionRecord, error) {
 }
 
 func (a *App) changeNativeRecord(id string, completion bool, change func(*nativeSessionRecord)) error {
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
+	lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"session", id})
+	if err != nil {
+		return err
+	}
+	defer lease.release()
 	if a.nativeRemoved(id) {
 		if completion {
 			return nil
 		}
 		return errors.New("the chat has been removed")
 	}
-	record, exists, err := readNativeRuntime("session", id)
+	record, exists, err := readNativeRuntime(lease.file("session", id), id)
 	if err != nil {
 		return err
 	}
@@ -132,73 +139,124 @@ func (a *App) changeNativeRecord(id string, completion bool, change func(*native
 		a.mu.Unlock()
 	}
 	change(&record.Native)
-	return writeNativeRuntime("session", id, record)
+	return writeNativeRuntime(lease.file("session", id), id, record)
 }
 
-// changeNativeAttempt serializes the stable recipient fence across replacement
-// sessions. A release is conditional on the attempt it owns.
-func (a *App) changeNativeAttempt(key, id string, reserve bool, refusal error) error {
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
-	if a.nativeRemoved(id) {
-		if !reserve {
-			return nil
-		}
-		return errors.New("the chat has been removed")
+// reserveNativeAttempt assigns a fresh owner even when the same physical
+// source retries later. A stale completion cannot release that newer claim.
+func (a *App) reserveNativeAttempt(key, id string, refusal error) (string, error) {
+	lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"recipient", key})
+	if err != nil {
+		return "", err
 	}
-	record, exists, err := readNativeRuntime("recipient", key)
+	defer lease.release()
+	if a.nativeRemoved(id) {
+		return "", errors.New("the chat has been removed")
+	}
+	record, err := a.loadNativeAttempt(lease.file("recipient", key), key)
+	if err != nil {
+		return "", err
+	}
+	if record.Attempt != "" {
+		return "", refusal
+	}
+	record.Attempt, record.AttemptToken = id, rand.Text()
+	if err = writeNativeRuntime(lease.file("recipient", key), key, record); err != nil {
+		return "", err
+	}
+	return record.AttemptToken, nil
+}
+func (a *App) releaseNativeAttempt(key, id, token string) error {
+	lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"recipient", key})
 	if err != nil {
 		return err
+	}
+	defer lease.release()
+	if a.nativeRemoved(id) {
+		return nil
+	}
+	record, err := a.loadNativeAttempt(lease.file("recipient", key), key)
+	if err != nil {
+		return err
+	}
+	if token == "" || record.Attempt != id || record.AttemptToken != token {
+		return nil
+	}
+	record.Attempt, record.AttemptToken = "", ""
+	return writeNativeRuntime(lease.file("recipient", key), key, record)
+}
+func (a *App) loadNativeAttempt(file *statefile.File, key string) (nativeRuntimeRecord, error) {
+	record, exists, err := readNativeRuntime(file, key)
+	if err != nil {
+		return record, err
 	}
 	if !exists {
 		a.mu.Lock()
 		record.Attempt = a.settings.NativeRecoveryAttempts[key]
 		a.mu.Unlock()
 	}
-	if reserve {
-		if record.Attempt != "" {
-			return refusal
-		}
-		record.Attempt = id
-	} else {
-		if record.Attempt != id {
-			return nil
-		}
-		record.Attempt = ""
+	return record, nil
+}
+func nativeAttemptOwner(record nativeRuntimeRecord) string {
+	if record.AttemptToken != "" {
+		return record.AttemptToken
 	}
-	return writeNativeRuntime("recipient", key, record)
+	return record.Attempt
 }
 
 func (a *App) eraseNativeRuntime(ids []string, keys []string) error {
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
-	for kind, identities := range map[string][]string{"session": ids, "recipient": keys} {
-		for _, id := range identities {
-			path := nativeRuntimePath(kind, id)
-			// The persisted removal tombstone prevents a late completion from
-			// recreating these records after this mutex is released.
-			for _, name := range []string{path + ".pending", path} {
-				if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("remove native recovery state: %w", err)
-				}
-			}
+	for _, id := range ids {
+		lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"session", id})
+		if err != nil {
+			return err
+		}
+		record, found, readErr := readNativeRuntime(lease.file("session", id), id)
+		if readErr == nil && found && record.RecoveryKey != "" {
+			keys = append(keys, record.RecoveryKey)
+		}
+		err = eraseNativeRuntimeFile(lease.file("session", id))
+		lease.release()
+		if err != nil {
+			return err
+		}
+	}
+	for _, key := range keys {
+		lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"recipient", key})
+		if err != nil {
+			return err
+		}
+		err = eraseNativeRuntimeFile(lease.file("recipient", key))
+		lease.release()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+func eraseNativeRuntimeFile(file *statefile.File) error {
+	for _, name := range []string{file.Path() + ".pending", file.Path()} {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("remove native recovery state: %w", err)
 		}
 	}
 	return nil
 }
 
-func (a *App) beginNativePrompt(s *Session) error {
+func (a *App) beginNativePrompt(ctx context.Context, s *Session) error {
 	key := a.nativeRecoveryKey(s.ID())
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
-	if a.nativeRemoved(s.ID()) {
-		return errors.New("the chat has been removed")
-	}
-	record, exists, err := readNativeRuntime("session", s.ID())
+	lease, err := a.nativeRuntime.acquire(ctx, nativeRuntimeKey{"session", s.ID()}, nativeRuntimeKey{"recipient", key})
 	if err != nil {
 		return err
 	}
-	fence, found, err := readNativeRuntime("recipient", key)
+	defer lease.release()
+	if a.nativeRemoved(s.ID()) {
+		return errors.New("the chat has been removed")
+	}
+	record, exists, err := readNativeRuntime(lease.file("session", s.ID()), s.ID())
+	if err != nil {
+		return err
+	}
+	fence, found, err := readNativeRuntime(lease.file("recipient", key), key)
 	if err != nil {
 		return err
 	}
@@ -211,34 +269,63 @@ func (a *App) beginNativePrompt(s *Session) error {
 	}
 	a.mu.Unlock()
 	record.Native.Provider, record.Native.Prompted, record.Native.LastFailed = s.Provider(), true, true
-	record.RecoveryKey, record.RecoveryOwner = key, fence.Attempt
-	return writeNativeRuntime("session", s.ID(), record)
+	record.RecoveryKey, record.RecoveryOwner = key, nativeAttemptOwner(fence)
+	if err := writeNativeRuntime(lease.file("session", s.ID()), s.ID(), record); err != nil {
+		return err
+	}
+	return ctx.Err()
 }
 
 func (a *App) finishNativePrompt(s *Session, promptErr error) error {
-	a.nativeRuntimeMu.Lock()
-	defer a.nativeRuntimeMu.Unlock()
+	lease, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"session", s.ID()})
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if lease != nil {
+			lease.release()
+		}
+	}()
 	if a.nativeRemoved(s.ID()) {
 		return nil
 	}
-	record, exists, err := readNativeRuntime("session", s.ID())
+	record, exists, err := readNativeRuntime(lease.file("session", s.ID()), s.ID())
 	if err != nil {
 		return err
 	}
 	if !exists {
 		return errors.New("native prompt completion has no durable start marker")
 	}
+	key := record.RecoveryKey
+	lease.release()
+	lease = nil
+	pair, err := a.nativeRuntime.acquire(context.Background(), nativeRuntimeKey{"session", s.ID()}, nativeRuntimeKey{"recipient", key})
+	if err != nil {
+		return err
+	}
+	defer pair.release()
+	if a.nativeRemoved(s.ID()) {
+		return nil
+	}
+	current, found, err := readNativeRuntime(pair.file("session", s.ID()), s.ID())
+	if err != nil {
+		return err
+	}
+	if !found || current.RecoveryKey != key {
+		return errors.New("native prompt recovery ownership changed before completion")
+	}
+	record = current
 	record.Native.LastFailed = promptErr != nil
 	if promptErr == nil {
 		record.Native.Succeeded = true
 	}
-	if err = writeNativeRuntime("session", s.ID(), record); err != nil {
+	if err = writeNativeRuntime(pair.file("session", s.ID()), s.ID(), record); err != nil {
 		return err
 	}
 	if promptErr != nil || record.RecoveryOwner == "" {
 		return nil
 	}
-	fence, found, err := readNativeRuntime("recipient", record.RecoveryKey)
+	fence, found, err := readNativeRuntime(pair.file("recipient", record.RecoveryKey), record.RecoveryKey)
 	if err != nil {
 		return err
 	}
@@ -247,9 +334,9 @@ func (a *App) finishNativePrompt(s *Session, promptErr error) error {
 		fence.Attempt = a.settings.NativeRecoveryAttempts[record.RecoveryKey]
 		a.mu.Unlock()
 	}
-	if fence.Attempt != record.RecoveryOwner {
+	if nativeAttemptOwner(fence) != record.RecoveryOwner {
 		return nil
 	}
-	fence.Attempt = ""
-	return writeNativeRuntime("recipient", record.RecoveryKey, fence)
+	fence.Attempt, fence.AttemptToken = "", ""
+	return writeNativeRuntime(pair.file("recipient", record.RecoveryKey), record.RecoveryKey, fence)
 }
