@@ -32,3 +32,5 @@ Native writes use independent file owners and a ref-counted registry capped at 2
 
 The pre-dispatch hook receives the prompt context and checks it again after durable writing. The runner also checks cancellation after the hook, before ordinary or owned provider dispatch. Admission cleanup is deferred across failures and panic. A unique token identifies each stable-recipient recovery reservation, so an old completion or release cannot erase a newer reservation from the same physical source. Machine-local state remains excluded from export/import. Legacy settings values remain read-only fallback when no new record exists; pruning those legacy entries is deferred to the ordered persistence step rather than adding per-turn settings writes.
 
+
+Step 1b also removes legacy NativeSessions and NativeRecoveryAttempts entries once their corresponding durable record exists. It verifies that record under the same record lease before scheduling the one-time settings removal. Missing or unreadable records preserve the fallback entry. No per-turn settings write is reintroduced.
