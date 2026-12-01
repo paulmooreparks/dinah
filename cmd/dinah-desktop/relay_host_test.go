@@ -23,7 +23,7 @@ func idleServe(ctx context.Context, conn net.Conn) {
 
 func TestRelayOwnerPublishesTheDescriptorTheHelperReads(t *testing.T) {
 	state := t.TempDir()
-	owner := newRelayOwner(state, idleServe)
+	owner := newRelayOwner(state, "dinah-desktop", idleServe)
 	defer owner.Close()
 	path, err := owner.Descriptor()
 	if err != nil {
@@ -79,7 +79,7 @@ func TestRelayProgramReachesTheAppletToolsThroughTheHost(t *testing.T) {
 		t.Fatalf("building the relay program: %v\n%s", err, out)
 	}
 	state := t.TempDir()
-	owner := newRelayOwner(state, serveAppletRelay(state))
+	owner := newRelayOwner(state, "dinah-desktop", serveAppletRelay(state))
 	defer owner.Close()
 	descriptor, err := owner.Descriptor()
 	if err != nil {

@@ -31,7 +31,7 @@ func connect(t *testing.T, address, token string) net.Conn {
 func echo(ctx context.Context, c net.Conn) { _, _ = io.Copy(c, c) }
 
 func TestRevocationClosesOnlyItsOwnConnections(t *testing.T) {
-	h, address, err := Listen()
+	h, address, err := Listen("dinah-desktop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -71,7 +71,7 @@ func TestRevocationClosesOnlyItsOwnConnections(t *testing.T) {
 }
 
 func TestShutdownCancelsHandlersAndJoinsAdmission(t *testing.T) {
-	h, address, err := Listen()
+	h, address, err := Listen("dinah-desktop")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestShutdownCancelsHandlersAndJoinsAdmission(t *testing.T) {
 }
 
 func TestAdmissionCannotChooseAnotherRoute(t *testing.T) {
-	h, address, err := Listen()
+	h, address, err := Listen("dinah-desktop")
 	if err != nil {
 		t.Fatal(err)
 	}

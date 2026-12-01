@@ -35,16 +35,20 @@ type relayDescriptor struct {
 type relayOwner struct {
 	mu         sync.Mutex
 	stateDir   string
+	prefix     string
 	serve      mcprelayhost.Serve
 	host       *mcprelayhost.Host
 	descriptor string
 	closed     bool
 }
 
-// newRelayOwner returns an owner that publishes its descriptor in stateDir and
-// serves the applet tools over the stream of each admitted connection.
-func newRelayOwner(stateDir string, serveApplets mcprelayhost.Serve) *relayOwner {
-	return &relayOwner{stateDir: stateDir, serve: serveApplets}
+// newRelayOwner returns an owner that publishes its descriptor in stateDir,
+// listens on an endpoint named with prefix, and serves the applet tools over the
+// stream of each admitted connection. The state directory and the prefix both
+// come from the running product, so two products on one machine read different
+// descriptors and listen on different endpoints.
+func newRelayOwner(stateDir, prefix string, serveApplets mcprelayhost.Serve) *relayOwner {
+	return &relayOwner{stateDir: stateDir, prefix: prefix, serve: serveApplets}
 }
 
 // Descriptor starts the host if it is not running and returns the absolute path
@@ -64,7 +68,7 @@ func (o *relayOwner) Descriptor() (string, error) {
 	if err := os.MkdirAll(o.stateDir, 0o700); err != nil {
 		return "", err
 	}
-	host, endpoint, err := mcprelayhost.Listen()
+	host, endpoint, err := mcprelayhost.Listen(o.prefix)
 	if err != nil {
 		return "", err
 	}
@@ -102,10 +106,11 @@ func (o *relayOwner) Close() {
 	}
 }
 
-// writeFileAtomic replaces path with data, readable by the current user only,
-// so a helper never reads half a descriptor.
+// writeFileAtomic replaces path with data, openable by the current user only
+// (createOwnerOnly), so a helper never reads half a descriptor and no other
+// user reads a route capability.
 func writeFileAtomic(path string, data []byte) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	tmp, err := createOwnerOnly(filepath.Dir(path), filepath.Base(path)+".tmp-*")
 	if err != nil {
 		return err
 	}
@@ -113,9 +118,6 @@ func writeFileAtomic(path string, data []byte) error {
 	_, err = tmp.Write(data)
 	if closeErr := tmp.Close(); err == nil {
 		err = closeErr
-	}
-	if err == nil {
-		err = os.Chmod(name, 0o600)
 	}
 	if err == nil {
 		err = os.Rename(name, path)
@@ -148,7 +150,7 @@ func (a *App) relayHostOwner() *relayOwner {
 	defer a.relayMu.Unlock()
 	if a.relay == nil {
 		state := configDir()
-		a.relay = newRelayOwner(state, serveAppletRelay(state))
+		a.relay = newRelayOwner(state, product.WindowProgram, serveAppletRelay(state))
 	}
 	return a.relay
 }

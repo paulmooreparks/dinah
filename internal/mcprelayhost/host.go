@@ -39,13 +39,19 @@ type Host struct {
 	cleanup     func()
 }
 
-// Listen creates an instance-local endpoint. Unix socket directories are fresh
-// and private; no existing path is removed to make a listener succeed.
-func Listen() (*Host, string, error) {
-	address := `\\.\pipe\dinah-mcp-` + rand.Text()
+// Listen creates an instance-local endpoint whose name starts with the
+// product's prefix (lower-case letters, digits and hyphens), so two products on
+// one machine never share a pipe name or a socket directory. Unix socket
+// directories are fresh and private; no existing path is removed to make a
+// listener succeed.
+func Listen(prefix string) (*Host, string, error) {
+	if !validPrefix(prefix) {
+		return nil, "", errors.New("relay endpoint prefix must be lower-case letters, digits and hyphens")
+	}
+	address := `\\.\pipe\` + prefix + `-mcp-` + rand.Text()
 	cleanup := func() {}
 	if runtime.GOOS != "windows" {
-		dir, err := os.MkdirTemp("", "dinah-mcp-")
+		dir, err := os.MkdirTemp("", prefix+"-mcp-")
 		if err != nil {
 			return nil, "", err
 		}
@@ -60,6 +66,18 @@ func Listen() (*Host, string, error) {
 	h := New(l)
 	h.cleanup = cleanup
 	return h, address, nil
+}
+
+func validPrefix(prefix string) bool {
+	if prefix == "" || len(prefix) > 40 {
+		return false
+	}
+	for _, c := range prefix {
+		if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-') {
+			return false
+		}
+	}
+	return true
 }
 
 // New owns listener, including closing it on shutdown. Admission is bounded so
