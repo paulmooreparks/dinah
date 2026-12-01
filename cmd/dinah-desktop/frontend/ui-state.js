@@ -323,6 +323,7 @@
   }
   window.dinahUIState = {
     ready: ready, initialize: initialize, get: get, set: set, flush: flush, restoreLayout: restoreLayout, layoutSettled: layoutSettled,
+    settleStartupViews: drawnAndQuiet,
     initializationError: function () { return initializationError; },
     setNewWindowMode: function (value) { mode = value === 'maximized' ? value : 'floating'; },
     newWindowMode: function () { return mode; },
