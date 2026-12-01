@@ -2,7 +2,7 @@ const { launch } = require('./lib/page');
 
 (async () => {
   const keys = ['front', 'worker'].map(id => 'item-' + Buffer.from(JSON.stringify(['chat-session', 'C:/Fixture', id])).toString('base64url'));
-  const query = new URLSearchParams({ open: keys.join(','), top: keys[0], 'z.order': keys.join(',') });
+  const query = new URLSearchParams({ open: keys.join(','), top: keys[0], min: keys[1], 'z.order': keys.join(',') });
   keys.forEach(key => query.set('p.' + key, 'maximized:0.1,0.1,0.8,0.8'));
   const failures = [];
   for (const mode of ['bus', 'queued', 'working']) {

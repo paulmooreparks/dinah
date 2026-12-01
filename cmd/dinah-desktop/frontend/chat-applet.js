@@ -4809,13 +4809,21 @@
     window.dinahUIState.ready.then(reconnectStartupWork).catch(fail);
     function finishStartup() { startupPreparing = false; startupRestores.clear(); }
     function startupReady() {
-      var keys = window.pudlWindows.state().open.filter(function (key) {
-        var item = window.dinahWorkbench.item(key);
-        return item && item.kind === 'chat-session' && window.pudlWindows.seen(key);
-      });
-      return Promise.all(keys.map(function (key) {
-        return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
-      })).then(function () {
+      var keys = [];
+      return window.dinahUIState.ready.then(function () {
+        // Until the documented content-visibility query is adopted, restore
+        // every non-minimized open chat from Dinah's saved startup inventory.
+        // PUDL seen/shown excludes floating content behind another window.
+        var layout = new URLSearchParams(window.dinahUIState.startupLayout());
+        var minimized = new Set((layout.get('min') || '').split(','));
+        keys = Array.from(new Set((layout.get('open') || '').split(','))).filter(function (key) {
+          var item = window.dinahWorkbench.item(key);
+          return !minimized.has(key) && item && item.kind === 'chat-session';
+        });
+        return Promise.all(keys.map(function (key) {
+          return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
+        }));
+      }).then(function () {
         return Promise.all(keys.map(function (key) {
           var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
           return win ? window.dinahRender.idle(win) : Promise.resolve();
