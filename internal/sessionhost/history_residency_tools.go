@@ -66,7 +66,9 @@ func restoreHistoryTools(tr *Transcript, descriptors []historyToolDescriptor) (m
 	}
 	rows := make(map[string]*toolRow, len(descriptors))
 	for _, d := range descriptors {
-		if d.index < 0 || d.index >= len(tr.Messages) || d.last < d.index || d.last >= len(tr.Messages) {
+		// Snapshot tools use index only and leave last at its zero value.
+		// Merged tools use last for their separately inserted ending row.
+		if d.index < 0 || d.index >= len(tr.Messages) || d.last < 0 || d.last >= len(tr.Messages) {
 			return nil, errors.New("chat tool history changed while unloaded; reopen the chat")
 		}
 		text := tr.Messages[d.index].Text

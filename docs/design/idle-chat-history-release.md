@@ -12,6 +12,8 @@ Eviction uses the same controller as reload. It refuses leased histories, replay
 
 The idle threshold has one named constant. Every history access refreshes its idle timestamp, so repeated reads can keep a chat resident. Eviction clears saved and replay transcripts together with every map keyed by either transcript. Small stream fences and residency metadata survive.
 
+Completed tool indexes survive as call identifiers, row indexes, counters and offsets into the persisted row text, with a digest that rejects a changed row. They retain no tool-output strings or transcript pointers. Reload reconstructs their payload references from the decoded rows. A raw accumulator that cannot be represented by the persisted text prevents eviction, including a redacted or truncated prefix that the file cannot reconstruct. Paired measurements must report this refusal count, since it can reduce the achievable saving. Completion has its own flag because a merged call's first row keeps its original displayed status after a separate ending row is inserted.
+
 ## Reload and failure
 
 Reload restores the persisted transcript without running session initialization, rewriting the file, starting a provider replay or resetting its log fence. Historical message indexes rebuild through their existing restoration paths. Unfinished tool accumulators prevent eviction because the file alone cannot reconstruct them.
