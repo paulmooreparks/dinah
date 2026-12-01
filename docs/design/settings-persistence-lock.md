@@ -28,6 +28,8 @@ The larger hidden-fixture measurements are stopped. One attempt failed size cali
 
 ## Step 1a ownership refinement
 
+TurnIO.Close preserves its drain contract. It fences new work and joins work already admitted, including prompts waiting on a durable record. Shutdown cancellation uses StopNativeAdmissions instead. App.shutdown is its sole production caller, immediately before lifecycle.StopAll and Close. The separate shutdown flag also cancels workers admitted before shutdown that have not entered native admission yet. Ordinary caller cancellation and explicit Stop retain their existing cancellation behavior.
+
 Native writes use independent file owners and a ref-counted registry capped at 256 active record paths. Saturation waits on the prompt context; cancellation releases waiting references. The owner map retains no idle chats. All access to native-runtime files, including pending recovery and erasure, stays on this file-scoped API. Other statefile users keep their existing package-wide lock.
 
 The pre-dispatch hook receives the prompt context and checks it again after durable writing. The runner also checks cancellation after the hook, before ordinary or owned provider dispatch. Admission cleanup is deferred across failures and panic. A unique token identifies each stable-recipient recovery reservation, so an old completion or release cannot erase a newer reservation from the same physical source. Machine-local state remains excluded from export/import. Legacy settings values remain read-only fallback when no new record exists; pruning those legacy entries is deferred to the ordered persistence step rather than adding per-turn settings writes.

@@ -22,10 +22,11 @@ var TurnIOSource []byte
 type TurnIO struct {
 	host TurnHost
 	// mu guards closing and the counting of running turns, so that a turn is never added while Close waits.
-	mu         sync.Mutex
-	closing    bool
-	admissions map[*Conversation]*nativePromptAdmission
-	running    sync.WaitGroup
+	mu             sync.Mutex
+	closing        bool
+	nativeStopping bool
+	admissions     map[*Conversation]*nativePromptAdmission
+	running        sync.WaitGroup
 }
 
 // start runs a turn on its own goroutine, which Close waits for. Once Close has begun it starts none: the app is
@@ -53,9 +54,6 @@ func (t *TurnIO) StartWork(work func()) bool {
 func (t *TurnIO) Close(limit time.Duration) bool {
 	t.mu.Lock()
 	t.closing = true
-	for _, admission := range t.admissions {
-		admission.cancel()
-	}
 	t.mu.Unlock()
 	done := make(chan struct{})
 	go func() { t.running.Wait(); close(done) }()
@@ -65,6 +63,18 @@ func (t *TurnIO) Close(limit time.Duration) bool {
 	case <-time.After(limit):
 		return false
 	}
+}
+
+// StopNativeAdmissions cancels pending durable prompt admission during host
+// shutdown. It also prevents a previously admitted worker from starting native
+// admission later. Close itself only drains work and never calls this method.
+func (t *TurnIO) StopNativeAdmissions() {
+	t.mu.Lock()
+	t.nativeStopping = true
+	for _, admission := range t.admissions {
+		admission.cancel()
+	}
+	t.mu.Unlock()
 }
 
 func NewTurnIO(host TurnHost) *TurnIO { return &TurnIO{host: host} }
@@ -647,7 +657,7 @@ func (t *TurnIO) nativePromptContext(s *Conversation, p *Prompt) (context.Contex
 	ctx, cancel := context.WithCancel(parent)
 	admission := &nativePromptAdmission{cancel: cancel}
 	t.mu.Lock()
-	if t.closing {
+	if t.nativeStopping {
 		cancel()
 	} else {
 		if t.admissions == nil {

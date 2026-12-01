@@ -469,6 +469,7 @@ func (a *App) shutdown(ctx context.Context) {
 	if applets != nil {
 		applets.Close()
 	}
+	a.turnIO().StopNativeAdmissions()
 	a.lifecycle().StopAll()
 	// A turn that is still ending writes its history and settings, so it is waited for before they are closed.
 	a.turnIO().Close(5 * time.Second)
