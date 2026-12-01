@@ -1,0 +1,848 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "schemaVersion": {
+      "const": 1
+    },
+    "captureId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "utc": {
+      "type": "string",
+      "maxLength": 40
+    },
+    "scope": {
+      "const": "process_wide"
+    },
+    "build": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "sampling": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "enabled",
+            "disabled",
+            "unavailable"
+          ]
+        },
+        "mutexFraction": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "blockRateNs": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "sinceUtc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "coverage": {
+          "type": "string",
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "state",
+        "mutexFraction",
+        "blockRateNs",
+        "coverage"
+      ]
+    },
+    "heap": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "partial",
+            "busy",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sampled": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "alloc_objects",
+                  "alloc_space",
+                  "inuse_objects",
+                  "inuse_space",
+                  "contentions",
+                  "delay",
+                  "samples",
+                  "cpu"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "count",
+                  "bytes",
+                  "nanoseconds"
+                ]
+              },
+              "value": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "unit",
+              "value"
+            ]
+          },
+          "maxItems": 8
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stack": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "line": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "function",
+                    "line"
+                  ]
+                },
+                "maxItems": 24
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "alloc_objects",
+                        "alloc_space",
+                        "inuse_objects",
+                        "inuse_space",
+                        "contentions",
+                        "delay",
+                        "samples",
+                        "cpu"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "count",
+                        "bytes",
+                        "nanoseconds"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "unit",
+                    "value"
+                  ]
+                },
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "stack",
+              "values"
+            ]
+          },
+          "maxItems": 20
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "typeAttribution": {
+          "type": "string",
+          "enum": [
+            "runtime_profiles_do_not_expose_live_types"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "sampled",
+        "durationMs",
+        "truncated"
+      ]
+    },
+    "mutex": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "partial",
+            "busy",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sampled": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "alloc_objects",
+                  "alloc_space",
+                  "inuse_objects",
+                  "inuse_space",
+                  "contentions",
+                  "delay",
+                  "samples",
+                  "cpu"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "count",
+                  "bytes",
+                  "nanoseconds"
+                ]
+              },
+              "value": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "unit",
+              "value"
+            ]
+          },
+          "maxItems": 8
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stack": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "line": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "function",
+                    "line"
+                  ]
+                },
+                "maxItems": 24
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "alloc_objects",
+                        "alloc_space",
+                        "inuse_objects",
+                        "inuse_space",
+                        "contentions",
+                        "delay",
+                        "samples",
+                        "cpu"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "count",
+                        "bytes",
+                        "nanoseconds"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "unit",
+                    "value"
+                  ]
+                },
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "stack",
+              "values"
+            ]
+          },
+          "maxItems": 20
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "typeAttribution": {
+          "type": "string",
+          "enum": [
+            "runtime_profiles_do_not_expose_live_types"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "sampled",
+        "durationMs",
+        "truncated"
+      ]
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "partial",
+            "busy",
+            "unavailable"
+          ]
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "sampled": {
+          "type": "boolean"
+        },
+        "durationMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "totals": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "enum": [
+                  "alloc_objects",
+                  "alloc_space",
+                  "inuse_objects",
+                  "inuse_space",
+                  "contentions",
+                  "delay",
+                  "samples",
+                  "cpu"
+                ]
+              },
+              "unit": {
+                "type": "string",
+                "enum": [
+                  "count",
+                  "bytes",
+                  "nanoseconds"
+                ]
+              },
+              "value": {
+                "type": "integer"
+              }
+            },
+            "required": [
+              "name",
+              "unit",
+              "value"
+            ]
+          },
+          "maxItems": 8
+        },
+        "top": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "stack": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "function": {
+                      "type": "string",
+                      "maxLength": 256
+                    },
+                    "line": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "function",
+                    "line"
+                  ]
+                },
+                "maxItems": 24
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "enum": [
+                        "alloc_objects",
+                        "alloc_space",
+                        "inuse_objects",
+                        "inuse_space",
+                        "contentions",
+                        "delay",
+                        "samples",
+                        "cpu"
+                      ]
+                    },
+                    "unit": {
+                      "type": "string",
+                      "enum": [
+                        "count",
+                        "bytes",
+                        "nanoseconds"
+                      ]
+                    },
+                    "value": {
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "unit",
+                    "value"
+                  ]
+                },
+                "maxItems": 8
+              }
+            },
+            "required": [
+              "stack",
+              "values"
+            ]
+          },
+          "maxItems": 20
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "typeAttribution": {
+          "type": "string",
+          "enum": [
+            "runtime_profiles_do_not_expose_live_types"
+          ]
+        }
+      },
+      "required": [
+        "state",
+        "sampled",
+        "durationMs",
+        "truncated"
+      ]
+    },
+    "residency": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "partial",
+            "busy",
+            "unavailable"
+          ]
+        },
+        "utc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "records": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              "provider": {
+                "type": "string",
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
+              },
+              "state": {
+                "type": "string",
+                "enum": [
+                  "loaded",
+                  "unloaded",
+                  "busy",
+                  "unknown",
+                  "partial"
+                ]
+              },
+              "savedRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "replayRows": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedPayloadBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimatedContainerBytes": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "estimationMethod": {
+                "type": "string",
+                "enum": [
+                  "unavailable",
+                  "stratified_rows_logical_bytes_v1"
+                ]
+              },
+              "coverage": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "rowCountsKnown": {
+                    "type": "boolean"
+                  },
+                  "sampledRows": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "totalRows": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "sampledParts": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "partial": {
+                    "type": "boolean"
+                  },
+                  "localHoldChecksOnly": {
+                    "type": "boolean"
+                  },
+                  "omittedComponents": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "allocator_overhead",
+                        "map_buckets",
+                        "shared_backing_deduplication",
+                        "external_holds",
+                        "answer_origin"
+                      ]
+                    },
+                    "maxItems": 32
+                  }
+                },
+                "required": [
+                  "rowCountsKnown",
+                  "sampledRows",
+                  "totalRows",
+                  "sampledParts",
+                  "partial",
+                  "localHoldChecksOnly",
+                  "omittedComponents"
+                ]
+              },
+              "activeLeases": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "holdReasons": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "reload_or_replacement",
+                    "unmanaged",
+                    "transcript_busy",
+                    "conversation_busy",
+                    "leased",
+                    "turn_or_configuration",
+                    "switch_or_shutdown",
+                    "pending_prompt_or_steer",
+                    "replay_or_restore",
+                    "background_work",
+                    "subagent_state_not_inspected",
+                    "replay_capture",
+                    "capture_error",
+                    "uncommitted_capture",
+                    "deleted",
+                    "no_saved_capture",
+                    "recent_access",
+                    "open_tool_call",
+                    "external_holds_not_inspected",
+                    "legacy_or_unsupported_tool_layout",
+                    "tool_layout_check_incomplete"
+                  ]
+                },
+                "maxItems": 32
+              }
+            },
+            "required": [
+              "id",
+              "provider",
+              "state",
+              "savedRows",
+              "replayRows",
+              "estimatedPayloadBytes",
+              "estimatedContainerBytes",
+              "estimationMethod",
+              "coverage",
+              "activeLeases",
+              "holdReasons"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "state",
+        "utc",
+        "truncated",
+        "records"
+      ]
+    },
+    "page": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "type": "string",
+          "enum": [
+            "measured",
+            "partial",
+            "busy",
+            "unavailable"
+          ]
+        },
+        "utc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "schemaVersion": {
+          "const": 1
+        },
+        "truncated": {
+          "type": "boolean"
+        },
+        "chats": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "properties": {
+              "sessionId": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{32}$"
+              },
+              "built": {
+                "type": "boolean"
+              },
+              "currentlyVisible": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              },
+              "buildReason": {
+                "type": "string",
+                "enum": [
+                  "initial-visible",
+                  "user-exposure",
+                  "startup-work",
+                  "bus-wake",
+                  "unknown"
+                ]
+              },
+              "builtAtUTC": {
+                "type": "string",
+                "maxLength": 40
+              },
+              "connectedRows": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "connectedToolRows": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              "elements": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "minimum": 0
+              }
+            },
+            "required": [
+              "sessionId",
+              "built",
+              "currentlyVisible",
+              "buildReason",
+              "builtAtUTC",
+              "connectedRows",
+              "connectedToolRows",
+              "elements"
+            ]
+          },
+          "maxItems": 256
+        }
+      },
+      "required": [
+        "state",
+        "utc",
+        "schemaVersion",
+        "truncated",
+        "chats"
+      ]
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "completed"
+        },
+        "startedUtc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endedUtc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mutexFraction": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "blockRateNs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "delta": {
+          "const": true
+        }
+      },
+      "required": [
+        "state",
+        "startedUtc",
+        "endedUtc",
+        "mutexFraction",
+        "blockRateNs",
+        "delta"
+      ]
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "captureId",
+    "utc",
+    "scope",
+    "build",
+    "sampling",
+    "heap",
+    "mutex",
+    "block",
+    "residency",
+    "page"
+  ]
+}

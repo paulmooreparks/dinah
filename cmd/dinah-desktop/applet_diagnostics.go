@@ -12,7 +12,7 @@ import (
 	"studio/internal/applet"
 )
 
-//go:embed applet_diagnostics.go diagnostics.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js
+//go:embed applet_diagnostics.go diagnostics_profile.go diagnostics.schema.json diagnostics-profile.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js frontend/app.js frontend/chat-applet.js
 var diagnosticsSources embed.FS
 
 const diagnosticsPageLimit = 1024 * 1024
@@ -37,6 +37,11 @@ func (a *App) diagnosticsAppletBundle() (applet.Bundle, error) {
 					InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["captureId"],"properties":{"captureId":{"type":"string","pattern":"^[a-zA-Z0-9-]{1,128}$"}}}`), OutputSchema: output},
 			}}, Handlers: map[string]applet.Handler{}, Sources: map[string][]byte{},
 	}
+	profileAction, err := diagnosticsProfileAction()
+	if err != nil {
+		return applet.Bundle{}, err
+	}
+	bundle.Manifest.Actions = append(bundle.Manifest.Actions, profileAction)
 	for _, action := range bundle.Manifest.Actions {
 		ref := action.Ref
 		bundle.Handlers[ref] = func(ctx context.Context, input string) (applet.Result, error) {
@@ -99,6 +104,8 @@ func (a *App) executeDiagnostics(ctx context.Context, ref, input string) (applet
 		return applet.Result{}, err
 	}
 	switch ref {
+	case "dinah.diagnostics/profile@1":
+		return a.executeDiagnosticProfile(ctx, input)
 	case "dinah.diagnostics/snapshot@1":
 		args["operation"] = "snapshot"
 	case "dinah.diagnostics/start@1":

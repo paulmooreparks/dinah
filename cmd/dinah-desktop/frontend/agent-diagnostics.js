@@ -92,6 +92,12 @@
   }
   function request(args) {
     if (!Number.isFinite(args.expiresAt) || Date.now() >= args.expiresAt) throw new Error('The diagnostic request expired before the page handled it.');
+    if (args.operation === 'chat-residency') {
+      if (!Number.isInteger(args.maxChats) || args.maxChats < 1 || args.maxChats > 256) throw new Error('Invalid chat diagnostic limit.');
+      return window.dinahHost && window.dinahHost.chatDiagnostics
+        ? window.dinahHost.chatDiagnostics(args)
+        : { state: 'unavailable', utc: new Date().toISOString(), schemaVersion: 1, truncated: false, chats: [] };
+    }
     if (args.operation === 'start') return start(args);
     if (args.operation === 'stop') {
       active();
