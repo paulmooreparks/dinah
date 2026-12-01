@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"reflect"
+	"runtime"
 	"sync"
 	"testing"
 	"time"
@@ -217,4 +218,82 @@ func TestIdleHistoryRestoresCompletedToolIndexes(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestIdleHistoryReloadDoesNotHoldSharedMutexOrLoseUpdate(t *testing.T) {
+	s, capture, mu, _ := idleHistoryFixture(t)
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("history did not unload")
+	}
+	entered, proceed := make(chan struct{}), make(chan struct{})
+	s.residency.gate.Lock()
+	s.residency.read = func(dir, id string) (*Transcript, error) { close(entered); <-proceed; return ReadTranscript(dir, id) }
+	s.residency.gate.Unlock()
+	readDone := make(chan error, 1)
+	go func() { _, err := s.ReadHistory(mu); readDone <- err }()
+	select {
+	case <-entered:
+	case <-time.After(3 * time.Second):
+		t.Fatal("reload did not start")
+	}
+	if !mu.TryLock() {
+		close(proceed)
+		t.Fatal("disk read holds shared transcript mutex")
+	}
+	mu.Unlock()
+	updateDone := make(chan *LoggedEvent, 1)
+	go func() {
+		updateDone <- capture.RecordUpdateLogged(s, []byte(`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"late output"}}`), true)
+	}()
+	close(proceed)
+	select {
+	case err := <-readDone:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("reload did not finish")
+	}
+	select {
+	case event := <-updateDone:
+		if event == nil {
+			t.Fatal("late update was not captured")
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("capture did not join reload")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if got := s.history.saved.Messages[len(s.history.saved.Messages)-1].Text; got != "late output" {
+		t.Fatalf("late output=%q", got)
+	}
+}
+
+func TestIdleHistoryOldTranscriptBecomesUnreachable(t *testing.T) {
+	s, _, mu, _ := idleHistoryFixture(t)
+	collected := markIdleHistoryFinalizer(s, mu)
+	if !s.ReleaseIdleHistory(expireHistory(t, s, mu)) {
+		t.Fatal("history did not unload")
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		runtime.GC()
+		select {
+		case <-collected:
+			runtime.KeepAlive(s)
+			return
+		default:
+			runtime.Gosched()
+		}
+	}
+	runtime.KeepAlive(s)
+	t.Fatal("eviction retained the old transcript")
+}
+
+func markIdleHistoryFinalizer(s *Conversation, mu *sync.Mutex) <-chan struct{} {
+	done := make(chan struct{})
+	mu.Lock()
+	runtime.SetFinalizer(s.history.saved, func(*Transcript) { close(done) })
+	mu.Unlock()
+	return done
 }

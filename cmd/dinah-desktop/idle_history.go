@@ -10,6 +10,9 @@ func (a *App) releaseIdleChatHistories(now time.Time) {
 	chats := a.runtime.ConversationsLocked()
 	a.mu.Unlock()
 	for _, chat := range chats {
+		if !chat.IdleHistoryDue(now) {
+			continue
+		}
 		if a.permissions().HasPending(chat.ID()) {
 			continue
 		}

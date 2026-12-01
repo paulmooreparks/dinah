@@ -20,6 +20,7 @@ type historyResidency struct {
 	users      int
 	unloaded   bool
 	lastAccess time.Time
+	read       func(string, string) (*Transcript, error)
 }
 
 // AcquireHistory pins resident capture state. It must precede the transcript
@@ -35,7 +36,11 @@ func (c *Conversation) AcquireHistory() (func(), error) {
 	r.mu.Lock()
 	if r.unloaded {
 		r.mu.Unlock()
-		tr, err := ReadTranscript(r.dir, c.ID())
+		read := r.read
+		if read == nil {
+			read = ReadTranscript
+		}
+		tr, err := read(r.dir, c.ID())
 		r.mu.Lock()
 		if err == nil && (tr.Deleted || tr.SessionID != c.ID()) {
 			err = errors.New("the saved chat history no longer belongs to this conversation")
@@ -92,6 +97,86 @@ func (c *TranscriptCapture) pinHistory(s *Conversation) (func(), error) {
 // ReleaseIdleHistory never waits for an active reload or reader. It preserves
 // stream fences and refuses state that cannot be reconstructed from disk.
 func (c *Conversation) ReleaseIdleHistory(now time.Time) bool {
+	return c.ReleaseIdleHistoryReport(now) == "released"
+}
+
+// ReleaseIdleHistoryReport returns an observable reason for every refusal.
+func (c *Conversation) ReleaseIdleHistoryReport(now time.Time) string {
+	r := &c.residency
+	if !r.gate.TryLock() {
+		return "reload_or_replacement"
+	}
+	defer r.gate.Unlock()
+	if r.mu == nil {
+		return "unmanaged"
+	}
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.unloaded {
+		return "already_released"
+	}
+	if r.users != 0 {
+		return "leased"
+	}
+	if r.lastAccess.IsZero() || now.Sub(r.lastAccess) < IdleHistoryAfter {
+		return "recent_access"
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	a, d, t := c.activity, c.details, c.turns
+	if a.WorkingLocked() {
+		return "turn_or_configuration"
+	}
+	if a.switching || a.ending != nil {
+		return "switch_or_shutdown"
+	}
+	if len(a.queued) != 0 || a.steer != nil || len(a.carrying) != 0 || t.CapturingLocked() || t.ReservedLocked() || t.PendingCountLocked() != 0 {
+		return "pending_prompt_or_steer"
+	}
+	if d.RestoringLocked() || d.ReplayingLocked() || d.replayHolding || len(d.replayHeld) != 0 || len(d.replayed) != 0 {
+		return "replay_or_restore"
+	}
+	if d.BackgroundCountLocked() != 0 || d.RunningSubagentsLocked() != 0 || d.runtimeInterests != 0 {
+		return "background_work"
+	}
+	h := &c.history
+	if h.saved == nil {
+		return "no_saved_capture"
+	}
+	if h.replay != nil {
+		return "replay_capture"
+	}
+	if h.err != nil {
+		return "capture_error"
+	}
+	if h.dirty || !h.saved.Complete {
+		return "uncommitted_capture"
+	}
+	if h.saved.Deleted {
+		return "deleted"
+	}
+	for _, rows := range h.tools {
+		if len(rows) != 0 {
+			return "open_tool_call"
+		}
+	}
+	if len(h.genericTools) != 0 {
+		return "open_tool_call"
+	}
+	for _, m := range h.saved.Messages {
+		if m.Role == "tool" && !validToolLayout(m) {
+			return "legacy_or_unsupported_tool_layout"
+		}
+	}
+	h.saved, h.replay = nil, nil
+	h.tools, h.messages = nil, nil
+	r.unloaded = true
+	return "released"
+}
+
+// IdleHistoryDue avoids pending-work queries for active or already released
+// chats. ReleaseIdleHistoryReport rechecks all conditions before eviction.
+func (c *Conversation) IdleHistoryDue(now time.Time) bool {
 	r := &c.residency
 	if !r.gate.TryLock() {
 		return false
@@ -102,36 +187,5 @@ func (c *Conversation) ReleaseIdleHistory(now time.Time) bool {
 	}
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if r.unloaded || r.users != 0 || r.lastAccess.IsZero() || now.Sub(r.lastAccess) < IdleHistoryAfter {
-		return false
-	}
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	a, d, t := c.activity, c.details, c.turns
-	if a.WorkingLocked() || a.switching || a.ending != nil || len(a.queued) != 0 || a.steer != nil || len(a.carrying) != 0 ||
-		d.RestoringLocked() || d.ReplayingLocked() || d.replayHolding || len(d.replayHeld) != 0 || len(d.replayed) != 0 ||
-		d.BackgroundCountLocked() != 0 || d.RunningSubagentsLocked() != 0 || d.runtimeInterests != 0 || t.CapturingLocked() || t.ReservedLocked() || t.PendingCountLocked() != 0 {
-		return false
-	}
-	h := &c.history
-	if h.saved == nil || h.replay != nil || h.err != nil || h.dirty || !h.saved.Complete || h.saved.Deleted {
-		return false
-	}
-	for _, rows := range h.tools {
-		if len(rows) != 0 {
-			return false
-		}
-	}
-	if len(h.genericTools) != 0 {
-		return false
-	}
-	for _, m := range h.saved.Messages {
-		if m.Role == "tool" && !validToolLayout(m) {
-			return false
-		}
-	}
-	h.saved, h.replay = nil, nil
-	h.tools, h.messages = nil, nil
-	r.unloaded = true
-	return true
+	return !r.unloaded && r.users == 0 && c.history.saved != nil && !r.lastAccess.IsZero() && now.Sub(r.lastAccess) >= IdleHistoryAfter
 }
