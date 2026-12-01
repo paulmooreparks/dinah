@@ -70,11 +70,16 @@ const out = process.argv[3];
         const selected=await snapshot('selected-'+min+'-'+activate);
         await t.page.evaluate(()=>__release());
         await t.page.locator('.cm-content').waitFor({state:'attached'});
-        await t.page.waitForFunction(()=>__bridgeCalls.filter(c=>c[0]==='OpenSessionAt').length>=2);
+        await t.page.waitForFunction(()=>__bridgeCalls.some(c=>c[0]==='OpenSessionAt'));
         await t.page.waitForTimeout(500);
         const after=await snapshot('ready-'+min+'-'+activate);
         t.ok('delayed editor and chat preserve selection '+min+' '+activate,JSON.stringify(after.state.zOrder)===JSON.stringify(selected.state.zOrder)&&after.state.top===selected.state.top&&after.hit===selected.hit);
         t.ok('restart does not dispatch editor-focus '+min+' '+activate,!after.events.some(e=>e.name==='dinah:editor-focus'));
+        // Deferred chats reconnect when exposed. Their construction is not
+        // a prerequisite for checking the restored stack above.
+        for (const key of keys.slice(1)) await t.page.evaluate(k=>pudlWindows.raise(k),key);
+        await t.page.waitForFunction(()=>__bridgeCalls.filter(c=>c[0]==='OpenSessionAt').length>=2);
+        t.ok('each restored chat reconnects after exposure '+min+' '+activate,true);
         await t.shot('stack-'+min+'-'+activate);
         await stop();
       }

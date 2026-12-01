@@ -206,7 +206,7 @@
     });
     const { openSession, openSavedRecovery, restoreChat, reconnectChat, reportChatWindows,
       reconnectSaved, openResolvedSession, loadFullHistory, setOption: setChatOption } = sessionLifecycle;
-    on('chat:connect', sessionLifecycle.connect);
+    on('chat:connect', function (value) { retainUnbuilt(S(value.sessionId)); sessionLifecycle.connect(value); });
     document.addEventListener('pudl:windows-change', reportChatWindows);
     document.addEventListener('dinah:ui-state-restored', function () { setTimeout(reportChatWindows, 0); });
     // A layout with no windows to restore changes no window, so the page
@@ -221,7 +221,7 @@
        the messages not drawn and exports the full available saved history. */
     var SAVED_DRAW_MESSAGES = 400;
     function drawSavedCopy(owner, saved) {
-      if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); return Promise.resolve({ closedModel: model, displayOwner: owner }); }
+      if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); owner.startupHistoryNeeded = false; return Promise.resolve({ closedModel: model, displayOwner: owner }); }
       var view = ensureChat(owner);
       var copy = Object.assign({}, owner, { displayOwner: owner, log: owner.log.cloneNode(false), view: view, savedDraw: null, workGroup: null, lastYou: null });
       var copies = owner.displayCopies || (owner.displayCopies = new Set()); copies.add(copy);
@@ -235,6 +235,7 @@
     }
     function drawSaved(s, messages) {
       var owner = s.displayOwner || s;
+      owner.startupHistoryNeeded = false;
       if (owner.closedView) {
         var model = window.dinahChatViewModel.fromSaved(messages);
         model.setDraft(owner.closedView.draft);
@@ -354,6 +355,7 @@
       return built;
     }
     function presentHistory(s, kept) {
+      if (s.startupDisplayPending) return;
       if (s.closedView) { s.closedView.model.event('history-end'); s.closedView.keptModel = null; s.keptLog = null; s.historyKept = null; s.settling = false; return; }
       var chat = ensureChat(s), position = kept && chat.historyPosition();
       chat.prepareHistoryLayout(s.log, position);
@@ -795,7 +797,7 @@
 
 
     /* Closed chats keep their logical rows and draft independently of a view. */
-    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {};
+    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {}, restoredStartupItems = new Map();
     on('agent:account', function (account) { if (account && account.provider) providerAccounts[account.provider] = account; });
     function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
     var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
@@ -820,6 +822,7 @@
     }
     function reduceClosed(name, value) {
       var s = value && value.sessionId && sessions[value.sessionId];
+      if (s) retainUnbuilt(s);
       if (!s || !s.closedView) return false;
       if (s.failedHistory) return true;
       if (name === 'agent:updates') {
@@ -952,6 +955,16 @@
     document.addEventListener('dinah:person-name', redrawDeliveredHeadings);
     document.addEventListener('dinah:bus-chats', redrawDeliveredHeadings);
     var preparedChats = new WeakMap();
+    function retainUnbuilt(s) {
+      var item = s && restoredStartupItems.get(s.id);
+      if (!s || s.view || s.closedView || !item) return;
+      if (!s.info.cwd && item) s.info.cwd = item.workspace;
+      s.startupHistoryNeeded = true;
+      var draft = { text: '', attachments: [], mentions: [] };
+      s.closedView = { draft: draft, draftHandle: {}, model: window.dinahChatViewModel.create({ draft: draft }),
+        groups: {}, position: null, draftMedia: [], failures: [], failureDetails: [], steerRows: {}, unreportedSteers: [],
+        logAttributes: [['class', 'activity run-log'], ['data-ui-scroll-ignore', ''], ['aria-live', 'polite']] };
+    }
     function activatePreparedChat(win) {
       var prepared = preparedChats.get(win);
       if (!prepared) return null;
@@ -965,7 +978,7 @@
       var prefix = context.key + '-view' + (++chatSerial), view = window.dinahWorkbench.mount(root, 'chat-editor', prefix);
       var log = document.createElement('ol');
       retained.logAttributes.forEach(function (attribute) { log.setAttribute(attribute[0], attribute[1]); });
-      log.hidden = !!(s.loading && !s.quiet);
+      log.hidden = !!(s.startupHistoryNeeded || s.loading && !s.quiet);
       if (!s.loading) log.style.visibility = '';
       var bindings = [], groups = new Map(), groupState = retained.model.snapshot().groups;
       function fromHTML(html) { var template = document.createElement('template'); template.innerHTML = html; return template.content.firstElementChild; }
@@ -1076,7 +1089,7 @@
       window.dinahChatViewMedia.prepare(view.id('attachments'), retained.draftMedia);
       var host = context.window.querySelector('.dinah-applet');
       if (!host) throw new Error('The chat window has no applet surface.');
-      var pending = host.querySelector('[data-applet-loading]'); if (pending) pending.remove();
+      var pending = host.querySelector('[data-applet-loading]'); if (pending && !s.startupHistoryNeeded) pending.remove();
       host.appendChild(root);
       var stage = { root: root, prefix: prefix, view: view, log: log, bindings: bindings, groups: groups, groupState: groupState, retained: retained, item: item };
       preparedChats.set(context.window, stage);
@@ -1642,7 +1655,7 @@
       showLiveWork(s);
       if (s) window.dinahFailures.sync(s);
       // A chat reconnecting quietly keeps its saved copy in sight (openResolvedSession).
-      if (s && s.loading) s.log.hidden = true;
+      if (s && (s.loading || s.startupHistoryNeeded || s.startupDisplayPending)) s.log.hidden = true;
       $('replay').hidden = !(s && (s.restoring && !s.loading || s.loading && !s.quiet && !s.drawingSaved));
       if (s && s.restoring && !s.loading) $('replay').textContent = 'Reading the saved conversation…';
       if (s && s.loading && !s.quiet && !s.drawingSaved) replayProgress(s);
@@ -1881,6 +1894,7 @@
     function replayDone(s) {
       finishWork(s);
       if (s.id !== active) return;
+      if (s.startupDisplayPending) return;
       $('replay').hidden = true;
       s.log.hidden = false;
       $('log-empty').hidden = !!s.log.children.length;
@@ -4760,6 +4774,49 @@
         });
       }).catch(fail);
     }
+    var startupRestores = new Map(), startupPreparing = true;
+    var startupWorkAsked = false;
+    function reconnectStartupWork() {
+      if (startupWorkAsked) return;
+      startupWorkAsked = true;
+      var layout = new URLSearchParams(window.dinahUIState.startupLayout());
+      (layout.get('open') || '').split(',').forEach(function (key) {
+        var item = window.dinahWorkbench.item(key);
+        if (item && item.kind === 'chat-session') restoredStartupItems.set(item.path, item);
+      });
+      var ids = Array.from(restoredStartupItems.keys());
+      if (!app().StartupChatWork) return;
+      Promise.resolve(app().StartupChatWork(ids)).then(function (pending) {
+        setTimeout(function () {
+          (pending || []).forEach(function (id) {
+            if (!restoredStartupItems.has(id)) return;
+            var s = S(id); retainUnbuilt(s);
+            sessionLifecycle.connect({ sessionId: id });
+          });
+        }, 0);
+      }).catch(fail);
+    }
+    window.dinahUIState.ready.then(reconnectStartupWork).catch(fail);
+    function finishStartup() { startupPreparing = false; startupRestores.clear(); }
+    function startupReady() {
+      var keys = window.pudlWindows.state().open.filter(function (key) {
+        var item = window.dinahWorkbench.item(key);
+        return item && item.kind === 'chat-session' && window.pudlWindows.seen(key);
+      });
+      return Promise.all(keys.map(function (key) {
+        return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
+      })).then(function () {
+        return Promise.all(keys.map(function (key) {
+          var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
+          return win ? window.dinahRender.idle(win) : Promise.resolve();
+        }));
+      }).then(function () {
+        var windows = keys.map(function (key) { return document.querySelector('.win[data-win="' + CSS.escape(key) + '"]'); }).filter(Boolean);
+        return window.dinahStartupPictures.wait(windows, function (pending) {
+          if (app().Log) Promise.resolve().then(function () { return app().Log('ui', 'warn', 'Startup picture wait expired: ' + JSON.stringify(pending)); }).catch(function () {});
+        });
+      }).finally(finishStartup);
+    }
     function setupChatWindows() {
       function init(root, opts, item) {
         var s = item.kind === 'chat-session' ? S(item.path) : null;
@@ -4773,15 +4830,26 @@
           return { ready: Promise.resolve(), destroy: function () {} };
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
+        var needsHistory = !!(s && s.startupHistoryNeeded);
+        if (needsHistory) s.restoring = true;
         if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
+        var win = root.closest('[data-win]');
+        if (s && s.closedView && !preparedChats.has(win)) prepareClosedChat({ key: own, window: win }, item);
         var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
         controller.attach(root, opts);
+        if (needsHistory) s.log.hidden = true;
         /* The window is ready once the chat is attached and drawn. Restoring
            the chat, which may reconnect to the agent and replay its history,
            goes on behind its own progress line; it must not hold up the
            windows PUDL starts after the ones in sight. */
-        if (s && (!s.info.open || (!s.saved && !s.loading && !s.log.firstChild))) Promise.resolve().then(function () { return restoreChat(s); }).catch(function () {});
-        controller.ready = Promise.resolve();
+        var restored = s && (s.startupHistoryNeeded || !s.info.open || (!s.saved && !s.loading && !s.log.firstChild))
+          ? Promise.resolve().then(function () {
+            Promise.resolve(restoreChat(s)).catch(function () {});
+            return s.savedDisplayReady;
+          }) : Promise.resolve();
+        if (startupPreparing) startupRestores.set(own, restored);
+        restored.catch(function () {});
+        controller.ready = needsHistory ? restored : Promise.resolve();
         return controller;
       }
       // New Chat starts its chat in the workspace chosen in the Workspace
@@ -4794,9 +4862,9 @@
          continued into another workspace has another folder, and is not
          the same window. */
       function chatIdentity(item) { return JSON.stringify([item.path, String(item.workspace || '').split(String.fromCharCode(92)).join('/').replace(/[/]+$/, '').toLowerCase()]); }
-      // A chat restored behind other windows starts when it is seen, or in idle
-      // time after the windows in sight.
-      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', statuses: true, prepare: prepareClosedChat, init: init });
+      // Restored windows defer their views until exposure. Windows created
+      // after startup retain the existing idle policy.
+      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', startupStart: 'seen', statuses: true, prepare: prepareClosedChat, init: init });
       document.addEventListener('pudl:window-open', function (event) {
         activatePreparedChat(event.target);
       });
@@ -4918,7 +4986,7 @@
       providerName, frontProvider, defaultProvider: () => defaultProvider,
       chatWorking, backgroundWork, earlierSubagents,
       show, showChat, openSession, openSavedRecovery, reconnectChat, startNewChat, restartAgent, signIn: signInChatInFront,
-      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows,
+      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows, startupReady, finishStartup,
       setTemplates: value => { templates = value; },
       refreshChatTitles: () => chatControllers.forEach(chat => chat.stateLine()),
       /* The chats whose state changed draw themselves again; without a

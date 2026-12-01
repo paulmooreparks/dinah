@@ -77,22 +77,23 @@
      can draw: no frame is running or requested, and every job still queued
      belongs to a view that cannot be seen. A hidden page draws nothing, so
      it counts as idle. A check waits on this promise, never on a length of
-     time (docs/CONTRIBUTING.md, Writing browser checks). */
+     time (docs/CONTRIBUTING.md, Writing browser checks). Passing a root waits
+     only for jobs rooted inside that view, independently of other windows. */
   var idlers = [];
-  function quiet() {
-    if (running) return false;
+  function quiet(root) {
+    if (running && !root) return false;
     if (document.hidden) return true;
-    if (frame) return false;
+    if (frame && !root) return false;
     var work = false;
-    pending.forEach(function (job) { if (!job.blocked) work = true; });
+    pending.forEach(function (job) { if (!job.blocked && (!root || root === job.root || job.root && root.contains(job.root))) work = true; });
     return !work;
   }
   function settle() {
-    if (!idlers.length || !quiet()) return;
+    if (!idlers.length) return;
     var waiters = idlers; idlers = [];
-    waiters.forEach(function (resolve) { resolve(); });
+    waiters.forEach(function (waiter) { if (quiet(waiter.root)) waiter.resolve(); else idlers.push(waiter); });
   }
-  function idle() { return new Promise(function (resolve) { idlers.push(resolve); settle(); }); }
+  function idle(root) { return new Promise(function (resolve) { idlers.push({ root: root, resolve: resolve }); settle(); }); }
   function enqueue(key, root, draw, after, label) {
     if (running) invalidated = true;
     var previous = pending.get(key);
