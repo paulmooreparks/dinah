@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"studio/internal/applet"
+	"studio/internal/providers"
 	"studio/internal/sessionhost"
 )
 
@@ -32,5 +34,44 @@ func TestDiagnosticResidencyAdapterBusyRegistry(t *testing.T) {
 	r := a.diagnosticResidencyReport(now, 256)
 	if r.State != "busy" || !r.Truncated || r.Records == nil || r.UTC != now.Format(time.RFC3339Nano) {
 		t.Fatalf("invalid busy snapshot: %+v", r)
+	}
+}
+
+func TestDiagnosticResidencyAdapterRegisteredProviders(t *testing.T) {
+	schema, err := diagnosticsSources.ReadFile("diagnostics-profile.schema.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var root map[string]any
+	if err := json.Unmarshal(schema, &root); err != nil {
+		t.Fatal(err)
+	}
+	properties := root["properties"].(map[string]any)
+	residency := properties["residency"].(map[string]any)["properties"].(map[string]any)
+	records := residency["records"].(map[string]any)["items"].(map[string]any)["properties"].(map[string]any)
+	providerSchema, err := json.Marshal(records["provider"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for id := range providers.Registry {
+		t.Run(id, func(t *testing.T) {
+			row := diagnosticResidencyRow(sessionhost.HistoryResidencyRecord{Provider: id})
+			if row.Provider != id {
+				t.Fatalf("registered provider became %q", row.Provider)
+			}
+			encoded, err := json.Marshal(row.Provider)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := applet.Validate(providerSchema, string(encoded)); err != nil {
+				t.Fatal(err)
+			}
+		})
+	}
+	for _, id := range []string{"unknown", "future-provider_42"} {
+		encoded, _ := json.Marshal(id)
+		if err := applet.Validate(providerSchema, string(encoded)); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

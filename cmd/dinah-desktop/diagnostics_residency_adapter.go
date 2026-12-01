@@ -4,6 +4,7 @@ import (
 	"math"
 	"time"
 
+	"studio/internal/providers"
 	"studio/internal/sessionhost"
 )
 
@@ -18,9 +19,7 @@ func (a *App) diagnosticResidencyReport(now time.Time, maxChats int) DiagnosticR
 
 func diagnosticResidencyRow(r sessionhost.HistoryResidencyRecord) DiagnosticResidencyRow {
 	provider := r.Provider
-	switch provider {
-	case "devin", "codex", "claude", "ollama", "copilot", "unknown", "":
-	default:
+	if _, ok := providers.Registry[provider]; !ok {
 		provider = "unknown"
 	}
 	bytes := func(n uint64) int64 {

@@ -550,15 +550,8 @@
               },
               "provider": {
                 "type": "string",
-                "enum": [
-                  "devin",
-                  "codex",
-                  "claude",
-                  "ollama",
-                  "copilot",
-                  "unknown",
-                  ""
-                ]
+                "maxLength": 64,
+                "pattern": "^[a-z][a-z0-9_-]{0,63}$"
               },
               "state": {
                 "type": "string",
