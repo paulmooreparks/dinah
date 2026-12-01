@@ -5002,6 +5002,9 @@
         if (!key || key.length > 8192) { result.truncated = true; result.state = 'partial'; continue; }
         var item = window.dinahWorkbench.item(key);
         if (!item || item.kind !== 'chat-session') continue;
+        if (typeof item.path !== 'string' || !item.path || item.path.length > 512) {
+          result.truncated = true; result.state = 'partial'; continue;
+        }
         var s = sessions[item.path], prepared = preparedChats.get(win);
         var root = prepared && prepared.root || s && s.view && s.view.diagnosticRoot && s.view.diagnosticRoot();
         var meta = root && diagnosticBuilds.get(root), visible = null;
