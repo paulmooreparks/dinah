@@ -105,6 +105,10 @@ const path = require('path');
     await p.locator('[data-bus-message="31"].bus-target-message').waitFor();
     ok('the fold opens its original group message', true);
     await p.reload();
+    await t.waitReady();
+    // The group remains in front after restart. Startup traffic, title,
+    // attention and notifications are checked in startup-unbuilt-traffic.
+    await p.evaluate(key => pudlWindows.raise(key), key);
     await p.locator('.team-traffic-fold').first().waitFor();
     const restored = await settledCount(p, p.locator('.team-traffic-fold'), 2);
     ok('restored history retains the structured folds', restored.ok, restored.detail);

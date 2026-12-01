@@ -77,7 +77,8 @@
      can draw: no frame is running or requested, and every job still queued
      belongs to a view that cannot be seen. A hidden page draws nothing, so
      it counts as idle. A check waits on this promise, never on a length of
-     time (docs/CONTRIBUTING.md, Writing browser checks). */
+     time (docs/CONTRIBUTING.md, Writing browser checks). Passing a root waits
+     only for jobs rooted inside that view, independently of other windows. */
   var idlers = [];
   function quiet(root) {
     if (running && !root) return false;

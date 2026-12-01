@@ -5,13 +5,14 @@ const { launch } = require('./lib/page');
   const query = new URLSearchParams({ open: keys.join(','), top: keys[0], 'z.order': keys.join(',') });
   keys.forEach(key => query.set('p.' + key, 'maximized:0.1,0.1,0.8,0.8'));
   const failures = [];
-  for (const mode of ['bus', 'queued']) {
+  for (const mode of ['bus', 'queued', 'working']) {
     let t;
     try {
       t = await launch({ args: { mode, layout: '?' + query }, app: ({ mode, layout }) => ({
         ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
         Sessions: async () => ['front', 'worker'].map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: false, queued: sessionId === 'worker' && mode === 'queued' ? ['Invented queued request.'] : [] })),
         ResolveSessionContinuation: async id => id,
+        StartupChatWork: async ids => mode === 'bus' ? [] : ids.filter(id => id === 'worker'),
         SavedConversation: async () => ({ available: true, messages: [] }),
         OpenSessionAt: async (cwd, sessionId) => {
           if (sessionId === 'worker') {
@@ -28,6 +29,10 @@ const { launch } = require('./lib/page');
       await p.waitForFunction(() => window.__workerTurn === true, null, { timeout: 5000 });
       t.ok(mode + ' reconnect starts the background turn without exposure', await p.evaluate(key => pudlWindows.state().top !== key, keys[1]));
       await t.settled();
+      t.ok(mode + ' reconnect keeps the hidden page unbuilt', await p.locator('[data-win="' + keys[1] + '"] .chat-instance').count() === 0);
+      await p.evaluate(key => pudlWindows.raise(key), keys[1]);
+      await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).waitFor({ state: 'attached' });
+      t.ok(mode + ' exposure renders the retained answer once', await p.locator('[data-win="' + keys[1] + '"] .activity-row').filter({ hasText: 'Invented background answer.' }).count() === 1);
     } catch (error) { failures.push(mode + ': ' + error); console.error(mode, error); }
     finally { if (t) await t.close().catch(error => failures.push(String(error))); }
   }

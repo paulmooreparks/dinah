@@ -206,7 +206,7 @@
     });
     const { openSession, openSavedRecovery, restoreChat, reconnectChat, reportChatWindows,
       reconnectSaved, openResolvedSession, loadFullHistory, setOption: setChatOption } = sessionLifecycle;
-    on('chat:connect', sessionLifecycle.connect);
+    on('chat:connect', function (value) { retainUnbuilt(S(value.sessionId)); sessionLifecycle.connect(value); });
     document.addEventListener('pudl:windows-change', reportChatWindows);
     document.addEventListener('dinah:ui-state-restored', function () { setTimeout(reportChatWindows, 0); });
     // A layout with no windows to restore changes no window, so the page
@@ -820,6 +820,7 @@
     }
     function reduceClosed(name, value) {
       var s = value && value.sessionId && sessions[value.sessionId];
+      if (s) retainUnbuilt(s);
       if (!s || !s.closedView) return false;
       if (s.failedHistory) return true;
       if (name === 'agent:updates') {
@@ -952,6 +953,15 @@
     document.addEventListener('dinah:person-name', redrawDeliveredHeadings);
     document.addEventListener('dinah:bus-chats', redrawDeliveredHeadings);
     var preparedChats = new WeakMap();
+    function retainUnbuilt(s) {
+      if (!s || s.view || s.closedView || !chatWindowsFor(s.id).some(function (key) { return !window.pudlApplets.started(key); })) return;
+      var item = window.dinahWorkbench.item(chatWindowsFor(s.id)[0]);
+      if (!s.info.cwd && item) s.info.cwd = item.workspace;
+      var draft = { text: '', attachments: [], mentions: [] };
+      s.closedView = { draft: draft, draftHandle: {}, model: window.dinahChatViewModel.create({ draft: draft }),
+        groups: {}, position: null, draftMedia: [], failures: [], failureDetails: [], steerRows: {}, unreportedSteers: [],
+        logAttributes: [['class', 'activity run-log'], ['data-ui-scroll-ignore', ''], ['aria-live', 'polite']] };
+    }
     function activatePreparedChat(win) {
       var prepared = preparedChats.get(win);
       if (!prepared) return null;
@@ -4761,6 +4771,28 @@
       }).catch(fail);
     }
     var startupRestores = new Map(), startupPreparing = true;
+    var startupWorkAsked = false;
+    function reconnectStartupWork() {
+      if (startupWorkAsked || !app().StartupChatWork) return;
+      startupWorkAsked = true;
+      var keys = window.pudlWindows.state().open.filter(function (key) {
+        var item = window.dinahWorkbench.item(key);
+        return item && item.kind === 'chat-session';
+      });
+      var ids = keys.map(function (key) { return window.dinahWorkbench.item(key).path; });
+      Promise.resolve(app().StartupChatWork(ids)).then(function (pending) {
+        setTimeout(function () {
+          (pending || []).forEach(function (id) {
+            if (!ids.includes(id) || !chatWindowsFor(id).length) return;
+            var s = S(id); retainUnbuilt(s);
+            sessionLifecycle.connect({ sessionId: id });
+          });
+        }, 0);
+      }).catch(fail);
+    }
+    document.addEventListener('dinah:ui-state-restored', function () {
+      window.dinahUIState.layoutSettled().then(reconnectStartupWork).catch(fail);
+    }, { once: true });
     function finishStartup() { startupPreparing = false; startupRestores.clear(); }
     function startupReady() {
       var keys = window.pudlWindows.state().open.filter(function (key) {
@@ -4795,6 +4827,8 @@
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
         if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;
+        var win = root.closest('[data-win]');
+        if (s && s.closedView && !preparedChats.has(win)) prepareClosedChat({ key: own, window: win }, item);
         var controller = activatePreparedChat(root.closest('[data-win]')) || ensureChat(s);
         controller.attach(root, opts);
         /* The window is ready once the chat is attached and drawn. Restoring
