@@ -36,11 +36,36 @@ try {
     $supervisor = Join-Path $scratch 'stressworker.exe'
     $buildClock = [Diagnostics.Stopwatch]::StartNew()
     $buildCode = 'not_returned'
+    $compiler = $null
+    $compilerStarted = $false
     [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_build_started at={0:o}' -f [DateTimeOffset]::UtcNow))
     try {
-      & go -C ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))) build -o $supervisor ./tools/stressworker
-      $buildCode = $LASTEXITCODE
+      $compileStart = [Diagnostics.ProcessStartInfo]::new((Get-Command go -ErrorAction Stop).Source)
+      $compileStart.UseShellExecute = $false
+      $compileStart.CreateNoWindow = $true
+      $compileStart.RedirectStandardOutput = $true
+      $compileStart.RedirectStandardError = $true
+      $compileStart.Environment['CGO_ENABLED'] = '0'
+      foreach ($argument in @('-C', ([IO.Path]::GetFullPath((Join-Path $PSScriptRoot '..'))), 'build', '-o', $supervisor, './tools/stressworker')) { $compileStart.ArgumentList.Add($argument) }
+      $compiler = [Diagnostics.Process]::new()
+      $compiler.StartInfo = $compileStart
+      if (-not $compiler.Start()) { throw 'Could not start the lock supervisor build.' }
+      $compilerStarted = $true
+      $buildOutput = $compiler.StandardOutput.BaseStream.CopyToAsync([Console]::OpenStandardOutput())
+      $buildErrors = $compiler.StandardError.BaseStream.CopyToAsync([Console]::OpenStandardError())
+      if (-not $compiler.WaitForExit(120000)) {
+        $buildCode = 'timeout'
+        [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_build_timed_out elapsedMs={0}' -f $buildClock.ElapsedMilliseconds))
+        throw ('Lock supervisor build exceeded its 120-second budget after elapsedMs={0}.' -f $buildClock.ElapsedMilliseconds)
+      }
+      $buildCode = $compiler.ExitCode
     } finally {
+      if ($compilerStarted) {
+        if (-not $compiler.HasExited) { $compiler.Kill($true); $compiler.WaitForExit() }
+        $null = $buildOutput.GetAwaiter().GetResult()
+        $null = $buildErrors.GetAwaiter().GetResult()
+      }
+      if ($compiler) { $compiler.Dispose() }
       $buildClock.Stop()
       [Console]::Error.WriteLine(('TEST_LOCK_PHASE supervisor_build_finished at={0:o} elapsedMs={1} exitCode={2}' -f [DateTimeOffset]::UtcNow, $buildClock.ElapsedMilliseconds, $buildCode))
     }
