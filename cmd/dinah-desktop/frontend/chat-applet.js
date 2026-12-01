@@ -4771,12 +4771,10 @@
       })).then(function () {
         return window.dinahRender.idle();
       }).then(function () {
-        return Promise.all(keys.map(function (key) {
-          var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
-          return Promise.all(Array.from(win ? win.querySelectorAll('img') : []).map(function (image) {
-            return image.decode().catch(function () {});
-          }));
-        }));
+        var windows = keys.map(function (key) { return document.querySelector('.win[data-win="' + CSS.escape(key) + '"]'); }).filter(Boolean);
+        return window.dinahStartupPictures.wait(windows, function (pending) {
+          if (app().Log) Promise.resolve().then(function () { return app().Log('ui', 'warn', 'Startup picture wait expired: ' + JSON.stringify(pending)); }).catch(function () {});
+        });
       }).finally(function () { startupPreparing = false; startupRestores.clear(); });
     }
     function setupChatWindows() {
