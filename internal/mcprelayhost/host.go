@@ -162,8 +162,14 @@ func (h *Host) handle(c net.Conn) {
 	if c.SetDeadline(time.Now().Add(relaywire.AdmissionTimeout)) != nil {
 		return
 	}
-	token, err := relaywire.Token(c)
+	version, token, err := relaywire.Offer(c)
 	if err != nil {
+		return
+	}
+	if version != relaywire.Version {
+		// A relay of another version is told which versions disagree, so the
+		// person is not left with an unexplained refusal, and is served nothing.
+		_, _ = io.WriteString(c, relaywire.Refusal(version)+"\n")
 		return
 	}
 	h.mu.Lock()

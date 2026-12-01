@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"net"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -144,5 +145,47 @@ func TestAdmissionCannotChooseAnotherRoute(t *testing.T) {
 	case <-called:
 		t.Fatal("unissued route reached a server")
 	default:
+	}
+}
+
+// A relay of another protocol version is refused by name, is served nothing,
+// and the refusal leaves the route open for a relay of the right version.
+func TestAnotherProtocolVersionIsRefusedByName(t *testing.T) {
+	h, address, err := Listen("dinah-desktop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Close()
+	served := make(chan struct{}, 1)
+	token, err := h.Add(func(ctx context.Context, c net.Conn) { served <- struct{}{}; _, _ = io.Copy(c, c) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, err := localstream.Dial(ctx, address)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.WriteString(c, "dinah-relay/"+strconv.Itoa(relaywire.Version+1)+" "+token+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	line, err := relaywire.ReadLine(c)
+	if err != nil || line != relaywire.Refusal(relaywire.Version+1) {
+		t.Fatalf("reply %q: %v", line, err)
+	}
+	select {
+	case <-served:
+		t.Fatal("a relay of another version was served")
+	case <-time.After(200 * time.Millisecond):
+	}
+	good := connect(t, address, token)
+	defer good.Close()
+	select {
+	case <-served:
+	case <-time.After(5 * time.Second):
+		t.Fatal("a relay of the right version was not served after a refusal")
 	}
 }
