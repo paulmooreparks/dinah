@@ -22,6 +22,22 @@ type server struct {
 	Name    string   `json:"name"`
 	Command string   `json:"command"`
 	Args    []string `json:"args"`
+	Env     []struct {
+		Name  string `json:"name"`
+		Value string `json:"value"`
+	} `json:"env"`
+}
+
+// command is the helper's process: its program, its arguments and the
+// environment the window registered it with, as a provider would start it.
+func (s server) command() *exec.Cmd {
+	cmd := exec.Command(s.Command, s.Args...)
+	cmd.Env = os.Environ()
+	for _, e := range s.Env {
+		cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+	}
+	acp.HideWindow(cmd)
+	return cmd
 }
 
 func main() {
@@ -103,8 +119,7 @@ func main() {
 				if text == "fixture ask" || strings.HasPrefix(text, "fixture mention") {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 					defer cancel()
-					cmd := exec.Command(s.Command, s.Args...)
-					acp.HideWindow(cmd)
+					cmd := s.command()
 					client, err := mcp.NewClient(&mcp.Implementation{Name: "decisions-stand-in", Version: "1"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 					if err != nil {
 						record(map[string]any{"error": err.Error()})
@@ -135,6 +150,28 @@ func main() {
 							}
 						}
 						record(map[string]any{"session": session, "tool": name, "isError": result.IsError, "text": strings.Join(contents, "\n")})
+					}
+				}
+				if text == "fixture helper" {
+					// A provider keeps its helper for as long as the chat is open. This one
+					// starts it, says which process it is, and keeps it until the fixture
+					// folder has a file named finish-helpers.
+					ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+					defer cancel()
+					cmd := s.command()
+					client, err := mcp.NewClient(&mcp.Implementation{Name: "decisions-stand-in", Version: "1"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
+					if err != nil {
+						record(map[string]any{"session": session, "helperError": err.Error()})
+						reply(id, map[string]string{"stopReason": "end_turn"})
+						return
+					}
+					defer client.Close()
+					record(map[string]any{"session": session, "helper": cmd.Process.Pid, "program": filepath.Base(s.Command)})
+					for {
+						if _, err := os.Stat(filepath.Join(os.Getenv("DECISIONS_FIXTURE"), "finish-helpers")); err == nil {
+							break
+						}
+						time.Sleep(50 * time.Millisecond)
 					}
 				}
 				if text == "fixture hold" {
