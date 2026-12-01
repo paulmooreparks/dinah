@@ -16,6 +16,9 @@ import (
 // aside under those names. The service lists each name once.
 func setAsideProgramNames(p profile.Profile) []string {
 	names := []string{p.CommandProgram, p.WindowProgram}
+	if p.RelayProgram != "" {
+		names = append(names, p.RelayProgram)
+	}
 	names = append(names, p.EarlierCommandPrograms...)
 	for _, server := range p.ToolServers {
 		names = append(names, server.Program)

@@ -321,6 +321,21 @@ func install() error {
 	}
 	dst := filepath.Join(dir, programs.FileName(product.WindowProgram))
 	list = append(list, installProgram{built, dst})
+	// The relay program is installed beside the window program, so that the
+	// window registers it as the helper of its chats (cmd/dinah-desktop/relay_bus.go).
+	// Both are built here, by the same toolchain, and installed together.
+	if product.RelayProgram != "" {
+		if _, err := os.Stat(filepath.Join("cmd", "dinah-mcp-relay", "main.go")); err == nil {
+			relay := filepath.Join(tmp, programs.FileName(product.RelayProgram))
+			build := exec.Command("go", "build", "-trimpath", "-o", relay, "./cmd/dinah-mcp-relay")
+			build.Env = append(os.Environ(), "CGO_ENABLED=0")
+			build.Stdout, build.Stderr = os.Stdout, os.Stderr
+			if err := build.Run(); err != nil {
+				return fmt.Errorf("building the %s relay program: %w", product.Name, err)
+			}
+			list = append(list, installProgram{relay, filepath.Join(dir, programs.FileName(product.RelayProgram))})
+		}
+	}
 	if err := installProgramsChecked(list, required, func() error {
 		if err := checkInstallStartup(built, self, tmp, (*exec.Cmd).Run); err != nil {
 			keepBuild = true
