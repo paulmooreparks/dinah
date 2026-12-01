@@ -336,8 +336,10 @@
         var theme = window.dinahUIState.get('pudl-theme', 'light');
         if (window.pudlSetTheme) window.pudlSetTheme(['light', 'dark', 'system'].includes(theme) ? theme : 'light');
         window.dinahUIState.restoreLayout();
-        // The start screen goes once the layout the page starts with has been drawn (ui-state.js, layoutSettled).
-        window.dinahUIState.layoutSettled().then(showPage, showPage);
+        // Visible restored chats finish behind the existing startup cover.
+        window.dinahUIState.layoutSettled().then(function () { return chats.startupReady(); })
+          .then(function () { return window.dinahUIState.settleStartupViews(); })
+          .then(showPage, function (error) { fail(error); showPage(); });
       } else showPage();
       drawWorkspaces(st);
       chatBrowser.setTitles(st.titles);

@@ -4760,6 +4760,25 @@
         });
       }).catch(fail);
     }
+    var startupRestores = new Map(), startupPreparing = true;
+    function startupReady() {
+      var keys = window.pudlWindows.state().open.filter(function (key) {
+        var item = window.dinahWorkbench.item(key);
+        return item && item.kind === 'chat-session' && window.pudlWindows.seen(key);
+      });
+      return Promise.all(keys.map(function (key) {
+        return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
+      })).then(function () {
+        return window.dinahRender.idle();
+      }).then(function () {
+        return Promise.all(keys.map(function (key) {
+          var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
+          return Promise.all(Array.from(win ? win.querySelectorAll('img') : []).map(function (image) {
+            return image.decode().catch(function () {});
+          }));
+        }));
+      }).finally(function () { startupPreparing = false; startupRestores.clear(); });
+    }
     function setupChatWindows() {
       function init(root, opts, item) {
         var s = item.kind === 'chat-session' ? S(item.path) : null;
@@ -4780,7 +4799,10 @@
            the chat, which may reconnect to the agent and replay its history,
            goes on behind its own progress line; it must not hold up the
            windows PUDL starts after the ones in sight. */
-        if (s && (!s.info.open || (!s.saved && !s.loading && !s.log.firstChild))) Promise.resolve().then(function () { return restoreChat(s); }).catch(function () {});
+        var restored = s && (!s.info.open || (!s.saved && !s.loading && !s.log.firstChild))
+          ? Promise.resolve().then(function () { return restoreChat(s); }) : Promise.resolve();
+        if (startupPreparing) startupRestores.set(own, restored);
+        restored.catch(function () {});
         controller.ready = Promise.resolve();
         return controller;
       }
@@ -4794,9 +4816,9 @@
          continued into another workspace has another folder, and is not
          the same window. */
       function chatIdentity(item) { return JSON.stringify([item.path, String(item.workspace || '').split(String.fromCharCode(92)).join('/').replace(/[/]+$/, '').toLowerCase()]); }
-      // A chat restored behind other windows starts when it is seen, or in idle
-      // time after the windows in sight.
-      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', statuses: true, prepare: prepareClosedChat, init: init });
+      // Restored windows defer their views until exposure. Windows created
+      // after startup retain the existing idle policy.
+      window.dinahWorkbench.register('chat-session', { applet: { id: 'dinah.chat', title: 'Chats', glyph: 'comments', workspace: true }, identity: chatIdentity, title: 'Loading chat…', loadingText: 'Loading the saved conversation…', titleOf: function (item) { var s = S(item.path); return (adapter.hasKnownTitle && adapter.hasKnownTitle(s.id)) || s.titleKnown && !s.loading && !s.restoring ? title(s) : ''; }, glyph: 'comments', start: 'idle', startupStart: 'seen', statuses: true, prepare: prepareClosedChat, init: init });
       document.addEventListener('pudl:window-open', function (event) {
         activatePreparedChat(event.target);
       });
@@ -4918,7 +4940,7 @@
       providerName, frontProvider, defaultProvider: () => defaultProvider,
       chatWorking, backgroundWork, earlierSubagents,
       show, showChat, openSession, openSavedRecovery, reconnectChat, startNewChat, restartAgent, signIn: signInChatInFront,
-      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows,
+      setContext: pickDocument, disposeChat, setDraftWorkspace, restorePreferences, restoreView, setupChatWindows, startupReady,
       setTemplates: value => { templates = value; },
       refreshChatTitles: () => chatControllers.forEach(chat => chat.stateLine()),
       /* The chats whose state changed draw themselves again; without a
