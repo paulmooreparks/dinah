@@ -37,5 +37,18 @@ const { transcriptParity } = require('./lib/transcript-parity.cjs');
     try { await t.page.locator('[data-parity-case="original"]').evaluate(transcriptParity); }
     catch (error) { fragmentRejected = String(error).includes('no target inside its owner'); }
     t.ok('a named fragment still requires its target', fragmentRejected);
+    await t.page.evaluate(() => {
+      for (const label of ['original', 'renamed']) {
+        const root = document.querySelector('[data-parity-case="' + label + '"]');
+        root.innerHTML = '<div class="activity-row"><img alt="Visible picture" loading="' + (label === 'original' ? 'lazy' : 'eager') + '"><img alt="Offscreen picture" loading="lazy"></div>';
+      }
+    });
+    const policy = { startupVisibleImageIndexes: [0] };
+    const lazyPicture = await t.page.locator('[data-parity-case="original"]').evaluate(transcriptParity, policy);
+    const eagerPicture = await t.page.locator('[data-parity-case="renamed"]').evaluate(transcriptParity, policy);
+    t.ok('only the identified startup picture accepts the intended loading policy change', JSON.stringify(lazyPicture) === JSON.stringify(eagerPicture));
+    await t.page.locator('[data-parity-case="renamed"] img').nth(1).evaluate(image => { image.loading = 'eager'; });
+    const wrongPolicy = await t.page.locator('[data-parity-case="renamed"]').evaluate(transcriptParity, policy);
+    t.ok('changing an offscreen picture loading policy still fails parity', JSON.stringify(lazyPicture) !== JSON.stringify(wrongPolicy));
   } finally { await t.close(); }
 })().catch(error => { console.error(error); process.exitCode = 1; });
