@@ -47,6 +47,7 @@ import (
 //	agent:sent        {sessionId, text, kind}          a queued or steering message went to the agent
 //	agent:options     {sessionId, options}             the session's config options
 type App struct {
+	nativeRuntime          nativeRuntimeOwners
 	startupHistory         startupHistoryRelease
 	providerModuleSnapshot atomic.Pointer[map[string]providerModule]
 	// chatCleanupMu serializes recycle finalization with full UI-state saves.
