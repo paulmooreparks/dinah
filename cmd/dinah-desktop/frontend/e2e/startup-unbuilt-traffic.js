@@ -16,7 +16,10 @@ const { launch } = require('./lib/page');
       if (id === 'covered-chat' && window.__holdTrafficHistory) await new Promise(resolve => { window.__releaseTrafficHistory = resolve; });
       return { available: true, streamGen: 'traffic', streamThrough: 0, messages: structuredClone(__trafficHistory) };
     },
-    ChatEvents: async (id, gen, after) => ({ gen: 'traffic', head: id === 'covered-chat' ? __trafficJournal.length : 0, events: id === 'covered-chat' ? __trafficJournal.filter(entry => entry.n > after) : [], truncated: false, reset: false })
+    ChatEvents: async (id, gen, after) => {
+      if (id === 'covered-chat' && window.__holdTrafficJournal) await new Promise(resolve => { window.__releaseTrafficJournal = resolve; });
+      return { gen: 'traffic', head: id === 'covered-chat' ? __trafficJournal.length : 0, events: id === 'covered-chat' ? __trafficJournal.filter(entry => entry.n > after) : [], truncated: false, reset: false };
+    }
   }); } });
   try {
     const p = t.page, covered = p.locator('[data-win="' + keys[1] + '"]');
@@ -44,7 +47,7 @@ const { launch } = require('./lib/page');
     await p.evaluate(() => dinahRender.idle());
     t.ok('received traffic keeps the quiet hidden page unbuilt', await covered.locator('.chat-instance').count() === 0);
     await p.evaluate(key => {
-      window.__holdTrafficHistory = true; window.__trafficFrames = [];
+      window.__holdTrafficHistory = true; window.__holdTrafficJournal = true; window.__trafficFrames = [];
       function sample() {
         const win = document.querySelector('[data-win="' + key + '"]');
         if (win.classList.contains('active')) {
@@ -61,6 +64,10 @@ const { launch } = require('./lib/page');
     t.ok('exposure keeps transcript rows hidden while earlier history is pending', await p.evaluate(() => __trafficFrames.length === 0));
     t.ok('the shown chat retains its normal loading state', await covered.locator('.chat-loading-chip').isVisible());
     await p.evaluate(() => __releaseTrafficHistory());
+    await p.waitForFunction(() => typeof window.__releaseTrafficJournal === 'function');
+    await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    t.ok('saved rows stay hidden until unfinished live traffic is caught up', await p.evaluate(() => __trafficFrames.length === 0));
+    await p.evaluate(() => { __holdTrafficJournal = false; __releaseTrafficJournal(); });
     await covered.locator('.activity-row').filter({ hasText: 'Earlier saved response.' }).waitFor({ state: 'attached' });
     await t.settled();
     await p.waitForFunction(() => __trafficFrames.length > 0);

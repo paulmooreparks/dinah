@@ -126,6 +126,7 @@
       // A retained live model may contain only traffic received while hidden.
       // Read its earlier saved history before revealing any transcript rows.
       if (s.startupHistoryNeeded) s.retainedHistory = false;
+      var startupDisplay = !!s.startupHistoryNeeded;
       var id = s.id;
       s.restoring = true; if (s.view) s.view.refresh();
       return s.restorePromise = Promise.resolve(app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id).then(function (head) {
@@ -144,15 +145,27 @@
           if (!saved || !saved.available) { s.savedRead = null; displayReady(); return s.info.open ? s : openSession(id, false); }
           s.historyWarning = saved.warning || ''; s.historyComplete = saved.complete !== false; s.historyRecoverable = saved.recoverable !== undefined ? !!saved.recoverable : s.historyComplete;
           s.savedCursor = saved.streamGen ? { gen: saved.streamGen, through: saved.streamThrough || 0 } : null;
+          if (startupDisplay) s.startupDisplayPending = true;
           if (live) startLog(id, saved.streamGen, saved.streamThrough);
           return drawSaved(s, saved.messages || []).then(function () {
+            if (startupDisplay) {
+              return (live ? catchUpLog(id) : Promise.resolve()).then(function () {
+                return new Promise(function (resolve) { drawAll(s, resolve, true); });
+              }).then(function () {
+                s.startupDisplayPending = false;
+                if (sessions[id] === s) presentHistory(s);
+                displayReady();
+                if (!live) connectBehind(s);
+                return s;
+              });
+            }
             displayReady();
             if (live) return catchUpLog(id).then(function () { return s; });
             connectBehind(s);
             return s;
           });
         });
-      }).catch(function () { displayReady(); return sessions[id] === s ? openSession(id, false) : s; }).finally(function () {
+      }).catch(function () { s.startupDisplayPending = false; displayReady(); return sessions[id] === s ? openSession(id, false) : s; }).finally(function () {
         displayReady();
         s.restoring = false; s.restorePromise = null; s.savedRead = null;
         if (sessions[id] === s && s.view) s.view.refresh();

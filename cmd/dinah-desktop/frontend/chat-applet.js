@@ -355,6 +355,7 @@
       return built;
     }
     function presentHistory(s, kept) {
+      if (s.startupDisplayPending) return;
       if (s.closedView) { s.closedView.model.event('history-end'); s.closedView.keptModel = null; s.keptLog = null; s.historyKept = null; s.settling = false; return; }
       var chat = ensureChat(s), position = kept && chat.historyPosition();
       chat.prepareHistoryLayout(s.log, position);
@@ -1654,7 +1655,7 @@
       showLiveWork(s);
       if (s) window.dinahFailures.sync(s);
       // A chat reconnecting quietly keeps its saved copy in sight (openResolvedSession).
-      if (s && s.loading) s.log.hidden = true;
+      if (s && (s.loading || s.startupHistoryNeeded || s.startupDisplayPending)) s.log.hidden = true;
       $('replay').hidden = !(s && (s.restoring && !s.loading || s.loading && !s.quiet && !s.drawingSaved));
       if (s && s.restoring && !s.loading) $('replay').textContent = 'Reading the saved conversation…';
       if (s && s.loading && !s.quiet && !s.drawingSaved) replayProgress(s);
@@ -1893,6 +1894,7 @@
     function replayDone(s) {
       finishWork(s);
       if (s.id !== active) return;
+      if (s.startupDisplayPending) return;
       $('replay').hidden = true;
       s.log.hidden = false;
       $('log-empty').hidden = !!s.log.children.length;
