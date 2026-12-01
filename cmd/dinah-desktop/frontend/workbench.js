@@ -230,6 +230,7 @@
     var root = win.querySelector('.dinah-applet');
     root.dataset.applet = 'dinah-' + item.kind;
     root.dataset.item = JSON.stringify(item);
+    if (cfg.startupStart && window.dinahUIState && dinahUIState.isRestoring()) root.dataset.appletStart = cfg.startupStart;
     if (cfg.loadingText) {
       var pending = document.createElement('p'); pending.className = 'form-help';
       pending.dataset.appletLoading = ''; pending.setAttribute('role', 'status'); pending.textContent = cfg.loadingText;

@@ -114,8 +114,8 @@ const { launch } = require('./lib/page');
     await page.waitForFunction(k => !pudlWindows.state().open.includes(k), dupKey);
     ok('a second window for the same chat closes, and the chat\'s window is in front', await page.evaluate(([a, b]) => pudlWindows.state().top === a && !pudlWindows.state().open.includes(b), [firstKey, dupKey]) &&
       (await page.locator('.win[data-win="' + firstKey + '"] .activity-row').count()) > 0);
-    // Restored with the layout, a chat behind the window in front starts when
-    // it is seen or in idle time (PUDL 0.66.0), keeping the title it had.
+    // A chat restored behind another keeps its title and waits to be shown
+    // before building its saved conversation.
     const backKey = await page.evaluate(() => dinahWorkbench.key({ kind: 'chat-session', workspace: 'C:/Test', path: 'saved-one' }));
     await page.evaluate(k => dinahWorkbench.retitle(k, 'Config Reload Summary'), backKey);
     await page.waitForFunction(k => ((dinahUIState.get('dinah-window-titles') || {})[k] || {}).title === 'Config Reload Summary', backKey);
@@ -126,8 +126,15 @@ const { launch } = require('./lib/page');
     await page.waitForFunction(() => window.dinahWorkbench && window.pudlApplets && window.pudlWindows);
     const back = await page.evaluate(k => ({ open: pudlWindows.state().open.includes(k), top: pudlWindows.state().top === k }), backKey);
     ok('the layout is restored with the chat behind another window', back.open && !back.top);
+    await t.waitReady('ui-state');
+    await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
+    ok('the chat behind is not built until it is shown', await page.evaluate(k => {
+      const w = document.querySelector('[data-win="' + CSS.escape(k) + '"]');
+      return !pudlApplets.started(k) && !w.querySelector('.activity-row');
+    }, backKey));
+    await page.evaluate(k => pudlWindows.raise(k), backKey);
     await page.waitForFunction(k => pudlApplets.started(k), backKey, { timeout: 10000 });
-    ok('the chat behind starts in idle time, after the one in front', true);
+    ok('the chat behind builds when brought to the front', true);
     // Its saved copy is drawn through the replay's handlers; once drawn, the
     // chat shows its history, not the replay's progress line (23 October 2026).
     await page.waitForFunction(k => { const w = document.querySelector('[data-win="' + CSS.escape(k) + '"]'); return w && w.querySelector('.activity-row'); }, backKey);
