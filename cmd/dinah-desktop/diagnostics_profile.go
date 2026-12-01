@@ -86,7 +86,7 @@ func diagnosticsProfileAction() (applet.Action, error) {
 	if err != nil {
 		return applet.Action{}, err
 	}
-	return applet.Action{Ref: "dinah.diagnostics/profile@1", Title: "Read Go Profile Summaries", Replay: "once", Capabilities: []string{"diagnostics.read"}, Description: "Read bounded heap allocation-site, mutex and block summaries, history residency estimates and page chat counters. No chat content, history load, forced GC or memory release. Profiles are sampled and add observation overhead; unsampled past contention and live Go type attribution are unavailable. No timed CPU capture in this phase.", InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"top":{"type":"integer","minimum":1,"maximum":20},"maxChats":{"type":"integer","minimum":1,"maximum":256}}}`), OutputSchema: schema}, nil
+	return applet.Action{Ref: "dinah.diagnostics/profile@1", Title: "Read Go Profile Summaries", Replay: "once", Capabilities: []string{"diagnostics.read"}, Description: "Read bounded heap allocation-site, mutex and block summaries, history residency estimates and page chat counters. No chat content, history load, forced GC or memory release. Profiles are sampled and add observation overhead; unsampled past contention and live Go type attribution are unavailable. An optional 10 to 120 second contention capture temporarily enables sampling and returns window deltas. If the requesting chat disconnects, sampling continues until the capture deadline. No timed CPU capture in this phase.", InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"top":{"type":"integer","minimum":1,"maximum":20},"maxChats":{"type":"integer","minimum":1,"maximum":256},"captureSeconds":{"type":"integer","minimum":10,"maximum":120}}}`), OutputSchema: schema}, nil
 }
 func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (applet.Result, error) {
 	inv, ok := applet.InvocationFromContext(ctx)
@@ -100,8 +100,9 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 		return applet.Result{}, errors.New("profile identifier privacy is unavailable")
 	}
 	var args struct {
-		Top      int `json:"top"`
-		MaxChats int `json:"maxChats"`
+		Top            int `json:"top"`
+		MaxChats       int `json:"maxChats"`
+		CaptureSeconds int `json:"captureSeconds"`
 	}
 	d := json.NewDecoder(strings.NewReader(input))
 	d.DisallowUnknownFields()
@@ -120,7 +121,15 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 	if args.Top < 1 || args.Top > 20 || args.MaxChats < 1 || args.MaxChats > 256 {
 		return applet.Result{}, errors.New("profile request exceeds its limits")
 	}
-	data := diagnosticprofile.Read(ctx, args.Top)
+	if args.CaptureSeconds != 0 && (args.CaptureSeconds < 10 || args.CaptureSeconds > 120) {
+		return applet.Result{}, errors.New("capture duration exceeds its limits")
+	}
+	data := diagnosticprofile.Snapshot{}
+	if args.CaptureSeconds != 0 {
+		data = diagnosticprofile.Capture(ctx, args.Top, args.CaptureSeconds)
+	} else {
+		data = diagnosticprofile.Read(ctx, args.Top)
+	}
 	if ctx.Err() != nil {
 		return applet.Result{}, ctx.Err()
 	}
@@ -162,6 +171,9 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 		return applet.Result{}, ctx.Err()
 	}
 	out := map[string]any{"schemaVersion": 1, "captureId": inv.ID, "utc": data.UTC, "scope": "process_wide", "build": appVersion, "sampling": data.Sampling, "heap": data.Heap, "mutex": data.Mutex, "block": data.Block, "residency": residency, "page": page}
+	if data.Window != nil {
+		out["window"] = data.Window
+	}
 	encoded, err := json.Marshal(out)
 	if err != nil {
 		return applet.Result{}, err

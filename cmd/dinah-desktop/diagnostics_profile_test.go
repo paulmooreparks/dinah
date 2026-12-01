@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"runtime"
 	"strings"
@@ -59,18 +60,41 @@ func TestDiagnosticProfileAllocationBudget(t *testing.T) {
 			go a.AnswerPage(data.(map[string]any)["id"].(string), `{"state":"partial","utc":"2026-12-01T00:00:00Z","schemaVersion":1,"truncated":false,"chats":[]}`, "")
 		}
 	}
-	var before, after runtime.MemStats
-	runtime.ReadMemStats(&before)
-	_, err := a.executeDiagnosticProfile(diagnosticContext(), `{"top":10,"maxChats":64}`)
-	runtime.ReadMemStats(&after)
-	if err != nil {
-		t.Fatal(err)
+	for _, input := range []string{`{"top":10,"maxChats":64}`, `{"top":10,"maxChats":64,"captureSeconds":10}`} {
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
+		result, err := a.executeDiagnosticProfile(diagnosticContext(), input)
+		runtime.ReadMemStats(&after)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(input, "captureSeconds") {
+			var report struct {
+				Window *struct {
+					Delta bool `json:"delta"`
+				} `json:"window"`
+				Mutex struct {
+					State string `json:"state"`
+				} `json:"mutex"`
+				Block struct {
+					State string `json:"state"`
+				} `json:"block"`
+			}
+			if err := json.Unmarshal([]byte(result.OutputJSON), &report); err != nil {
+				t.Fatal(err)
+			}
+			if report.Window == nil || !report.Window.Delta || report.Mutex.State != "measured" || report.Block.State != "measured" {
+				t.Fatalf("runtime capture unavailable: %s", result.OutputJSON)
+			}
+		}
+
+		allocated := after.TotalAlloc - before.TotalAlloc
+		t.Logf("38 chats, 20 open, 5 working, request %s: process TotalAlloc delta = %d bytes; fixture allocation excluded; no forced GC", input, allocated)
+		if allocated > 16<<20 {
+			t.Fatalf("action exceeded 16 MiB fixture allocation budget: %d", allocated)
+		}
 	}
-	allocated := after.TotalAlloc - before.TotalAlloc
-	t.Logf("38 chats, 20 open, 5 working: process TotalAlloc delta during action = %d bytes; fixture allocation excluded; no forced GC", allocated)
-	if allocated > 16<<20 {
-		t.Fatalf("snapshot exceeded 16 MiB fixture allocation budget: %d", allocated)
-	}
+
 }
 
 func TestDiagnosticProfileAdmission(t *testing.T) {
@@ -78,7 +102,7 @@ func TestDiagnosticProfileAdmission(t *testing.T) {
 	if _, err := a.executeDiagnosticProfile(context.Background(), `{}`); err == nil {
 		t.Fatal("missing invocation accepted")
 	}
-	for _, input := range []string{`{"maxChats":257}`, `{"top":21}`, `{"content":"PRIVATE"}`} {
+	for _, input := range []string{`{"captureSeconds":9}`, `{"captureSeconds":121}`, `{"maxChats":257}`, `{"top":21}`, `{"content":"PRIVATE"}`} {
 		if _, err := a.executeDiagnosticProfile(diagnosticContext(), input); err == nil {
 			t.Fatalf("accepted %s", input)
 		}

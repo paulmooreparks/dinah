@@ -794,6 +794,42 @@
         "truncated",
         "chats"
       ]
+    },
+    "window": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "state": {
+          "const": "completed"
+        },
+        "startedUtc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "endedUtc": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "mutexFraction": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "blockRateNs": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "delta": {
+          "const": true
+        }
+      },
+      "required": [
+        "state",
+        "startedUtc",
+        "endedUtc",
+        "mutexFraction",
+        "blockRateNs",
+        "delta"
+      ]
     }
   },
   "required": [

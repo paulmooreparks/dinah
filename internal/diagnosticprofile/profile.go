@@ -93,6 +93,7 @@ type Snapshot struct {
 	Heap     Section  `json:"heap"`
 	Mutex    Section  `json:"mutex"`
 	Block    Section  `json:"block"`
+	Window   *Window  `json:"window,omitempty"`
 }
 type writer struct {
 	ctx context.Context
@@ -140,41 +141,43 @@ func Read(ctx context.Context, top int) Snapshot {
 }
 func read(ctx context.Context, name string, top int) Section {
 	began := time.Now()
-	result := Section{State: "unavailable", Sampled: true}
-
+	decoded, reason := readRaw(ctx, name)
+	if reason != "" {
+		return Section{State: "unavailable", Sampled: true, Reason: reason}
+	}
+	result := summarize(ctx, decoded, top)
+	result.DurationMS = float64(time.Since(began)) / float64(time.Millisecond)
+	return result
+}
+func readRaw(ctx context.Context, name string) (*profile.Profile, string) {
 	if ctx.Err() != nil {
-		result.Reason = "cancelled"
-		return result
+		return nil, "cancelled"
 	}
 	p := pprof.Lookup(name)
 	if p == nil {
-		result.Reason = "profile_unavailable"
-		return result
+		return nil, "profile_unavailable"
 	}
 	w := writer{ctx: ctx, max: MaxProfileBytes}
 	if err := p.WriteTo(&w, 0); err != nil {
-		result.Reason = "capture_failed_or_size_limit"
-		return result
+		return nil, "capture_failed_or_size_limit"
 	}
 	gz, err := gzip.NewReader(bytes.NewReader(w.b.Bytes()))
 	if err != nil {
-		result.Reason = "invalid_runtime_profile"
-		return result
+		return nil, "invalid_runtime_profile"
 	}
 	plain, err := io.ReadAll(io.LimitReader(gz, MaxProfileBytes+1))
 	gz.Close()
 	if err != nil || len(plain) > MaxProfileBytes {
-		result.Reason = "expanded_profile_size_limit"
-		return result
+		return nil, "expanded_profile_size_limit"
 	}
 	decoded, err := profile.ParseData(plain)
 	if err != nil {
-		result.Reason = "invalid_runtime_profile"
-		return result
+		return nil, "invalid_runtime_profile"
 	}
-	result = summarize(ctx, decoded, top)
-	result.DurationMS = float64(time.Since(began)) / float64(time.Millisecond)
-	return result
+	if len(decoded.Sample) > 50000 {
+		return nil, "profile_sample_limit"
+	}
+	return decoded, ""
 }
 func safeSymbol(name string) string {
 	if len(name) > 256 || strings.HasPrefix(name, "/") || strings.ContainsAny(name, "\\\x00\r\n\t :") {
