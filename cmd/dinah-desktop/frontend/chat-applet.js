@@ -795,7 +795,7 @@
 
 
     /* Closed chats keep their logical rows and draft independently of a view. */
-    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {};
+    var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {}, restoredStartupItems = new Map();
     on('agent:account', function (account) { if (account && account.provider) providerAccounts[account.provider] = account; });
     function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
     var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
@@ -954,8 +954,8 @@
     document.addEventListener('dinah:bus-chats', redrawDeliveredHeadings);
     var preparedChats = new WeakMap();
     function retainUnbuilt(s) {
-      if (!s || s.view || s.closedView || !chatWindowsFor(s.id).some(function (key) { return !window.pudlApplets.started(key); })) return;
-      var item = window.dinahWorkbench.item(chatWindowsFor(s.id)[0]);
+      var item = s && restoredStartupItems.get(s.id);
+      if (!s || s.view || s.closedView || !item) return;
       if (!s.info.cwd && item) s.info.cwd = item.workspace;
       var draft = { text: '', attachments: [], mentions: [] };
       s.closedView = { draft: draft, draftHandle: {}, model: window.dinahChatViewModel.create({ draft: draft }),
@@ -4773,26 +4773,26 @@
     var startupRestores = new Map(), startupPreparing = true;
     var startupWorkAsked = false;
     function reconnectStartupWork() {
-      if (startupWorkAsked || !app().StartupChatWork) return;
+      if (startupWorkAsked) return;
       startupWorkAsked = true;
-      var keys = window.pudlWindows.state().open.filter(function (key) {
+      var layout = new URLSearchParams(window.dinahUIState.startupLayout());
+      (layout.get('open') || '').split(',').forEach(function (key) {
         var item = window.dinahWorkbench.item(key);
-        return item && item.kind === 'chat-session';
+        if (item && item.kind === 'chat-session') restoredStartupItems.set(item.path, item);
       });
-      var ids = keys.map(function (key) { return window.dinahWorkbench.item(key).path; });
+      var ids = Array.from(restoredStartupItems.keys());
+      if (!app().StartupChatWork) return;
       Promise.resolve(app().StartupChatWork(ids)).then(function (pending) {
         setTimeout(function () {
           (pending || []).forEach(function (id) {
-            if (!ids.includes(id) || !chatWindowsFor(id).length) return;
+            if (!restoredStartupItems.has(id)) return;
             var s = S(id); retainUnbuilt(s);
             sessionLifecycle.connect({ sessionId: id });
           });
         }, 0);
       }).catch(fail);
     }
-    document.addEventListener('dinah:ui-state-restored', function () {
-      window.dinahUIState.layoutSettled().then(reconnectStartupWork).catch(fail);
-    }, { once: true });
+    window.dinahUIState.ready.then(reconnectStartupWork).catch(fail);
     function finishStartup() { startupPreparing = false; startupRestores.clear(); }
     function startupReady() {
       var keys = window.pudlWindows.state().open.filter(function (key) {
