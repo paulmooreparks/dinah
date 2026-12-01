@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 
+	"studio/internal/appletcontext"
 	"studio/internal/bus"
 	"studio/internal/sessionhost"
 )
@@ -56,6 +57,18 @@ var interruptedTurnNote = "The last turn of this chat was cut off before it fini
 
 func replayRepresented(saved, replayed []ConversationMessage) bool {
 	return sessionhost.ReplayRepresented(saved, replayed)
+}
+
+// newVisibleConversationText retains enough raw overlap for every bounded
+// context and hook marker recognized by visibleConversationText.
+func newVisibleConversationText() *sessionhost.VisibleTextStream {
+	return &sessionhost.VisibleTextStream{
+		Filter:            visibleConversationText,
+		Overlap:           appletcontext.MaxTokenBytes,
+		Prefixes:          []string{appletcontext.Prefix, "[Dinah chat: ", "[Dinah turn: ", appletContextHeading, continuationContextHeading},
+		Stops:             []string{appletContextHeading, continuationContextHeading},
+		CompositePrefixes: []string{"[Dinah chat: ", "[Dinah turn: "},
+	}
 }
 
 func visibleConversationText(text string) string {
