@@ -3,6 +3,7 @@ package diagnosticprofile
 import (
 	"context"
 	"encoding/json"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -66,5 +67,27 @@ func TestReadHeapWithoutChangingSampling(t *testing.T) {
 	}
 	if SamplingState() != before {
 		t.Fatal("read changed sampling")
+	}
+}
+
+func TestSamplingPreservesForeignOwner(t *testing.T) {
+	old := runtime.SetMutexProfileFraction(7)
+	before := sampling
+	defer func() { runtime.SetMutexProfileFraction(old); sampling = before }()
+	sampling = Sampling{}
+	ConfigureSampling(true)
+	if got := SamplingState(); got.State != "unavailable" || runtime.SetMutexProfileFraction(-1) != 7 {
+		t.Fatalf("foreign owner changed: %+v", got)
+	}
+}
+
+func TestSamplingRequiresOptIn(t *testing.T) {
+	before := sampling
+	old := runtime.SetMutexProfileFraction(-1)
+	defer func() { sampling = before }()
+	sampling = Sampling{}
+	ConfigureSampling(false)
+	if got := SamplingState(); got.State != "disabled" || runtime.SetMutexProfileFraction(-1) != old {
+		t.Fatalf("disabled collection changed sampling: %+v", got)
 	}
 }

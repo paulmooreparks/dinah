@@ -75,8 +75,10 @@ func init() {
 	diagnosticprofile.ConfigureSampling(os.Getenv(profile.Current().EnvPrefix+"DIAGNOSTIC_SAMPLING") == "1")
 }
 func privateDiagnosticID(id string) string {
-	sum := sha256.Sum256(append(append([]byte(nil), diagnosticIDSalt[:]...), []byte(id)...))
-	return hex.EncodeToString(sum[:16])
+	h := sha256.New()
+	h.Write(diagnosticIDSalt[:])
+	io.WriteString(h, id)
+	return hex.EncodeToString(h.Sum(nil)[:16])
 }
 
 func diagnosticsProfileAction() (applet.Action, error) {
