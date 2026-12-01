@@ -54,8 +54,9 @@ function child(command, args, env = {}) {
   p.stderr.on('data', data => { c.text += data; changed(); });
   p.on('close', code => { c.code = code; c.closed = true; changed(); });
   p.on('error', error => { c.text += error; changed(); });
-  c.wait = (test, name) => new Promise((resolve, reject) => {
-    const timer = setTimeout(() => finish(new Error('Timed out waiting for ' + name + ': ' + c.text)), 20000);
+  c.wait = (test, name, budgetMs = 20000) => new Promise((resolve, reject) => {
+    const started = Date.now();
+    const timer = setTimeout(() => finish(new Error('Timed out waiting for ' + name + ' elapsedMs=' + (Date.now() - started) + ': ' + c.text)), budgetMs);
     function finish(error) { clearTimeout(timer); c.listeners = c.listeners.filter(f => f !== check); error ? reject(error) : resolve(); }
     function check() { if (test(c)) finish(); else if (c.closed) finish(new Error(name + ' exited early: ' + c.text)); }
     c.listeners.push(check); check();
@@ -93,13 +94,13 @@ async function corruptSequence() {
 (async () => {
   try {
     // Compile once before the wrapper's admission/completion timer starts.
-    // A slow build has its own unchanged 20-second bound and failure label.
+    // Compilation has a separate budget from the unchanged lock contracts.
     const supervisor = path.join(root, 'stressworker.exe');
     const buildStarted = Date.now();
     console.log('TEST_LOCK_PHASE supervisor_build_started at=' + new Date().toISOString());
-    const build = child('go', ['-C', path.resolve(__dirname, '../../../..'), 'build', '-o', supervisor, './tools/stressworker']);
+    const build = child('go', ['-C', path.resolve(__dirname, '../../../..'), 'build', '-o', supervisor, './tools/stressworker'], { CGO_ENABLED: '0' });
     try {
-      await build.wait(c => c.closed, 'supervisor build (20-second build budget)');
+      await build.wait(c => c.closed, 'supervisor build (120-second build budget)', 120000);
     } catch (error) {
       if (!build.closed) {
         const cleanup = child('taskkill.exe', ['/PID', String(build.p.pid), '/T', '/F']);

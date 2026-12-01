@@ -1,13 +1,41 @@
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test,before,after } from 'node:test';
 import { spawn } from 'node:child_process';
 import { mkdtempSync,writeFileSync,readFileSync,existsSync,rmSync,realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join,resolve } from 'node:path';
 const script=resolve('scripts/with-test-lock.ps1');
+const supervisorDir=mkdtempSync(join(tmpdir(),'dinah-contract-supervisor-'));
+const supervisor=join(supervisorDir,'stressworker.exe');
+before(async()=>{
+ const started=Date.now();let code=null,timedOut=false,cleanup;
+ console.log('TEST_LOCK_PHASE supervisor_build_started at='+new Date().toISOString());
+ try{
+  const build=spawn('go',['build','-o',supervisor,'./tools/stressworker'],{windowsHide:true,env:{...process.env,CGO_ENABLED:'0'},stdio:['ignore','pipe','pipe']});
+  let output='';build.stdout.on('data',b=>output+=b);build.stderr.on('data',b=>output+=b);
+  await new Promise((done,reject)=>{
+   const timer=setTimeout(()=>{
+    timedOut=true;
+    console.error('TEST_LOCK_PHASE supervisor_build_timed_out elapsedMs='+(Date.now()-started));
+    cleanup=new Promise((complete,fail)=>{
+     const stop=spawn('taskkill.exe',['/PID',String(build.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});
+     stop.once('error',fail);stop.once('close',complete);
+    });
+   },120000);
+   build.once('error',error=>{clearTimeout(timer);reject(error);});
+   build.once('close',result=>{clearTimeout(timer);code=result;done();});
+  });
+  if(cleanup)await cleanup;
+  assert(!timedOut,'supervisor build exceeded its 120-second budget elapsedMs='+(Date.now()-started)+': '+output);
+  assert.equal(code,0,'supervisor build failed: '+output);
+ }finally{console.log('TEST_LOCK_PHASE supervisor_build_finished at='+new Date().toISOString()+' elapsedMs='+(Date.now()-started)+' exitCode='+code);}
+});
+after(()=>rmSync(supervisorDir,{recursive:true,force:true}));
 function run(args,options={}) {
+ const {buildSupervisor=false,...spawnOptions}=options;
+ const supervisorArgs=buildSupervisor||args.includes('-Supervisor')?[]:['-Supervisor',supervisor];
  return new Promise((done,reject)=>{
-  const child=spawn('pwsh',['-NoProfile','-File',script,...args],{windowsHide:true,...options,stdio:['ignore','pipe','pipe']});
+  const child=spawn('pwsh',['-NoProfile','-File',script,...supervisorArgs,...args],{windowsHide:true,...spawnOptions,stdio:['ignore','pipe','pipe']});
   let output='';child.stdout.on('data',b=>output+=b);child.stderr.on('data',b=>output+=b);
   const timer=setTimeout(()=>{child.kill();reject(Error('wrapper did not finish: '+output));},30000);
   child.once('error',reject);child.once('close',code=>{clearTimeout(timer);done({code,output});});
@@ -75,7 +103,7 @@ test('an invalid supplied supervisor fails before admission without building a r
 test('a failed supervisor build records its phase and never admits a lease',async()=>{
  const dir=fixture();try{
   const lock=join(dir,'lock');
-  const result=await run(['-LockPath',lock,process.execPath,'-e','process.exit(0)'],{env:{...process.env,GOFLAGS:'-not-a-go-build-flag'}});
+  const result=await run(['-LockPath',lock,process.execPath,'-e','process.exit(0)'],{buildSupervisor:true,env:{...process.env,GOFLAGS:'-not-a-go-build-flag'}});
   assert.notEqual(result.code,0);assert.match(result.output,/supervisor_build_started/);
   assert.match(result.output,/supervisor_build_finished[^\n]*elapsedMs=\d+[^\n]*exitCode=[1-9]\d*/);
   assert.match(result.output,/Could not build the lock process-tree supervisor/);
@@ -88,13 +116,13 @@ test('nested wrapper borrows the ticket and leaves the outer lease held',async()
  const dir=fixture();try{
   const lock=join(dir,'lock'),receipt=join(dir,'borrow.json'),child=join(dir,'nested.ps1');
   const library=resolve('cmd/dinah-desktop/frontend/e2e/lib/browser-lock.ps1').replaceAll("'","''");
-  writeFileSync(child,`param($Wrapper,$Lock,$Node,$Receipt)
-& pwsh -NoProfile -File $Wrapper -LockPath $Lock -HoldMinutes 0.08 $Node -e "require('node:fs').writeFileSync(process.argv[1],JSON.stringify({ticket:process.env.DINAH_BROWSER_TEST_TICKET}))" $Receipt
+  writeFileSync(child,`param($Wrapper,$Lock,$Node,$Receipt,$Supervisor)
+& pwsh -NoProfile -File $Wrapper -Supervisor $Supervisor -LockPath $Lock -HoldMinutes 0.08 $Node -e "require('node:fs').writeFileSync(process.argv[1],JSON.stringify({ticket:process.env.DINAH_BROWSER_TEST_TICKET}))" $Receipt
 if ($LASTEXITCODE -ne 0) {exit $LASTEXITCODE}
 . '${library}'
 if (-not (Test-DinahBrowserTicket $Lock $env:DINAH_BROWSER_TEST_TICKET)) {exit 8}
 `);
-  const result=await run(['-LockPath',lock,'-HoldMinutes','0.2','pwsh','-NoProfile','-File',child,script,lock,process.execPath,receipt]);
+  const result=await run(['-LockPath',lock,'-HoldMinutes','0.2','pwsh','-NoProfile','-File',child,script,lock,process.execPath,receipt,supervisor]);
   assert.equal(result.code,0,result.output);assert(JSON.parse(readFileSync(receipt)).ticket);
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
@@ -105,7 +133,7 @@ test('wrapper exit closes its supervisor pipe and ends only the owned tree',asyn
  try{
   const child=join(dir,'child.cjs');
   writeFileSync(child,`require('node:fs').writeFileSync(process.argv[2],JSON.stringify([process.pid]));setInterval(()=>{},1000);`);
-  wrapper=spawn('pwsh',['-NoProfile','-File',script,'-LockPath',lock,process.execPath,child,pids],{windowsHide:true,stdio:['ignore','ignore','ignore']});
+  wrapper=spawn('pwsh',['-NoProfile','-File',script,'-Supervisor',supervisor,'-LockPath',lock,process.execPath,child,pids],{windowsHide:true,stdio:['ignore','ignore','ignore']});
   const exited=new Promise(done=>wrapper.once('close',done));
   const until=async fn=>{const end=Date.now()+15000;while(!fn()){if(Date.now()>end)throw Error('owned process condition did not settle');await new Promise(done=>setTimeout(done,20));}};
   await until(()=>existsSync(pids));
