@@ -47,6 +47,7 @@ import (
 //	agent:sent        {sessionId, text, kind}          a queued or steering message went to the agent
 //	agent:options     {sessionId, options}             the session's config options
 type App struct {
+	startupHistory         startupHistoryRelease
 	providerModuleSnapshot atomic.Pointer[map[string]providerModule]
 	// chatCleanupMu serializes recycle finalization with full UI-state saves.
 	chatCleanupMu     sync.Mutex
@@ -402,9 +403,11 @@ func (a *App) startup(ctx context.Context) {
 	if len(setup.SourceIDs()) > 0 {
 		go a.watchPackageUpdates(a.updateStop)
 	}
+	a.startStartupHistoryRelease(ctx)
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	a.startupHistory.stop()
 	a.closeDesktopProfile()
 	if !a.closeTaskServices() && !a.closeTaskServices() {
 		// Both attempts own fresh cleanup contexts. Keep the failed Window
