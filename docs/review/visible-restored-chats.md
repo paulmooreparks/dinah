@@ -8,3 +8,13 @@ The independent regression restores side-by-side floating chats and a wholly cov
 
 Local go build ./..., go vet ./..., consumer ESLint and source/fixture syntax checks passed on the adoption and consumer composition. The working tree was clean after the consumer commit. The adoption logs are retained beside this checkout as adopt-dry-run.log and adopt-apply.log. Browser receiving remains unrun.
 
+
+## Startup fixture correction
+
+The unchanged visibility fixture failed on both baseline 7ed23cb5 and composition 7e2f2ef6. Its session-open stub returned neither a stream generation nor a resumed flag and emitted no replay. Production conversations always create a stream generation, and ordinary opens adopt a fresh saved checkpoint. Resume retains saved rows; an unverified journal checkpoint preserves the saved display with an error. The fixture now models an empty resumed journal and supplies the matching saved checkpoint.
+
+The original floating geometry also left the claimed covered chat partly exposed. The corrected geometry places it wholly inside the front window and asserts the documented exposure result. Both exposed chats must paint without a click. The covered chat must remain unbuilt and unread until raised.
+
+The startup-open-windows fixture now expects fully covered history to remain lazy, replacing its interim open-all expectation. Its partly covered, minimized and closed cases remain enforced, and raising the covered window must paint its history. The saved-restore fixture restores a known exposed background window and requires saved rows before it is raised. Its old frontmost-only construction assertion did not represent content exposure.
+
+All three corrected focused suites passed against unchanged 7e2f2ef6 product source. The first run passed startup-open-windows and chat-saved-restore. Its coincident-edge covered geometry still admitted construction, so the final visibility run uses an interior covered window and passed every assertion. The unchanged fixture also failed on its original f2d108ef composition. Logs and frames are retained under the local temporary directory fe-installed-visible-7e2f2ef6. These are browser fixture checks against the source composition; they do not claim an installed native-window measurement.

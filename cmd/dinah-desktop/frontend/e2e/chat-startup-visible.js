@@ -4,14 +4,15 @@ const { launch } = require('./lib/page');
   const ids = ['covered-chat', 'left-chat', 'right-chat'];
   const keys = ids.map(id => 'item-' + Buffer.from(JSON.stringify(['chat-session', 'C:/Fixture', id])).toString('base64url'));
   const query = new URLSearchParams({ open: keys.join(','), top: keys[2], 'z.order': keys.join(',') });
-  query.set('p.' + keys[0], 'floating:0.12,0.18,0.24,0.42');
-  query.set('p.' + keys[1], 'floating:0.04,0.06,0.44,0.84');
-  query.set('p.' + keys[2], 'floating:0.52,0.06,0.44,0.84');
+  query.set('p.' + keys[0], 'floating:0.30,0.20,0.20,0.30');
+  query.set('p.' + keys[1], 'floating:0.05,0.08,0.60,0.70');
+  query.set('p.' + keys[2], 'floating:0.25,0.12,0.68,0.82');
   const t = await launch({
     viewport: { width: 1600, height: 1000 },
     args: { ids, layout: '?' + query },
     app: ({ ids, layout }) => {
       window.__visibleSavedReads = [];
+      const opened = new Set();
       return {
         ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': layout } }),
         Sessions: async () => ids.map(sessionId => ({ sessionId, title: sessionId, cwd: 'C:/Fixture', provider: 'codex', open: false, working: false, queued: [] })),
@@ -19,14 +20,22 @@ const { launch } = require('./lib/page');
         ResolveSessionContinuation: async id => id,
         SavedConversation: async id => {
           __visibleSavedReads.push(id);
-          return { available: true, complete: true, messages: [{ role: 'you', text: 'Saved question for ' + id }, { role: 'agent', text: 'Saved answer for ' + id }] };
+          return { available: true, complete: true, streamGen: opened.has(id) ? 'visible-' + id : undefined, streamThrough: 0, messages: [{ role: 'you', text: 'Saved question for ' + id }, { role: 'agent', text: 'Saved answer for ' + id }] };
         },
-        OpenSessionAt: async (cwd, sessionId) => ({ sessionId, cwd, provider: 'codex', open: true })
+        OpenSessionAt: async (cwd, sessionId) => {
+          opened.add(sessionId);
+          return { sessionId, cwd, provider: 'codex', open: true, resumed: true, streamGen: 'visible-' + sessionId, streamHead: 0 };
+        },
+        ChatEvents: async (id, gen) => ({ gen, head: 0, events: [], truncated: false, reset: false })
       };
     }
   });
   try {
     const p = t.page;
+    t.ok('the covered chat has no potential content exposure', await p.evaluate(key => {
+      const exposure = pudlWindows.visibility(key);
+      return exposure.ready && !exposure.visible;
+    }, keys[0]));
     for (const index of [1, 2]) {
       const win = p.locator('[data-win="' + keys[index] + '"]');
       await win.locator('.activity-row').filter({ hasText: 'Saved answer for ' + ids[index] }).waitFor({ state: 'visible' });
