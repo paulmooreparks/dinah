@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -44,52 +45,23 @@ func (a *App) unverifiedNative(id, provider string) error {
 	return &missingNativeError{missingNativeDetail{Kind: "session-unverified", Provider: provider, SessionID: id, Recoverable: a.SavedConversation(id).Recoverable}}
 }
 
-func (a *App) nativeRecord(id string) nativeSessionRecord {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.settings.NativeSessions[id]
-}
-
 func (a *App) nativeRecoveryKey(id string) string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if recipient := a.settings.BusSessions[id]; recipient != "" {
 		return recipient
 	}
+	if recipient := a.settings.RemovedChats[id].Recipient; recipient != "" {
+		return recipient
+	}
 	return id
 }
 
 func (a *App) beforeNativePrompt(s *Session) error {
-	return a.updateSettings(func(settings *Settings) error {
-		if settings.NativeSessions == nil {
-			settings.NativeSessions = map[string]nativeSessionRecord{}
-		}
-		r := settings.NativeSessions[s.ID()]
-		r.Provider, r.Prompted = s.Provider(), true
-		// Until a response arrives, reopening must also handle a host crash.
-		r.LastFailed = true
-		settings.NativeSessions[s.ID()] = r
-		return nil
-	})
+	return a.beginNativePrompt(context.Background(), s)
 }
-
 func (a *App) afterNativePrompt(s *Session, promptErr error) error {
-	key := a.nativeRecoveryKey(s.ID())
-	return a.updateSettings(func(settings *Settings) error {
-		if settings.NativeSessions == nil {
-			settings.NativeSessions = map[string]nativeSessionRecord{}
-		}
-		r := settings.NativeSessions[s.ID()]
-		r.LastFailed = promptErr != nil
-		if promptErr == nil {
-			r.Succeeded = true
-		}
-		settings.NativeSessions[s.ID()] = r
-		if promptErr == nil {
-			delete(settings.NativeRecoveryAttempts, key)
-		}
-		return nil
-	})
+	return a.finishNativePrompt(s, promptErr)
 }
 
 func (a *App) beforeNativeOpen(ws, id string) (SessionInfo, bool, error) {
@@ -105,7 +77,10 @@ func (a *App) beforeNativeOpen(ws, id string) (SessionInfo, bool, error) {
 	if err != nil {
 		return SessionInfo{}, true, err
 	}
-	r := a.nativeRecord(id)
+	r, recordErr := a.nativeRecord(id)
+	if recordErr != nil {
+		return SessionInfo{}, true, recordErr
+	}
 	if r.Provider == provider && r.Prompted && r.LastFailed && !r.Succeeded {
 		return SessionInfo{}, true, a.unverifiedNative(id, provider)
 	}
@@ -125,18 +100,14 @@ func (a *App) nativeSessionMissing(ws, id string, refused error) (SessionInfo, e
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	if err := a.updateSettings(func(settings *Settings) error {
-		if settings.NativeSessions == nil {
-			settings.NativeSessions = map[string]nativeSessionRecord{}
-		}
-		r := settings.NativeSessions[id]
-		r.Provider, r.Refused = provider, true
-		settings.NativeSessions[id] = r
-		return nil
-	}); err != nil {
+	if err := a.changeNativeRecord(id, false, func(r *nativeSessionRecord) { r.Provider, r.Refused = provider, true }); err != nil {
 		return SessionInfo{}, errors.Join(refused, err)
 	}
-	if a.nativeRecord(id).LastFailed || !a.SavedConversation(id).Recoverable {
+	record, recordErr := a.nativeRecord(id)
+	if recordErr != nil {
+		return SessionInfo{}, errors.Join(refused, recordErr)
+	}
+	if record.LastFailed || !a.SavedConversation(id).Recoverable {
 		return SessionInfo{}, a.missingNative(id, provider)
 	}
 	return a.recoverNativeSession(ws, id, provider)
@@ -145,7 +116,11 @@ func (a *App) nativeSessionMissing(ws, id string, refused error) (SessionInfo, e
 func (a *App) recoverNativeSession(ws, id, provider string) (SessionInfo, error) {
 	key := a.nativeRecoveryKey(id)
 	refusal := a.missingNative(id, provider)
-	if r := a.nativeRecord(id); !r.Refused && r.Prompted {
+	r, recordErr := a.nativeRecord(id)
+	if recordErr != nil {
+		return SessionInfo{}, recordErr
+	}
+	if !r.Refused && r.Prompted {
 		refusal = a.unverifiedNative(id, provider)
 	} else if !r.Refused {
 		// Never prompted: nothing failed, the handoff is still to be delivered.
@@ -156,16 +131,7 @@ func (a *App) recoverNativeSession(ws, id, provider string) (SessionInfo, error)
 	if _, _, active := a.busCoordinator().CurrentDeliveryAttempt(id); active {
 		return SessionInfo{}, refusal
 	}
-	if err := a.updateSettings(func(settings *Settings) error {
-		if settings.NativeRecoveryAttempts == nil {
-			settings.NativeRecoveryAttempts = map[string]string{}
-		}
-		if settings.NativeRecoveryAttempts[key] != "" {
-			return refusal
-		}
-		settings.NativeRecoveryAttempts[key] = id
-		return nil
-	}); err != nil {
+	if _, err := a.reserveNativeAttempt(key, id, refusal); err != nil {
 		return SessionInfo{}, err
 	}
 	model := a.nativeRecoveryModel(id, provider)

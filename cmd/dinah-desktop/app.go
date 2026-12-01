@@ -47,6 +47,7 @@ import (
 //	agent:sent        {sessionId, text, kind}          a queued or steering message went to the agent
 //	agent:options     {sessionId, options}             the session's config options
 type App struct {
+	nativeRuntime          nativeRuntimeOwners
 	startupHistory         startupHistoryRelease
 	providerModuleSnapshot atomic.Pointer[map[string]providerModule]
 	// chatCleanupMu serializes recycle finalization with full UI-state saves.
@@ -468,6 +469,7 @@ func (a *App) shutdown(ctx context.Context) {
 	if applets != nil {
 		applets.Close()
 	}
+	a.turnIO().StopNativeAdmissions()
 	a.lifecycle().StopAll()
 	// A turn that is still ending writes its history and settings, so it is waited for before they are closed.
 	a.turnIO().Close(5 * time.Second)

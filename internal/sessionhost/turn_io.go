@@ -22,9 +22,11 @@ var TurnIOSource []byte
 type TurnIO struct {
 	host TurnHost
 	// mu guards closing and the counting of running turns, so that a turn is never added while Close waits.
-	mu      sync.Mutex
-	closing bool
-	running sync.WaitGroup
+	mu             sync.Mutex
+	closing        bool
+	nativeStopping bool
+	admissions     map[*Conversation]*nativePromptAdmission
+	running        sync.WaitGroup
 }
 
 // start runs a turn on its own goroutine, which Close waits for. Once Close has begun it starts none: the app is
@@ -63,10 +65,22 @@ func (t *TurnIO) Close(limit time.Duration) bool {
 	}
 }
 
+// StopNativeAdmissions cancels pending durable prompt admission during host
+// shutdown. It also prevents a previously admitted worker from starting native
+// admission later. Close itself only drains work and never calls this method.
+func (t *TurnIO) StopNativeAdmissions() {
+	t.mu.Lock()
+	t.nativeStopping = true
+	for _, admission := range t.admissions {
+		admission.cancel()
+	}
+	t.mu.Unlock()
+}
+
 func NewTurnIO(host TurnHost) *TurnIO { return &TurnIO{host: host} }
 
 type TurnHost struct {
-	BeforeNativePrompt  func(*Conversation) error
+	BeforeNativePrompt  func(context.Context, *Conversation) error
 	AfterNativePrompt   func(*Conversation, error) error
 	LookupConversation  func(string) *Conversation
 	SessionConnection   func(*Conversation) Connection
@@ -421,6 +435,11 @@ func (t *TurnIO) Cancel(id string) error {
 }
 
 func (t *TurnIO) CancelConversation(s *Conversation) error {
+	t.mu.Lock()
+	if admission := t.admissions[s]; admission != nil {
+		admission.cancel()
+	}
+	t.mu.Unlock()
 	conn := t.host.SessionConnection(s)
 	if conn == nil {
 		return nil
@@ -500,56 +519,64 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 				EmitChat(t.host.Emit, s, EventSent, SentEvent(s.ID(), waiting, "bus", busChatLabel, delivered))
 			}
 		}
-		err := t.host.PrepareProviderApplets(normalizeProvider(s.Provider()), s.Cwd())
-		if conn == nil {
-			err = errors.New("the agent stopped before the turn could start")
-		}
-		var appletContext string
-		if err == nil {
-			appletContext, err = t.host.AppletPromptContext(s.ID())
-		}
-		if err == nil {
-			blocks := append([]acp.ContentBlock{}, next.Blocks()...)
-			if waiting != "" {
-				blocks = append(blocks, acp.ContentBlock{Type: "text", Text: waiting})
+		var err error
+		func() {
+			promptCtx, releaseAdmission := t.nativePromptContext(s, next)
+			defer releaseAdmission()
+			err = t.host.PrepareProviderApplets(normalizeProvider(s.Provider()), s.Cwd())
+			if conn == nil {
+				err = errors.New("the agent stopped before the turn could start")
 			}
-			var handoff string
-			handoff, err = t.host.PendingContinuationContext(s)
+			var appletContext string
 			if err == nil {
-				if handoff != "" {
-					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: handoff})
+				appletContext, err = t.host.AppletPromptContext(s.ID())
+			}
+			if err == nil {
+				blocks := append([]acp.ContentBlock{}, next.Blocks()...)
+				if waiting != "" {
+					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: waiting})
 				}
-				blocks = append(blocks, acp.ContentBlock{Type: "text", Text: appletContext})
-				// The marker that lets the agent's hooks find this chat, to
-				// hand over a steer mid-turn (steers.go).
-				if marker := SteerMarker(s); marker != "" {
-					token := rand.Text()
-					busID := s.StartHook(token)
-					err = t.host.BeginHookTurn(busID, token)
-					marker = bus.SteerTurnMarker(busID, token)
-					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: marker})
-				}
+				var handoff string
+				handoff, err = t.host.PendingContinuationContext(s)
 				if err == nil {
-					if t.host.BeforeNativePrompt != nil {
-						err = t.host.BeforeNativePrompt(s)
+					if handoff != "" {
+						blocks = append(blocks, acp.ContentBlock{Type: "text", Text: handoff})
 					}
-				}
-				if err == nil {
-					params := acp.PromptParams{SessionID: s.ID(), Prompt: blocks}
-					if next.ownedCall != nil {
-						err = next.ownedCall(conn, params, &res)
-					} else {
-						err = t.host.Call(conn, "session/prompt", params, &res)
+					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: appletContext})
+					// The marker that lets the agent's hooks find this chat, to
+					// hand over a steer mid-turn (steers.go).
+					if marker := SteerMarker(s); marker != "" {
+						token := rand.Text()
+						busID := s.StartHook(token)
+						err = t.host.BeginHookTurn(busID, token)
+						marker = bus.SteerTurnMarker(busID, token)
+						blocks = append(blocks, acp.ContentBlock{Type: "text", Text: marker})
 					}
-					if t.host.AfterNativePrompt != nil {
-						err = errors.Join(err, t.host.AfterNativePrompt(s, err))
+					if err == nil {
+						if t.host.BeforeNativePrompt != nil {
+							err = t.host.BeforeNativePrompt(promptCtx, s)
+						}
+						if err == nil {
+							err = promptCtx.Err()
+						}
 					}
-				}
-				if err == nil {
-					t.host.ConsumeContinuationContext(s)
+					if err == nil {
+						params := acp.PromptParams{SessionID: s.ID(), Prompt: blocks}
+						if next.ownedCall != nil {
+							err = next.ownedCall(conn, params, &res)
+						} else {
+							err = t.host.Call(conn, "session/prompt", params, &res)
+						}
+						if t.host.AfterNativePrompt != nil {
+							err = errors.Join(err, t.host.AfterNativePrompt(s, err))
+						}
+					}
+					if err == nil {
+						t.host.ConsumeContinuationContext(s)
+					}
 				}
 			}
-		}
+		}()
 		submission = s.BeginSubmission()
 		if errors.Is(err, acp.ErrSteeringUnconfirmed) {
 			t.UnconfirmNativeSteers(s, submission)
@@ -616,4 +643,35 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 		}
 	}
 	EmitSession(t.host.Emit, s)
+}
+
+// nativePromptContext carries a waiting prompt's cancellation to durable
+// admission. Provider cancellation continues through the existing protocol.
+type nativePromptAdmission struct{ cancel context.CancelFunc }
+
+func (t *TurnIO) nativePromptContext(s *Conversation, p *Prompt) (context.Context, func()) {
+	parent := context.Background()
+	if p != nil && p.reply != nil {
+		parent = p.reply.ctx
+	}
+	ctx, cancel := context.WithCancel(parent)
+	admission := &nativePromptAdmission{cancel: cancel}
+	t.mu.Lock()
+	if t.nativeStopping {
+		cancel()
+	} else {
+		if t.admissions == nil {
+			t.admissions = map[*Conversation]*nativePromptAdmission{}
+		}
+		t.admissions[s] = admission
+	}
+	t.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		t.mu.Lock()
+		if t.admissions[s] == admission {
+			delete(t.admissions, s)
+		}
+		t.mu.Unlock()
+	}
 }
