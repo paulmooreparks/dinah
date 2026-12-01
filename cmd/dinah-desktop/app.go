@@ -228,6 +228,11 @@ type App struct {
 	bridgeMu     sync.Mutex
 	appletBridge *appletBridgeServer
 
+	// relayMu guards relay, the window's host for the thin MCP helpers
+	// (relay_host.go).
+	relayMu sync.Mutex
+	relay   *relayOwner
+
 	// accounts are the accounts providers report, by provider
 	// (provider_account.go).
 	accounts map[string]ProviderAccount
@@ -471,6 +476,9 @@ func (a *App) shutdown(ctx context.Context) {
 	a.lifecycle().StopAll()
 	// A turn that is still ending writes its history and settings, so it is waited for before they are closed.
 	a.turnIO().Close(5 * time.Second)
+	// The relay serves the bus and the applet bridge, so it is joined before
+	// either is closed.
+	a.closeRelayHost()
 	a.shutdownTerminals(a.terminalService().Shutdown)
 	a.mu.Lock()
 	open := make([]*Session, 0, a.runtime.ConversationCountLocked())
