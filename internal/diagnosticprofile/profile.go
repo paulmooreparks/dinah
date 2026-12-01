@@ -19,7 +19,7 @@ import (
 	"github.com/google/pprof/profile"
 )
 
-const MaxProfileBytes = 32 << 20
+const MaxProfileBytes = 8 << 20
 const MaxResponseBytes = 2 << 20
 
 var captureMu sync.Mutex
