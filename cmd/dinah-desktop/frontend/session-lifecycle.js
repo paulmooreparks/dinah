@@ -116,13 +116,16 @@
         if (s.view) s.view.refresh();
         return joined;
       }
-      if (s.retainedHistory) {
+      if (s.retainedHistory && !s.startupHistoryNeeded) {
         s.retainedHistory = false; s.restoring = false;
         displayReady();
         if (!s.info.open) { s.saved = true; connectBehind(s); }
         if (s.view) s.view.refresh();
         return Promise.resolve(s);
       }
+      // A retained live model may contain only traffic received while hidden.
+      // Read its earlier saved history before revealing any transcript rows.
+      if (s.startupHistoryNeeded) s.retainedHistory = false;
       var id = s.id;
       s.restoring = true; if (s.view) s.view.refresh();
       return s.restorePromise = Promise.resolve(app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id).then(function (head) {
