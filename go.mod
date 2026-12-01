@@ -4,6 +4,7 @@ go 1.26.11
 
 require (
 	github.com/99designs/keyring v1.2.2
+	github.com/Microsoft/go-winio v0.6.1
 	github.com/fsnotify/fsnotify v1.9.0
 	github.com/godbus/dbus/v5 v5.1.0
 	github.com/modelcontextprotocol/go-sdk v1.8.0
