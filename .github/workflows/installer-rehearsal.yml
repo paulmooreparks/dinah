@@ -252,6 +252,12 @@ jobs:
             -report "$RUNNER_TEMP/recovery/store-report.json" -verifier "$RUNNER_TEMP/recovery/installerfixture$exe" \
             -work "$RUNNER_TEMP/recovery/work" -receipt "$RUNNER_TEMP/local-mode-receipt/recovery-receipt.json"
 
+      - name: Summarize the recovery assertions and what is outstanding
+        if: always()
+        run: |
+          py=python3; command -v python3 >/dev/null 2>&1 || py=python
+          "$py" -I scripts/installer-rehearsal/summarize-receipt.py "$RUNNER_TEMP/local-mode-receipt/recovery-receipt.json" "Recovery rehearsal on ${{ matrix.os }} (simulation, not the conversion gate)"
+
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -488,6 +494,10 @@ jobs:
           "$RUNNER_TEMP/recovery/recoverycheck" -bundle-id "$bundle_id" -package "$RUNNER_TEMP/extracted" -store "$RUNNER_TEMP/recovery/store" \
             -report "$RUNNER_TEMP/recovery/store-report.json" -verifier "$RUNNER_TEMP/recovery/installerfixture" \
             -work "$RUNNER_TEMP/recovery/work" -receipt "$RUNNER_TEMP/macos-layout/recovery-receipt.json"
+
+      - name: Summarize the recovery assertions and what is outstanding
+        if: always()
+        run: python3 -I scripts/installer-rehearsal/summarize-receipt.py "$RUNNER_TEMP/macos-layout/recovery-receipt.json" "Recovery rehearsal on macOS (simulation, not the conversion gate)"
 
       - name: Back up, damage, restore and verify the real bundle with the layout adapter
         run: |
