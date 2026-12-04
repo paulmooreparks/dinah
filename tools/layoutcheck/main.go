@@ -121,7 +121,13 @@ func run() error {
 			add("damage "+item.Name, false, err.Error())
 			return finish()
 		}
-		_, werr := f.WriteAt([]byte{0x58}, 8)
+		// Far enough into the file to change sealed code and not only a header,
+		// since a universal binary's header is not covered by the code signature.
+		offset := int64(4096)
+		if info, serr := f.Stat(); serr == nil && info.Size() < 2*offset {
+			offset = info.Size() / 2
+		}
+		_, werr := f.WriteAt([]byte{0x58}, offset)
 		if cerr := f.Close(); werr == nil {
 			werr = cerr
 		}

@@ -326,7 +326,14 @@ func run() error {
 			}
 		}
 	}
-	add("a manual removal of a pinned copy is refused", refused, "")
+	if runtime.GOOS == "windows" {
+		add("a manual removal of a pinned copy is refused", refused, "")
+	} else {
+		// Elsewhere the service reports every copy as unsupported, so a refusal
+		// for a pin cannot be told from a refusal for the system. The check is
+		// recorded as not applicable and counts as neither a pass nor a failure.
+		r.NotAttempted = append(r.NotAttempted, "a manual removal of a pinned copy is refused: the set-aside service removes copies only on Windows")
+	}
 
 	// The forced rollback, of both halves of the pair.
 	if err := a.Restore(progBackup, progDir); err != nil {

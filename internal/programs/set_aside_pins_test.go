@@ -3,6 +3,7 @@ package programs
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -31,6 +32,7 @@ func present(t *testing.T, dir, name string) bool {
 }
 
 func TestAPinnedCopySurvivesTheSweepAndUnrelatedCopiesDoNot(t *testing.T) {
+	requireRemoval(t)
 	dir, n := copies(t)
 	if err := PinSetAside(dir, "generation-1", []string{n["window-oldest"], n["editor-older"]}); err != nil {
 		t.Fatal(err)
@@ -54,6 +56,7 @@ func TestAPinnedCopySurvivesTheSweepAndUnrelatedCopiesDoNot(t *testing.T) {
 }
 
 func TestAPinnedCopyIsRefusedWhenAPersonSelectsIt(t *testing.T) {
+	requireRemoval(t)
 	dir, n := copies(t)
 	if err := PinSetAside(dir, "generation-1", []string{n["window-oldest"]}); err != nil {
 		t.Fatal(err)
@@ -95,6 +98,7 @@ func TestAPinnedCopyIsRefusedWhenAPersonSelectsIt(t *testing.T) {
 }
 
 func TestReleasingAGenerationReturnsItsCopiesToTheOrdinaryRules(t *testing.T) {
+	requireRemoval(t)
 	dir, n := copies(t)
 	if err := PinSetAside(dir, "g1", []string{n["window-oldest"]}); err != nil {
 		t.Fatal(err)
@@ -188,6 +192,7 @@ func TestThePinFileIsNeverListedAsACopy(t *testing.T) {
 }
 
 func TestAHoldProtectsEveryCopyOfItsProgramsIncludingOnesMadeAfterwards(t *testing.T) {
+	requireRemoval(t)
 	dir, n := copies(t)
 	if err := HoldSetAside(dir, "generation-1", []string{"window"}); err != nil {
 		t.Fatal(err)
@@ -222,6 +227,7 @@ func TestAHoldProtectsEveryCopyOfItsProgramsIncludingOnesMadeAfterwards(t *testi
 }
 
 func TestReleasingAHoldLeavesItsPinsAndUnpinningReleasesBoth(t *testing.T) {
+	requireRemoval(t)
 	dir, n := copies(t)
 	if err := HoldSetAside(dir, "g", []string{"window"}); err != nil {
 		t.Fatal(err)
@@ -282,5 +288,16 @@ func TestHoldsRefuseBadInput(t *testing.T) {
 	}
 	if err := ReleaseHold(dir, "never-held"); err != nil {
 		t.Fatalf("releasing a hold that does not exist is not an error: %v", err)
+	}
+}
+
+// requireRemoval skips a test that watches a copy being removed. The set-aside
+// service removes copies only on Windows, where it can do so safely against a
+// running program, and elsewhere it reports every copy as unsupported, so a
+// sweep or a manual removal cannot show whether a pin or a hold protected one.
+func requireRemoval(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS != "windows" {
+		t.Skip("the set-aside service removes copies only on Windows")
 	}
 }
