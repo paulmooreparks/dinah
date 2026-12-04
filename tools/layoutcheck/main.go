@@ -130,10 +130,14 @@ func run() error {
 			return finish()
 		}
 	}
-	last := filepath.Join(*programs, filepath.FromSlash(items[len(items)-1].InstallPath))
-	if err := os.RemoveAll(last); err != nil {
-		add("remove "+items[len(items)-1].Name, false, err.Error())
-		return finish()
+	// With more than one item the last is removed too. A layout that is one
+	// bundle keeps it, so that its signature check still has a bundle to fail.
+	if len(items) > 1 {
+		last := filepath.Join(*programs, filepath.FromSlash(items[len(items)-1].InstallPath))
+		if err := os.RemoveAll(last); err != nil {
+			add("remove "+items[len(items)-1].Name, false, err.Error())
+			return finish()
+		}
 	}
 	damaged, _, _ := inventoryOf(a, *programs)
 	r.DamagedDigest = damaged

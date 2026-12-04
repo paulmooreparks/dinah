@@ -11,6 +11,7 @@ import (
 )
 
 func TestRetainedCopiesAreReportedSeparatelyAndNeverSatisfyTheComparison(t *testing.T) {
+	needsStandalonePrograms(t)
 	bin := legacyBin(t)
 	a := covered(t, bin)
 	programsDir := t.TempDir()
@@ -54,6 +55,7 @@ func TestRetainedCopiesAreReportedSeparatelyAndNeverSatisfyTheComparison(t *test
 }
 
 func TestExtraCopiesCannotMakeAnInexactRecoveryPass(t *testing.T) {
+	needsStandalonePrograms(t)
 	a, err := ForPlatform(runtime.GOOS, WithExclusion(testExclusion{}))
 	if err != nil {
 		t.Fatal(err)

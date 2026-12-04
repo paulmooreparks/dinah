@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -153,29 +154,45 @@ func TestRetentionPlacedBeforeTheReplacementSurvivesAnInterruptionBeforePinning(
 }
 
 func TestARestoreInterruptedAtAnyItemFinishesWhenRunAgain(t *testing.T) {
-	probe, _, _, _ := layoutWithEditor(t)
-	// One item, the launchable the installation adds, was absent before, so a
-	// restore removes it and does not copy it; every other item is one copy.
-	copies := len(probe.ProgramSet()) - 1
+	// setup lays out a release, takes the backup and then installs another
+	// release over it with a launchable the installation adds.
+	setup := func(t *testing.T) (a *Adapter, programsDir, backup, shortcut, added string) {
+		a, _, shortcut, added = layoutWithEditor(t)
+		programsDir = release(t, a, "v1")
+		if err := os.WriteFile(shortcut, []byte("shortcut v1"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		backup = filepath.Join(t.TempDir(), "backup")
+		if _, err := a.Snapshot(programsDir, backup); err != nil {
+			t.Fatal(err)
+		}
+		install(t, a, release(t, a, "v2"), programsDir)
+		if err := os.WriteFile(shortcut, []byte("shortcut v2"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(added, []byte("added"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return a, programsDir, backup, shortcut, added
+	}
+	// The number of copies a restore makes depends on the layout, so it is
+	// counted on a first, uninterrupted restore and not assumed.
+	copies := 0
+	{
+		a, programsDir, backup, _, _ := setup(t)
+		real := a.copyTree
+		a.copyTree = func(src, dst string) error { copies++; return real(src, dst) }
+		if err := a.Restore(backup, programsDir); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if copies == 0 {
+		t.Fatal("a restore of this layout made no copies, so there is nothing to interrupt")
+	}
 	for k := 1; k <= copies; k++ {
 		k := k
-		t.Run("failing copy number "+string(rune('0'+k)), func(t *testing.T) {
-			a, _, shortcut, added := layoutWithEditor(t)
-			programsDir := release(t, a, "v1")
-			if err := os.WriteFile(shortcut, []byte("shortcut v1"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			backup := filepath.Join(t.TempDir(), "backup")
-			if _, err := a.Snapshot(programsDir, backup); err != nil {
-				t.Fatal(err)
-			}
-			install(t, a, release(t, a, "v2"), programsDir)
-			if err := os.WriteFile(shortcut, []byte("shortcut v2"), 0o644); err != nil {
-				t.Fatal(err)
-			}
-			if err := os.WriteFile(added, []byte("added"), 0o644); err != nil {
-				t.Fatal(err)
-			}
+		t.Run("failing copy number "+strconv.Itoa(k), func(t *testing.T) {
+			a, programsDir, backup, _, added := setup(t)
 			real := a.copyTree
 			calls := 0
 			a.copyTree = func(src, dst string) error {

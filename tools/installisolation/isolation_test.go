@@ -183,9 +183,11 @@ func TestFinishingStepIsolation(t *testing.T) {
 			name:                         "only the home override set",
 			home:                         true,
 			needsDefaultProgramsSentinel: true,
-			known: map[string]string{
-				propDefaultPrograms: "the finishing step moves into and sweeps the default program folder, which an installation of a check must not touch",
-			},
+			// Measured on Linux in a hosted run: the default program folder is not
+			// changed. The sweep that the finishing step runs there removes nothing,
+			// because the set-aside service supports removal only on Windows, and
+			// nothing is seeded in the explicit earlier bin to move. On Windows the
+			// same case is refused before any change, and is tested separately.
 		},
 		{
 			name:            "both overrides set, as a rehearsal sets them",

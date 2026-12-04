@@ -36,6 +36,7 @@ func covered(t *testing.T, bin string) *Adapter {
 }
 
 func TestAnInstallationOverAnEarlierLayoutIsRecoveredOnBothSides(t *testing.T) {
+	needsStandalonePrograms(t)
 	bin := legacyBin(t)
 	a := covered(t, bin)
 	programsDir := t.TempDir()
@@ -86,6 +87,7 @@ func TestAnInstallationOverAnEarlierLayoutIsRecoveredOnBothSides(t *testing.T) {
 }
 
 func TestAnUncoveredLegacyFolderIsRefusedBeforeAnythingIsChanged(t *testing.T) {
+	needsStandalonePrograms(t)
 	bin := legacyBin(t)
 	a, err := ForPlatform(runtime.GOOS, WithExclusion(testExclusion{})) // does not cover the legacy bin
 	if err != nil {
@@ -130,6 +132,7 @@ func TestWithLegacyFolderRefusesBadInput(t *testing.T) {
 }
 
 func TestTheLegacyCaptureMatchesWhatTheMoveTakesIncludingUnfinishedAndOtherCaseNames(t *testing.T) {
+	needsStandalonePrograms(t)
 	bin := legacyBin(t)
 	p := profile.Current()
 	// The move also takes a program's unfinished leftover and matches without regard to case.

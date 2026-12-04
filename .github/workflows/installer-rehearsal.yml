@@ -101,7 +101,7 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/rehearsal"
           cp -r profile damaged-picture
-          first=$(ls damaged-picture/pictures | head -1)
+          first=$(ls damaged-picture/pictures | sed -n 1p)
           python3 -I - "damaged-picture/pictures/$first" <<'PY'
           import sys
           p = sys.argv[1]

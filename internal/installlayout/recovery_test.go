@@ -191,6 +191,14 @@ func TestSetAsideCopiesOfARecoveryGenerationAreTracedPinnedAndSurviveCleanup(t *
 	install(t, a, release(t, a, "v4"), programsDir)
 
 	service := programs.NewSetAsideService(programsDir, append(programNamesOf(a), editor))
+	if runtime.GOOS != "windows" {
+		// The set-aside service removes copies only where it can do so safely
+		// against a running program, which is on Windows today. Elsewhere every
+		// copy is reported as unsupported, so a sweep removes nothing and the
+		// pin cannot be observed through it. The pin's own rules are tested in
+		// the programs package, and the trace above is checked on every system.
+		t.Skip("the set-aside service removes copies only on Windows, so a sweep cannot be observed here")
+	}
 	if _, err := service.Sweep(); err != nil {
 		t.Fatal(err)
 	}

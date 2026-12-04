@@ -235,3 +235,15 @@ func testAdapter(goos string) (*Adapter, error) {
 type testExclusion struct{}
 
 func (testExclusion) Held() error { return nil }
+
+// needsStandalonePrograms skips a test that is about the standalone programs of
+// a program folder. The macOS layout is one application bundle with the command
+// line and the relay inside it, so it has none. Whether the installer moves
+// programs out of an earlier home folder bin on a Mac is not decided, and until
+// it is the adapter does not capture that folder there.
+func needsStandalonePrograms(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "darwin" {
+		t.Skip("the macOS layout has no standalone programs in a program folder")
+	}
+}

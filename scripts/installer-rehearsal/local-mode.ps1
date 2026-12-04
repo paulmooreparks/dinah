@@ -110,7 +110,7 @@ $changed = @($before.Keys | Where-Object { "$($before[$_])" -ne "$($after[$_])" 
 $programsAfter = [ordered]@{}
 foreach ($f in Get-ChildItem -LiteralPath $programs -File | Sort-Object Name) { $programsAfter[$f.Name] = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256).Hash }
 
-$receipt = [ordered]@{
+$record = [ordered]@{
   version            = 1
   scenario           = 'local-mode-install'
   platform           = if ($onWindows) { 'windows' } elseif ($IsMacOS) { 'macos' } else { 'linux' }
@@ -126,7 +126,7 @@ $receipt = [ordered]@{
   output             = 'withheld; see the log artifact'
 }
 New-Item -ItemType Directory -Force -Path (Split-Path -Parent $Receipt) | Out-Null
-$receipt | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Receipt -Encoding utf8
+$record | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $Receipt -Encoding utf8
 Set-Content -LiteralPath ($Receipt + '.log') -Value ("exit=$exit`n--- stdout`n" + $stdout.Result + "`n--- stderr`n" + $stderr.Result) -Encoding utf8
 
 if ($changed.Count -gt 0) { Write-Error ('Local mode changed the machine: ' + ($changed -join ', ')); exit 1 }
