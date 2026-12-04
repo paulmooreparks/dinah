@@ -313,7 +313,13 @@ func run() error {
 			allSurvive = false
 		}
 	}
-	add("every pinned copy survives the sweep", allSurvive, fmt.Sprintf("sweep removed %d other copies", sweep.Removed))
+	if runtime.GOOS == "windows" {
+		add("every pinned copy survives the sweep", allSurvive, fmt.Sprintf("sweep removed %d other copies", sweep.Removed))
+	} else {
+		// A sweep removes nothing where the set-aside service does not support
+		// removal, so every copy surviving would prove nothing.
+		r.NotAttempted = append(r.NotAttempted, "every pinned copy survives the sweep: the set-aside service removes copies only on Windows")
+	}
 	refused := false
 	if len(trace.Copies) > 0 {
 		list, err := service.List()
@@ -380,7 +386,11 @@ func run() error {
 			released = false
 		}
 	}
-	add("released copies follow the ordinary rules again", released, "")
+	if runtime.GOOS == "windows" {
+		add("released copies follow the ordinary rules again", released, "")
+	} else {
+		r.NotAttempted = append(r.NotAttempted, "released copies follow the ordinary rules again: the set-aside service removes copies only on Windows")
+	}
 	return finish()
 }
 
