@@ -99,6 +99,7 @@ func TestTurnIOBlockedCallAndHookClosePreserveGateAndWaiterOrder(t *testing.T) {
 			callEntered, callRelease := make(chan struct{}), make(chan struct{})
 			closeEntered, closeRelease := make(chan struct{}), make(chan struct{})
 			var order []string
+			var observedWorking []bool
 			io.host.Call = func(_ Connection, method string, _ any, out any) error {
 				if method != "session/prompt" {
 					t.Error(method)
@@ -132,8 +133,11 @@ func TestTurnIOBlockedCallAndHookClosePreserveGateAndWaiterOrder(t *testing.T) {
 			}
 			io.host.DisconnectSubagents = func(*Conversation) { order = append(order, "subagents") }
 			io.host.BusAfterTurn = func(*Conversation) *Prompt { order = append(order, "bus"); return nil }
-			io.host.Emit = func(name string, _ any) {
+			io.host.Emit = func(name string, value any) {
 				order = append(order, name)
+				if name == EventSession {
+					observedWorking = append(observedWorking, value.(Info).Working)
+				}
 				if name == "agent:turn" {
 					select {
 					case <-p.reply.done:
@@ -169,13 +173,16 @@ func TestTurnIOBlockedCallAndHookClosePreserveGateAndWaiterOrder(t *testing.T) {
 			}
 			close(closeRelease)
 			receiveLifecycle(t, done)
-			want := []string{"agent:session", "call", "consume", "hook-close", "transcript", "subagents"}
+			want := []string{"agent:session", "agent:session", "call", "agent:session", "consume", "hook-close", "transcript", "subagents"}
 			if !closeFails {
 				want = append(want, "bus")
 			}
 			want = append(want, "agent:turn", "agent:session")
 			if !reflect.DeepEqual(order, want) {
 				t.Fatalf("order %v, want %v", order, want)
+			}
+			if !reflect.DeepEqual(observedWorking, []bool{false, true, false, false}) {
+				t.Fatalf("published working states %v", observedWorking)
 			}
 		})
 	}

@@ -1,6 +1,6 @@
 # Extension implementation contract
 
-Paul authorized implementation of `docs/plans/extensions.md` on 25 October 2026. This document records implementation decisions and follows the canonical [Architectural Principles](C:/Users/paul/OneDrive/Documents/Architectural%20Principles.md). The extension SDK and Git applet live in separate repositories and compile without Studio source.
+Paul authorized implementation of `docs/plans/extensions.md` on 25 October 2026. This document records implementation decisions and follows the canonical [Architectural Principles](Architectural%20Principles.md). The extension SDK and Git applet live in separate repositories and compile without Studio source.
 
 ## Trust and transport
 

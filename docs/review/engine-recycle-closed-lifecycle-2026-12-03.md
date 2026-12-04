@@ -1,0 +1,13 @@
+# Private closed-chat Recycle Bin lifecycle
+
+This phase adds private staging and Restore helpers behind the unchanged public deletion guard. They support closed chats only and refuse live, queued, opening or transferring chats. Staging withdraws the bus address only when the selected chat owns the recipient, saves selected pin snapshots, removes pins through the settings writer and marks the durable entry retained. A bus refusal compensates an empty reservation and leaves the chat visible at its unchanged generation.
+
+The pins_saved metadata bit distinguishes a partial snapshot from pin removal that already committed. Incomplete snapshots clear in bounded batches before recapture; complete snapshots remain immutable across retries. Pin edits share the cleanup mutex and reject recycled/finalized chat pins. The schema initializer adds this metadata column to isolated earlier schema-5 checkpoints without scanning message bodies. Schema 5 remains development-only.
+
+Closed Restore repairs pins and the dormant bus address, publishes foundation visibility, then invokes Front End's RefreshDisplayOwner interface outside the writer transaction. Publication records a pending generation-scoped notification so callback failure and store reopen can retry only that notification. A normal active chat without such a pending record cannot be presented as a new Restore. No helper starts or calls a provider. Live disposal, application startup phase recovery, expiry/provider finalization and public dispatch remain unfinished.
+
+The full foundation suite passed in 15.774 seconds. Tagged closed lifecycle, listing, UI-state and pin checks passed from the final host source in 2.104 seconds through the shared wrapper. Coverage includes retained queue bytes and refusal of new delivery, pin position restoration, zero additional provider RPCs, notification failure followed by store reopen/retry, stale Restore refusal and team-lead compensation. These are invented fixtures and do not constitute actual-provider receiving.
+
+The single-chat cleanup lookup now reads its own bin token directly instead of paging unrelated entries. Final closed-host and lookup checks passed in 2.736 seconds. Existing document-draft pin integration checks passed in 0.316 seconds, and tagged foundation/desktop vet passed. All checks used the shared wrapper.
+
+The concrete Front End restore hook is reviewed at 2dce2544. The isolated Engine tree uses the interface seam and refuses Restore before mutation if that hook is absent; the test-only cleanup hook supplies it in fixtures. Front End's production hook must be composed before enabling Restore. Public removal and listing controls stay guarded. No live-profile change, installation, reset or restart occurred.

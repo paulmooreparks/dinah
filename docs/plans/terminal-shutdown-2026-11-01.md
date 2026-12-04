@@ -6,10 +6,10 @@ Engine owns the investigation assigned in bus 2373. The stopped skins merge is b
 
 Release's original receipts remain in `%TEMP%\dinah-release-skins-successor-20261101-003645`. Copies are preserved under `.worktrees/terminal-shutdown/.diagnostics`, including the reconstructed command receipt supplied by Release in bus 2377. The original JSON SHA256 is `71D5D9681709322EFE9843926541346599EA54499E41412B2F9F0E4D90AB63AD`.
 
-The original invocation ran from `C:\Users\paul\source\repos\studio\.worktrees\release-history`:
+The original invocation ran from `C:\Users\example\source\repos\studio\.worktrees\release-history`:
 
 ```powershell
-$env:DINAH_FORBIDDEN_TERMS = 'C:\Users\paul\.dinah\forbidden-terms.txt'
+$env:DINAH_FORBIDDEN_TERMS = 'C:\Users\example\.dinah\forbidden-terms.txt'
 pwsh -NoProfile scripts/go-gate.ps1 ./... -count=1 -json
 ```
 
@@ -21,7 +21,7 @@ The baseline-to-candidate range changes none of `internal/terminals`, `internal/
 
 ## Controlled observations
 
-The candidate worktree is `C:\Users\paul\source\repos\studio\.worktrees\terminal-shutdown`, on `fix/terminal-shutdown`. The baseline worktree is its sibling `terminal-baseline`, on `investigate/terminal-baseline`. Both started at the immutable revisions above. Go reports `go1.26.0 windows/amd64`; Windows reports build 26300.
+The candidate worktree is `C:\Users\example\source\repos\studio\.worktrees\terminal-shutdown`, on `fix/terminal-shutdown`. The baseline worktree is its sibling `terminal-baseline`, on `investigate/terminal-baseline`. Both started at the immutable revisions above. Go reports `go1.26.0 windows/amd64`; Windows reports build 26300.
 
 All reproduction commands use the shared machine gate. No browser suite ran. No deadline or assertion was weakened. The first run used unchanged candidate source. Temporary test-only instrumentation then opened a separate shell process handle, recorded shell/child process IDs and creation times, observed Session.Wait independently, and captured process wait states and goroutine stacks at the original assertion deadline. The failing branch was never reached. The original and instrumented test sources are retained as `service_windows_test.original` and `service_windows_test.instrumented` in the diagnostics directory.
 
@@ -36,7 +36,7 @@ All reproduction commands use the shared machine gate. No browser suite ran. No 
 
 No explicit environment override was applied to the first five runs. A captured whitelist records GOMAXPROCS, GOFLAGS, CGO_ENABLED, DINAH_FORBIDDEN_TERMS and DINAH_BROWSER_TEST_TICKET as absent. No `-p`, `-parallel` or `-timeout` override was supplied. Ordinary Go defaults were retained. The baseline command ran from the baseline worktree; the other commands ran from the candidate worktree. Exact runnable diagnostic scripts and combined JSON/exit receipts are retained alongside the source snapshots.
 
-The final candidate run explicitly set DINAH_FORBIDDEN_TERMS to `C:\Users\paul\.dinah\forbidden-terms.txt`, matching Release's recorded setting. It ran from 00:50:42 to 00:52:18 on 1 November, using the original command's complete package set. `run-exact-candidate.ps1` records that command and restores the original test source and environment in a finally block. The source instrumentation was the sole code difference during this reproduction; the worktree contains no retained product or test changes. This was an investigation run and supplies no release approval.
+The final candidate run explicitly set DINAH_FORBIDDEN_TERMS to `C:\Users\example\.dinah\forbidden-terms.txt`, matching Release's recorded setting. It ran from 00:50:42 to 00:52:18 on 1 November, using the original command's complete package set. `run-exact-candidate.ps1` records that command and restores the original test source and environment in a finally block. The source instrumentation was the sole code difference during this reproduction; the worktree contains no retained product or test changes. This was an investigation run and supplies no release approval.
 
 All six recorded commands exited zero. The temporary test instrumentation was removed after the final run. The shared test slot is released with the handoff. `terminal-shutdown-evidence.json` beside this document records SHA256 hashes for the original failure, successful run receipts, source snapshots, scripts and runtime trace; the artifacts themselves remain in the diagnostics directory.
 

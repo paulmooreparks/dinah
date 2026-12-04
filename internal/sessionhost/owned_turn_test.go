@@ -18,6 +18,76 @@ type ownedPromptPeer struct {
 	prompts atomic.Int32
 }
 
+type reboundOwnedPeer struct {
+	*ownedPromptPeer
+	blocks chan []acp.ContentBlock
+}
+
+func (p *reboundOwnedPeer) PromptWithDispatch(ctx context.Context, params acp.PromptParams, out any, dispatched func()) error {
+	p.blocks <- params.Prompt
+	return p.ownedPromptPeer.PromptWithDispatch(ctx, params, out, dispatched)
+}
+
+func TestOwnedTurnRebindKeepsReplyAndCancellation(t *testing.T) {
+	for _, cancelTurn := range []bool{false, true} {
+		t.Run(map[bool]string{false: "terminal", true: "cancel"}[cancelTurn], func(t *testing.T) {
+			runner, chat := turnFixture()
+			chat.ReleaseWork()
+			peer := &reboundOwnedPeer{
+				ownedPromptPeer: &ownedPromptPeer{Connection: runner.host.SessionConnection(chat), entered: make(chan struct{}), release: make(chan struct{})},
+				blocks:          make(chan []acp.ContentBlock, 1),
+			}
+			runner.host.SessionConnection = func(*Conversation) Connection { return peer }
+			runner.host.ResolveContinuation = func(id string) (string, error) { return id, nil }
+			runner.host.MakePrompt = func(_ *Conversation, text string, _ *DocRef, _ []Attachment) (Prompt, error) {
+				return NewPrompt(text, []acp.ContentBlock{{Type: "text", Text: "before rebind"}}), nil
+			}
+			runner.host.RebindPrompt = func(_ *Conversation, p Prompt) (Prompt, error) {
+				return p.WithBlocks([]acp.ContentBlock{{Type: "text", Text: "current attachment"}}), nil
+			}
+			runner.host.CancelQuestions = func(string) {}
+			stop := make(chan struct{})
+			done := make(chan End, 1)
+			go func() {
+				_, end := runner.TakeTurnStoppable(context.Background(), stop, chat, "owned", "Task", func() error { return nil })
+				done <- end
+			}()
+			select {
+			case <-peer.entered:
+			case <-time.After(2 * time.Second):
+				t.Fatal("rebound prompt did not dispatch")
+			}
+			blocks := <-peer.blocks
+			if len(blocks) == 0 || blocks[0].Text != "current attachment" {
+				t.Fatal("dispatch did not use rebound blocks", blocks)
+			}
+			if cancelTurn {
+				close(stop)
+			} else {
+				close(peer.release)
+			}
+			select {
+			case end := <-done:
+				if end.Err != nil || end.StopReason != "cancelled" {
+					t.Fatal("rebound reply did not settle", end)
+				}
+			case <-time.After(2 * time.Second):
+				t.Fatal("rebound reply or cancellation did not join")
+			}
+			if !runner.Close(time.Second) || chat.Working() || peer.prompts.Load() != 1 {
+				t.Fatal("owned rebound turn did not drain")
+			}
+			wantCancels := int32(0)
+			if cancelTurn {
+				wantCancels = 1
+			}
+			if peer.cancels.Load() != wantCancels {
+				t.Fatal("cancellation affected another prompt", peer.cancels.Load())
+			}
+		})
+	}
+}
+
 func (p *ownedPromptPeer) PromptWithDispatch(_ context.Context, params acp.PromptParams, out any, dispatched func()) error {
 	p.prompts.Add(1)
 	dispatched()

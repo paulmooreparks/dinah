@@ -263,7 +263,14 @@ func (a *App) taskWorkspace(ctx context.Context, s taskhost.Scope) (taskhost.Bin
 func (a *App) checkTaskChat(id string, turn bool) error {
 	a.mu.Lock()
 	s := a.settings
-	members, err := logicalChatMembersFromSettings(s, id)
+	var err error
+	if a.foundation != nil {
+		s, err = a.metadataSettingsLocked(id)
+	}
+	members := LogicalChatMembers{}
+	if err == nil {
+		members, err = logicalChatMembersFromSettings(s, id)
+	}
 	if err == nil {
 		for _, member := range members.Members {
 			if _, held := s.RemovedChats[member.SessionID]; held {
@@ -294,9 +301,7 @@ func (a *App) taskResource(ctx context.Context, scope taskhost.Scope, operation 
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
-	a.mu.Lock()
-	members, err := logicalChatMembersFromSettings(a.settings, operation.Target)
-	a.mu.Unlock()
+	members, err := a.logicalChatMembers(operation.Target)
 	if err != nil {
 		return "", err
 	}

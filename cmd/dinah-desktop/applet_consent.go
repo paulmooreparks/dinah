@@ -36,6 +36,9 @@ var errRefused = errors.New("the person did not allow this action; ask them befo
 
 // appletConsent is the broker's Consent: nil when the action may run.
 func (a *App) appletConsent(ctx context.Context, v broker.Invocation, action applet.Action) error {
+	if action.Ref == handoffReadAction {
+		return a.handoffAppletConsent(ctx, v)
+	}
 	if v.OwnerKind != "chat" || !applet.Asks(action) {
 		return nil
 	}

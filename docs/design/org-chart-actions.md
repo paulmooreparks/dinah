@@ -1,6 +1,6 @@
 # Organisation chart management contract
 
-Engine proposes this host contract on 15 November 2026 against master 317d2c3d, under docs/plans/org-chart-view.md and the Architectural Principles at C:\Users\paul\OneDrive\Documents\Architectural Principles.md. Front End agreed the operation meanings in message 8919. Team Lead approved this contract for implementation in message 8921. Engine owns host wrappers, action eligibility and pageMethods; Front End owns the page, addressable forms and presentation tests.
+Engine proposes this host contract on 15 November 2026 against master 317d2c3d, under docs/plans/org-chart-view.md and the Architectural Principles at Architectural Principles.md. Front End agreed the operation meanings in message 8919. Team Lead approved this contract for implementation in message 8921. Engine owns host wrappers, action eligibility and pageMethods; Front End owns the page, addressable forms and presentation tests.
 
 ## Calls and values
 

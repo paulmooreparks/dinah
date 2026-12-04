@@ -1,6 +1,6 @@
 Parks Computing Files Source
 
-Dinah adopts Paul Parks's Files applet and shared file browser from the Parks Computing content tree. The reviewed source snapshot was read on 9 October 2026 from `C:/Users/paul/OneDrive/Documents/parkscomputing.com/wwwroot/`.
+Dinah adopts Paul Parks's Files applet and shared file browser from the Parks Computing content tree. The reviewed source snapshot was read on 9 October 2026 from the wwwroot folder of that content tree.
 
 The source files and their SHA-256 hashes before adaptation are listed below.
 

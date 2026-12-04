@@ -74,5 +74,11 @@
       ]
     }
   ],
-  "collectionMs": 0.10000014305114746
+  "collectionMs": 0.10000014305114746,
+  "restoreProgress": {
+    "state": "unavailable",
+    "truncated": false,
+    "omittedAttempts": 0,
+    "entries": []
+  }
 }

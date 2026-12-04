@@ -2,7 +2,7 @@
 
 The first candidate builds on master f50b34e1 and uses JSON persistence. It releases decoded history after five idle minutes while leaving the conversation, provider connection, page and event log alive. The store port follows separately. Bounded main-history stage 1 remains parked.
 
-The implementation follows the shared Architectural Principles document at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The implementation follows the shared Architectural Principles document at `Architectural Principles.md`.
 
 ## Ownership
 

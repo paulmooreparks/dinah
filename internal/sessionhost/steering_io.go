@@ -200,11 +200,11 @@ func (t *TurnIO) CanSteer(id string, atts []Attachment) bool {
 						types = append(types, "image")
 					}
 				}
-				if !content.CanSteerContent(id, types) {
+				if !content.CanSteerContent(s.NativeID(), types) {
 					return false
 				}
 			}
-			if capability.CanSteer(id) {
+			if capability.CanSteer(s.NativeID()) {
 				return true
 			}
 		}
@@ -261,12 +261,13 @@ func (t *TurnIO) SubmitSteer(s *Conversation, submission *Submission, p Prompt, 
 		return t.steerByHook(s, submission, text, doc, p, ledgerID)
 	}
 	key := -ledgerID
+	p = p.WithSteering(key, ledgerID)
 	receipt := submission.RegisterNative(key, ledgerID, p)
 	EmitChat(t.host.Emit, s, EventSteer, map[string]any{"sessionId": id, "steer": key, "state": "pending"})
 	if conn, ok := t.host.SessionConnection(s).(acp.Steerer); ok && (len(atts) == 0 || t.CanSteer(id, atts)) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
-		err = conn.Steer(ctx, acp.PromptParams{SessionID: id, Prompt: p.Blocks()}, func() {
+		err = conn.Steer(ctx, acp.PromptParams{SessionID: s.NativeID(), Prompt: p.Blocks()}, func() {
 			confirmed, ok := receipt.Confirm()
 			if !ok {
 				return

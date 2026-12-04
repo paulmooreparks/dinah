@@ -153,11 +153,17 @@ const { launch } = require('./lib/page');
     const builderKey = await p.evaluate(() => dinahWorkbench.key({ kind: 'chat-session', workspace: 'C:/Fixture', path: 'builder' }));
     const member = p.locator('[data-win="' + builderKey + '"]');
     await member.locator('.team-member-note').waitFor();
-    ok('a member keeps its message box, its toolbar and its approvals, with the note that its lead is copied', await member.locator('.composer-row').isVisible() && /is copied, with its answer/.test(await member.locator('.team-member-note').innerText()) && await member.locator('.composer-bar').isVisible() && await member.locator('[data-command="provider"]').count() > 0 && await member.locator('[data-view-id="context-hold"]').count() === 1);
+    const memberNote = member.locator('.team-member-note');
+    const expectedNote = 'This chat reports to Team Lead. Team Lead gets a copy of what you send here and its answer.';
+    ok('a member keeps its message box, its toolbar and its approvals, with the note that its lead is copied', await member.locator('.composer-row').isVisible() && await memberNote.innerText() === expectedNote && await member.locator('.composer-bar').isVisible() && await member.locator('[data-command="provider"]').count() > 0 && await member.locator('[data-view-id="context-hold"]').count() === 1);
     ok('the note about the lead is on the top bar beside Open Team, with no link of its own', await member.locator('.chat-team > .team-member-note').isVisible() && await member.locator('[data-view-id="composer"] .team-member-note').count() === 0 && await member.locator('.team-member-note a').count() === 0 && await member.locator('.chat-team-toolbar').getByRole('button', { name: 'Open Team', exact: true }).isVisible());
     ok('the note and the toolbar share one line', await member.evaluate(w => { const bar = w.querySelector('.chat-team-toolbar').getBoundingClientRect(), note = w.querySelector('.chat-team > .team-member-note').getBoundingClientRect(); return note.top < bar.bottom && bar.top < note.bottom && note.left >= bar.right - 1; }));
     ok('team bodies omit aggregates, and the title shows the lead\'s own state alone', await lead.locator('.team-aggregate').count() === 0 && await lead.locator('.team-stuck-chip').count() === 0 && await lead.locator('.chat-working-chip .chat-state').count() === 1);
     await t.shot('teams-member');
+    await p.setViewportSize({ width: 520, height: 900 });
+    ok('a narrow member note is clipped but retains its complete lead-specific tooltip', await memberNote.evaluate(el => el.scrollWidth > el.clientWidth && el.clientWidth > 0) && await memberNote.getAttribute('title') === expectedNote && await member.locator('.chat-team-toolbar').getByRole('button', { name: 'Open Team', exact: true }).isVisible());
+    await t.shot('teams-member-narrow');
+    await p.setViewportSize({ width: 1440, height: 1000 });
     // A member's Open Team opens its lead's team room with the room's draft kept, sending nothing.
     await p.evaluate(() => dinahBus.openGroup('team-room'));
     await group.locator('textarea').fill('Existing draft text');

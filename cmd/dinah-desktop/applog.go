@@ -106,22 +106,39 @@ func acpTracePath() string { return filepath.Join(logDir(), "acp-trace.log") }
 // level, which is error, warning, info or debug. The log never fails what it
 // records, so an entry that cannot be written is dropped.
 func logEntry(source, level, message string) {
+	logEntryPolicy(source, level, message, false)
+}
+
+// A startup stall must retain its stacks even when routine logging is disabled.
+func logStartupStall(message []byte) {
+	logEntryPolicy("startup", "error", string(message), true)
+}
+
+// Startup phases use the same buffered rotation and shutdown flush as the app
+// log. They remain available when routine information entries are disabled.
+func logStartupPhase(name string, elapsedMS float64) {
+	logEntryPolicy("startup", "info", fmt.Sprintf("phase=%s elapsedMs=%.3f", name, elapsedMS), true)
+}
+
+func logEntryPolicy(source, level, message string, mandatory bool) {
 	appLog.Lock()
 	defer appLog.Unlock()
-	switch appLog.level {
-	case LogAll, LogDebug:
-		if level == "debug" && appLog.level != LogDebug {
+	if !mandatory {
+		switch appLog.level {
+		case LogAll, LogDebug:
+			if level == "debug" && appLog.level != LogDebug {
+				return
+			}
+		case LogProblems, "":
+			if level == "debug" {
+				return
+			}
+			if level == "info" {
+				return
+			}
+		default:
 			return
 		}
-	case LogProblems, "":
-		if level == "debug" {
-			return
-		}
-		if level == "info" {
-			return
-		}
-	default:
-		return
 	}
 	if !logSource.MatchString(source) {
 		source = "core"

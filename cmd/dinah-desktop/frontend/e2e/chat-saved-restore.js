@@ -114,23 +114,30 @@ const { launch } = require('./lib/page');
     await page.waitForFunction(k => !pudlWindows.state().open.includes(k), dupKey);
     ok('a second window for the same chat closes, and the chat\'s window is in front', await page.evaluate(([a, b]) => pudlWindows.state().top === a && !pudlWindows.state().open.includes(b), [firstKey, dupKey]) &&
       (await page.locator('.win[data-win="' + firstKey + '"] .activity-row').count()) > 0);
-    // A chat restored behind another keeps its title and waits to be shown
-    // before building its saved conversation.
+    // A partly exposed restored chat keeps its title and paints its saved conversation
+    // without becoming the front window.
     const backKey = await page.evaluate(() => dinahWorkbench.key({ kind: 'chat-session', workspace: 'C:/Test', path: 'saved-one' }));
     await page.evaluate(k => dinahWorkbench.retitle(k, 'Config Reload Summary'), backKey);
     await page.waitForFunction(k => ((dinahUIState.get('dinah-window-titles') || {})[k] || {}).title === 'Config Reload Summary', backKey);
     ok('each open window\'s title is kept, for its markup when the layout is restored', true);
     await page.evaluate(() => dinahWorkbench.open({ kind: 'chat-session', workspace: 'C:/Test', path: 'saved-two' }));
-    const restoredURL = page.url();
-    await page.goto(restoredURL);
+    const restoredURL = new URL(page.url());
+    const nextKey = await page.evaluate(() => dinahWorkbench.key({ kind: 'chat-session', workspace: 'C:/Test', path: 'saved-two' }));
+    restoredURL.searchParams.set('p.' + backKey, 'floating:0.04,0.06,0.44,0.84');
+    restoredURL.searchParams.set('p.' + nextKey, 'floating:0.52,0.06,0.44,0.84');
+    await page.goto(restoredURL.href);
     await page.waitForFunction(() => window.dinahWorkbench && window.pudlApplets && window.pudlWindows);
     const back = await page.evaluate(k => ({ open: pudlWindows.state().open.includes(k), top: pudlWindows.state().top === k }), backKey);
     ok('the layout is restored with the chat behind another window', back.open && !back.top);
     await t.waitReady('ui-state');
     await page.evaluate(() => new Promise(resolve => requestIdleCallback(resolve)));
-    ok('the chat behind is not built until it is shown', await page.evaluate(k => {
+    await page.waitForFunction(k => {
       const w = document.querySelector('[data-win="' + CSS.escape(k) + '"]');
-      return !pudlApplets.started(k) && !w.querySelector('.activity-row');
+      return w && pudlApplets.started(k) && w.querySelector('.activity-row');
+    }, backKey);
+    ok('the exposed chat behind paints without being raised', await page.evaluate(k => {
+      const exposure = pudlWindows.visibility(k);
+      return exposure.ready && exposure.visible && pudlWindows.state().top !== k;
     }, backKey));
     await page.evaluate(k => pudlWindows.raise(k), backKey);
     await page.waitForFunction(k => pudlApplets.started(k), backKey, { timeout: 10000 });

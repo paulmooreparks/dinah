@@ -123,7 +123,7 @@ func TestSessionLifecycle(t *testing.T) {
 	if err := c.Call(ctx, "session/prompt", acp.PromptParams{SessionID: s.SessionID, Prompt: []acp.ContentBlock{{Type: "text", Text: "Hi"}}}, &r); err != nil {
 		t.Fatal(err)
 	}
-	if r.StopReason != "end_turn" || sentPrompt["model"] != "test" {
+	if r.StopReason != "end_turn" || sentPrompt["model"] != "test" || sentPrompt["summary"] != "auto" {
 		t.Fatalf("prompt %#v %#v", r, sentPrompt)
 	}
 	h.mu.Lock()

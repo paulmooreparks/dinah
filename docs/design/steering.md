@@ -1,8 +1,10 @@
 # Steering active chats
 
-Paul approved extending Claude's steering behavior to Codex, Ollama and Devin on 24 October 2026. This design follows the shared [Architectural Principles](C:/Users/paul/OneDrive/Documents/Architectural%20Principles.md).
+Paul approved extending Claude's steering behavior to Codex, Ollama and Devin on 24 October 2026. This design follows the shared [Architectural Principles](Architectural%20Principles.md).
 
 ## Shared behavior
+
+Provider capability checks use the current attachment's native session ID, as native steering delivery does. The stable Dinah chat ID remains the address for UI and ledger operations. Background observation and turn-end refresh also use the native session ID when calling the provider.
 
 Ordinary keyboard and implicit form submissions steer active work when the selected provider and model report support. Otherwise those submissions queue. The explicit Queue and Steer controls retain their named action. Hook delivery is eligible only after session binding, and attachments require a native delivery path.
 

@@ -1,5 +1,7 @@
 # Leads and Teams
 
+The current foundation delivery contract is [Addressed delivery and passive notices](../design/foundation-addressed-wake.md). It supersedes implicit engagement, lead and everyone wake rules below. Unaddressed group posts and automatic team copies remain passive; explicit action recipients, direct messages and targeted asks request work. Automatic copies reach only the lead as next-turn context. Explicit human-bound relay requests retain their existing route. The remaining text records the earlier design.
+
 Paul observed on 30 October 2026 that since the work moved to a lead with a team, he talks almost only to the lead chats (Dinah Architecture here, PUDL Architect elsewhere) and hardly ever to the chats that do the building, while those chats still send him messages he will probably never read, because each of them is a full chat window competing for his attention. A provider's subagent is the wrong answer, because it is transient and cannot be reopened, while the building chats carry days of context that has to survive restarts. This document proposes a team member: a chat that keeps everything a chat has, belongs to a lead, and reaches Paul only through that lead. Paul approved writing it the same day, and decided that he sees a team member's messages to him but that they are relayed through the lead, and that a team member can lead a team of its own. Nothing here is built.
 
 ## What a Team Member Is

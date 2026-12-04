@@ -49,7 +49,7 @@ func TestThePersonsExchangeWithAMemberIsOneCopyForTheLeadAlone(t *testing.T) {
 		var out []bus.Message
 		if err := a.busHost().With(func(b *bus.Bus) error {
 			var err error
-			out, _, err = b.Deliver(context.Background(), session, bus.DoorbellTurn)
+			out, _, err = b.Deliver(context.Background(), session, "UserPromptSubmit")
 			return err
 		}); err != nil {
 			t.Fatal(err)
@@ -85,8 +85,17 @@ func TestThePersonsExchangeWithAMemberIsOneCopyForTheLeadAlone(t *testing.T) {
 	if len(copies()) != 1 {
 		t.Fatal("the exchange was copied twice")
 	}
-	// The lead is given the copy; the member is given nothing of it.
-	if lead := given(leadBus); len(lead) != 1 || lead[0].ID != got[0].ID {
+	// The lead receives the passive copy only on an independently started turn.
+	if err := a.busHost().With(func(b *bus.Bus) error {
+		if n, _, err := b.Doorbell(context.Background(), leadBus); err != nil || n != 0 {
+			t.Fatalf("copy rang the lead: %d %v", n, err)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// The member receives no delivery or notice of its own exchange.
+	if lead := given(leadBus); len(lead) != 1 || lead[0].ID != got[0].ID || !lead[0].Notice || lead[0].Asked {
 		t.Fatalf("the lead was given %+v", lead)
 	}
 	for _, m := range given(memberBus) {

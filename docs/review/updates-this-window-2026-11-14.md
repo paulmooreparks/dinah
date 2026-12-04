@@ -1,6 +1,6 @@
 # Caller identity and closed Team admission
 
-The branch `frontend/updates-this-window` starts from master `393c763a`. It adds a visible caller label to Updates and preserves the existing closed-chat admission explanation in the Team Report and the lead's Members list. The Architectural Principles remain at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The branch `frontend/updates-this-window` starts from master `393c763a`. It adds a visible caller label to Updates and preserves the existing closed-chat admission explanation in the Team Report and the lead's Members list. The Architectural Principles remain at `Architectural Principles.md`.
 
 ## Decisions
 
@@ -15,7 +15,7 @@ No CSS, schema or backend field changed. The report's reason line retains ellips
 The following command ran from `cmd/dinah-desktop/frontend/e2e`, with `NODE_PATH` pointing to the existing development dependency tree:
 
 ```powershell
-./run.ps1 -Only settings-updates-current,settings-updates-installed,teams,team-toolbar,team-navigation -Jobs 1 -Out C:/Users/paul/AppData/Local/Temp/updates-this-window-20261114
+./run.ps1 -Only settings-updates-current,settings-updates-installed,teams,team-toolbar,team-navigation -Jobs 1 -Out <temp>/updates-this-window-20261114
 ```
 
 All five suites passed in 37 seconds, one at a time through the shared FIFO. The harness launches headless Edge. The retained `failures.txt` is empty. The run used synthetic service and Team responses, without a visible window, OS input or live messages.

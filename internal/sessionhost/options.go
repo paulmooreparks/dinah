@@ -94,9 +94,27 @@ func (o *Options) SetRecorded(id, option string, value json.RawMessage, capture 
 	if s == nil {
 		return nil, OptionChange{}, errors.New("that session is not open")
 	}
+	release := s.ReadNativeAttachment()
+	defer release()
 	s.configuration.Lock()
 	defer s.configuration.Unlock()
-	return o.setRecorded(s, option, value, "", capture)
+	return o.setRecorded(s, option, value, "", capture, true, false)
+}
+
+// SetInitial applies allocation-owned configuration before the first prompt.
+// The allocation owner must keep the conversation unavailable to turn admission.
+// Ordinary setters retain their readiness checks and deferred-option behavior.
+func (o *Options) SetInitial(id, option string, value json.RawMessage) ([]acp.ConfigOption, error) {
+	s := o.host.Conversation(id)
+	if s == nil {
+		return nil, errors.New("that session is not open")
+	}
+	release := s.ReadNativeAttachment()
+	defer release()
+	s.configuration.Lock()
+	defer s.configuration.Unlock()
+	opts, _, err := o.setRecorded(s, option, value, "", nil, false, true)
+	return opts, err
 }
 
 func (o *Options) RestoreRecorded(change OptionChange, capture func(OptionChange) error) ([]acp.ConfigOption, OptionChange, error) {
@@ -104,6 +122,8 @@ func (o *Options) RestoreRecorded(change OptionChange, capture func(OptionChange
 	if s == nil {
 		return nil, OptionChange{}, errors.New("that session is not open")
 	}
+	release := s.ReadNativeAttachment()
+	defer release()
 	s.configuration.Lock()
 	defer s.configuration.Unlock()
 	s.mu.Lock()
@@ -119,11 +139,14 @@ func (o *Options) RestoreRecorded(change OptionChange, capture func(OptionChange
 	if !change.Applied || change.Revision == "" || current != change.Revision || !SameOptionValue(value, change.To) {
 		return s.Options(), OptionChange{}, ErrOptionsChanged
 	}
-	return o.setRecorded(s, change.OptionID, change.From, change.Revision, capture)
+	return o.setRecorded(s, change.OptionID, change.From, change.Revision, capture, false, false)
 }
 
-func (o *Options) setRecorded(s *Conversation, option string, value json.RawMessage, expected string, capture func(OptionChange) error) ([]acp.ConfigOption, OptionChange, error) {
+func (o *Options) setRecorded(s *Conversation, option string, value json.RawMessage, expected string, capture func(OptionChange) error, allowDeferred, initial bool) ([]acp.ConfigOption, OptionChange, error) {
 	id := s.ID()
+	if o.host.Conversation(id) != s {
+		return nil, OptionChange{}, errors.New("that session is no longer open")
+	}
 	conn := o.host.Connection(s)
 	if conn == nil {
 		return nil, OptionChange{}, errors.New("that session is not open")
@@ -140,6 +163,14 @@ func (o *Options) setRecorded(s *Conversation, option string, value json.RawMess
 		return nil, OptionChange{}, fmt.Errorf("the agent does not offer that value for %s", opt.Name)
 	}
 	s.mu.Lock()
+	if initial && (s.activity.ReadyLocked() || s.turns.promptActive || s.activity.SupersededLocked() || s.details.configuring || s.details.RestoringLocked() || s.details.ReplayingLocked()) {
+		s.mu.Unlock()
+		return nil, OptionChange{}, ErrOptionBusy
+	}
+	if !initial && !s.activity.ReadyLocked() {
+		s.mu.Unlock()
+		return nil, OptionChange{}, errors.New("that session is not ready for provider settings")
+	}
 	if expected != "" && s.details.optionRevision != expected {
 		s.mu.Unlock()
 		return nil, OptionChange{}, ErrOptionsChanged
@@ -164,12 +195,31 @@ func (o *Options) setRecorded(s *Conversation, option string, value json.RawMess
 		s.mu.Unlock()
 		return nil, OptionChange{}, ErrOptionsChanged
 	}
+	if policy, ok := conn.(IdleConfigOptions); allowDeferred && !exclusive && ok && policy.ConfigOptionRequiresIdle(*opt) && s.activity.WorkingLocked() {
+		if s.pendingOptions == nil {
+			s.pendingOptions = map[string]pendingOption{}
+		}
+		if SameOptionValue(opt.CurrentValue, value) {
+			delete(s.pendingOptions, option)
+		} else {
+			s.pendingOptions[option] = pendingOption{value: append(json.RawMessage(nil), value...), attachment: s.attachment.Load(), connection: conn}
+		}
+		s.details.optionRevision = rand.Text()
+		s.mu.Unlock()
+		EmitOptions(o.host.Emit, s, nil)
+		return s.Options(), OptionChange{}, nil
+	}
 	if exclusive {
 		s.details.configuring = true
 	}
 	s.details.optionRevision = rand.Text()
 	change := OptionChange{SessionID: id, OptionID: option, From: append(json.RawMessage(nil), opt.CurrentValue...), To: append(json.RawMessage(nil), value...), Revision: s.details.optionRevision}
+	// Attachment replacement drains these calls before acquiring its writer.
+	// That leaves incoming provider notifications free to take read leases
+	// while the configuration request is waiting for its response.
+	s.beginProviderRunLocked()
 	s.mu.Unlock()
+	defer s.endProviderRun()
 	if exclusive {
 		defer func() {
 			s.mu.Lock()

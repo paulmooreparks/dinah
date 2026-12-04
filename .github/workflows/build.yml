@@ -471,7 +471,8 @@ jobs:
           mkdir -p ../out
           go build -trimpath -o ../out/dinah.exe ./cmd/dinah
           go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o ../out/dinah-desktop.exe ./cmd/dinah-desktop
-          cd ../out && 7z a "../dinah-${{ matrix.name }}.zip" dinah.exe dinah-desktop.exe
+          go build -trimpath -ldflags "-H windowsgui" -o ../out/dinah-mcp-relay.exe ./cmd/dinah-mcp-relay
+          cd ../out && 7z a "../dinah-${{ matrix.name }}.zip" dinah.exe dinah-desktop.exe dinah-mcp-relay.exe
 
       - name: Build for Linux
         if: matrix.goos == 'linux'
@@ -479,7 +480,8 @@ jobs:
           mkdir -p ../out
           CGO_ENABLED=0 go build -trimpath -o ../out/dinah ./cmd/dinah
           CGO_ENABLED=1 go build -trimpath -tags desktop,production,webkit2_41 -o ../out/dinah-desktop ./cmd/dinah-desktop
-          tar -C ../out -czf "../dinah-${{ matrix.name }}.tar.gz" dinah dinah-desktop
+          CGO_ENABLED=0 go build -trimpath -o ../out/dinah-mcp-relay ./cmd/dinah-mcp-relay
+          tar -C ../out -czf "../dinah-${{ matrix.name }}.tar.gz" dinah dinah-desktop dinah-mcp-relay
 
       - name: Build for macOS
         if: matrix.goos == 'darwin'
@@ -546,7 +548,7 @@ jobs:
 
           A Terminal test where Node starts but prints nothing on GitHub's runner remains under investigation. PowerShell 7.6 can crash when Ctrl+C arrives as a command ends. A program started at the instant a Terminal closes may keep running.
 
-          Each archive holds the command line, \`dinah\`, and the window, \`dinah-desktop\` (Dinah.app on macOS). Put them in \`~/.dinah/bin\` (\`%USERPROFILE%\\.dinah\\bin\` on Windows); on macOS, Dinah.app can go in Applications.
+          Each archive holds the thin MCP relay, the command line, \`dinah\`, and the window, \`dinah-desktop\` (Dinah.app on macOS, with the relay inside the bundle beside its executable). Put them in \`~/.dinah/bin\` (\`%USERPROFILE%\\.dinah\\bin\` on Windows); on macOS, Dinah.app can go in Applications.
 
           Linux needs GTK 3 and WebKitGTK 4.1: on Debian 12 or Ubuntu 22.04 and later, \`sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0\`.
 

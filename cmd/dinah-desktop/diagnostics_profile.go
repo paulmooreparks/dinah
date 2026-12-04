@@ -86,7 +86,7 @@ func diagnosticsProfileAction() (applet.Action, error) {
 	if err != nil {
 		return applet.Action{}, err
 	}
-	return applet.Action{Ref: "dinah.diagnostics/profile@1", Title: "Read Go Profile Summaries", Replay: "once", Capabilities: []string{"diagnostics.read"}, Description: "Read bounded heap allocation-site, mutex and block summaries, history residency estimates and page chat counters. No chat content, history load, forced GC or memory release. Profiles are sampled and add observation overhead; unsampled past contention and live Go type attribution are unavailable. An optional 10 to 120 second contention capture temporarily enables sampling and returns window deltas. If the requesting chat disconnects, sampling continues until the capture deadline. No timed CPU capture in this phase.", InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"top":{"type":"integer","minimum":1,"maximum":20},"maxChats":{"type":"integer","minimum":1,"maximum":256},"captureSeconds":{"type":"integer","minimum":10,"maximum":120}}}`), OutputSchema: schema}, nil
+	return applet.Action{Ref: "dinah.diagnostics/profile@1", Title: "Read Go Profile Summaries", Replay: "once", Capabilities: []string{"diagnostics.read"}, Description: "Read bounded heap allocation-site, mutex and block summaries, history residency estimates and page chat counters. No chat content, history load, forced GC or memory release. Profiles are sampled and add observation overhead; unsampled past contention and live Go type attribution are unavailable. An optional 10 to 120 second contention capture temporarily enables sampling and returns window deltas. If the requesting chat disconnects, sampling continues until the capture deadline. Heap sampleIndex selects live bytes (inuse, default) or cumulative allocated bytes (alloc), including during a contention capture. No timed CPU capture in this phase.", InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"sampleIndex":{"type":"string","enum":["inuse","alloc"]},"top":{"type":"integer","minimum":1,"maximum":20},"maxChats":{"type":"integer","minimum":1,"maximum":256},"captureSeconds":{"type":"integer","minimum":10,"maximum":120}}}`), OutputSchema: schema}, nil
 }
 func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (applet.Result, error) {
 	inv, ok := applet.InvocationFromContext(ctx)
@@ -100,9 +100,10 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 		return applet.Result{}, errors.New("profile identifier privacy is unavailable")
 	}
 	var args struct {
-		Top            int `json:"top"`
-		MaxChats       int `json:"maxChats"`
-		CaptureSeconds int `json:"captureSeconds"`
+		Top            int    `json:"top"`
+		SampleIndex    string `json:"sampleIndex"`
+		MaxChats       int    `json:"maxChats"`
+		CaptureSeconds int    `json:"captureSeconds"`
 	}
 	d := json.NewDecoder(strings.NewReader(input))
 	d.DisallowUnknownFields()
@@ -111,6 +112,9 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 	}
 	if d.Decode(new(any)) != io.EOF {
 		return applet.Result{}, errors.New("invalid profile request")
+	}
+	if args.SampleIndex != "" && args.SampleIndex != "inuse" && args.SampleIndex != "alloc" {
+		return applet.Result{}, errors.New("invalid sample index")
 	}
 	if args.Top == 0 {
 		args.Top = 10
@@ -126,9 +130,9 @@ func (a *App) executeDiagnosticProfile(ctx context.Context, input string) (apple
 	}
 	data := diagnosticprofile.Snapshot{}
 	if args.CaptureSeconds != 0 {
-		data = diagnosticprofile.Capture(ctx, args.Top, args.CaptureSeconds)
+		data = diagnosticprofile.CaptureWithSampleIndex(ctx, args.Top, args.CaptureSeconds, args.SampleIndex)
 	} else {
-		data = diagnosticprofile.Read(ctx, args.Top)
+		data = diagnosticprofile.ReadWithSampleIndex(ctx, args.Top, args.SampleIndex)
 	}
 	if ctx.Err() != nil {
 		return applet.Result{}, ctx.Err()

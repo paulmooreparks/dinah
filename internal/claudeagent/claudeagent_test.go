@@ -22,6 +22,10 @@ import (
 // ID "abc", and answers session/prompt after a session/update and a
 // permission request about the session it was asked about.
 func TestMain(m *testing.M) {
+	if mode := os.Getenv("CLAUDE_DISPATCH_FIXTURE"); mode != "" {
+		dispatchFixture(mode)
+		return
+	}
 	if os.Getenv("DRAWING_CLAUDE_CHILD") == "1" {
 		values := map[string]string{}
 		for _, key := range []string{"DIAGRAM_PICTURE_LEASE", "DIAGRAM_PICTURE_ENDPOINT", "DIAGRAM_PICTURE_WORKSPACE", "DIAGRAM_PICTURE_ROOT"} {

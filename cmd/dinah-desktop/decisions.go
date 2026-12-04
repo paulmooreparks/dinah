@@ -98,7 +98,7 @@ func (a *App) PreviewDecisionBroadcast(scope, text string) (bus.DecisionBroadcas
 	for _, c := range a.runtime.ConversationsLocked() {
 		info := c.Info()
 		if info.Working {
-			if id := a.settings.BusSessions[info.ID]; id != "" {
+			if id := a.chatRecipientLocked(info.ID); id != "" {
 				working = append(working, id)
 			}
 		}

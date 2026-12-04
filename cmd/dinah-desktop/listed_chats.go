@@ -71,6 +71,9 @@ func listingScopeKey(provider, workspace string) string {
 }
 
 func (a *App) beginListing(provider, workspace string) (uint64, error) {
+	if a.foundation != nil {
+		return 0, errors.New("native-history discovery is unavailable for foundation chats")
+	}
 	if provider == "" || !filepath.IsAbs(workspace) {
 		return 0, errors.New("listing needs a program and absolute workspace")
 	}
@@ -102,6 +105,9 @@ func (a *App) recordListedSessions(provider, workspace string, rows []acp.Sessio
 }
 
 func (a *App) finishListing(provider, workspace string, sequence uint64, rows []acp.SessionInfo, complete bool) error {
+	if a.foundation != nil {
+		return errors.New("native-history discovery is unavailable for foundation chats")
+	}
 	safe := make(map[string]listedChat)
 	for _, row := range rows {
 		if row.SessionID == "" || !layout.SamePath(row.Cwd, workspace) {
@@ -196,6 +202,9 @@ func (a *App) finishListing(provider, workspace string, sequence uint64, rows []
 // Runtime titles have separate provenance because an opened conversation may
 // already carry an effective title. They never overwrite a native listing title.
 func (a *App) captureRuntimeInventory() error {
+	if a.foundation != nil {
+		return nil
+	}
 	a.mu.Lock()
 	if a.startupErr != nil {
 		err := a.startupErr

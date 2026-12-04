@@ -1,11 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"studio/internal/foundation"
 )
 
 func stateTestWrite(t *testing.T, path, text string) {
@@ -110,9 +113,16 @@ func TestStateDirectoryRejectsChangedSourceAndSpecialPaths(t *testing.T) {
 }
 
 func TestStateDirectoryOverrideNeverMigrates(t *testing.T) {
-	previous := configOverride
+	previous, previousRoot, previousSelected := configOverride, applicationStateDir, foundationProfileSelected
 	configOverride = t.TempDir()
-	t.Cleanup(func() { configOverride = previous })
+	t.Cleanup(func() {
+		configOverride = previous
+		applicationStateDir = previousRoot
+		foundationProfileSelected = previousSelected
+	})
+	if err := foundation.InitFresh(context.Background(), configOverride); err != nil {
+		t.Fatal(err)
+	}
 	if err := initializeStateDirectory(); err != nil {
 		t.Fatal(err)
 	}

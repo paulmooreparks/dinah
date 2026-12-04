@@ -84,11 +84,13 @@ func (t *TurnIO) TakeTurnStoppable(ctx context.Context, stop <-chan struct{}, s 
 	t.mu.Unlock()
 	EmitSession(t.host.Emit, s)
 	EmitChat(t.host.Emit, s, EventSent, SentEvent(s.ID(), text, SentKind(&p, "asked"), p.Label(), p.Delivered()))
-	go func() {
+	// Rebinding replaces the runner's Prompt value. The caller retains its own
+	// value for reply waiting and cancellation; both share the locked reply.
+	go func(p Prompt) {
 		defer t.running.Done()
 		defer close(settled)
 		t.Run(s, &p)
-	}()
+	}(p)
 	submission.Release()
 	cancellationDone := make(chan struct{})
 	go func() {

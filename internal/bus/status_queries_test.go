@@ -80,7 +80,8 @@ DROP TRIGGER bus_pending_delivery_delete; DROP TRIGGER bus_pending_message_updat
 DROP TRIGGER bus_pending_message_insert; DROP TRIGGER bus_pending_message_delete;
 DROP TABLE bus_pending_deliveries; DROP TABLE bus_room_unread;
 DROP TABLE message_mentions; DROP TABLE bus_query_migrations;
-DROP INDEX messages_room_time; DROP INDEX deliveries_pending_status;`); err != nil {
+DROP INDEX messages_room_time; DROP INDEX deliveries_pending_status;
+PRAGMA user_version=0;`); err != nil {
 		t.Fatal(err)
 	}
 }

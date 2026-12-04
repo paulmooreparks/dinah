@@ -109,7 +109,7 @@ func (a *App) notifyWhenNeeded() bool {
 func (a *App) noticeQuestion(sessionID string, toolCall json.RawMessage) {
 	chat := ""
 	a.mu.Lock()
-	chat = a.settings.SessionTitles[sessionID]
+	chat = a.chatTitleLocked(sessionID)
 	s := a.runtime.ConversationLocked(sessionID)
 	a.mu.Unlock()
 	if chat == "" && s != nil {

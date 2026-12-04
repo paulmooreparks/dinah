@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 
@@ -24,6 +25,63 @@ func (a *App) setOptions(s *Session, opts []acp.ConfigOption) error {
 }
 
 func (a *App) saveSessionOptions(s *Session, opts []acp.ConfigOption, kept map[string]json.RawMessage) error {
+	if a.foundation != nil {
+		p, err := a.foundation.Session(context.Background(), s.ProviderSessionID())
+		if err != nil {
+			return err
+		}
+		values := map[string]json.RawMessage{}
+		if err = json.Unmarshal(p.Options, &values); err != nil {
+			return err
+		}
+		model := p.Model
+		for _, option := range opts {
+			v := option.CurrentValue
+			if prior, ok := kept[option.ID]; ok {
+				v = prior
+			}
+			if len(bytes.TrimSpace(v)) == 0 || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
+				continue
+			}
+			values[option.ID] = v
+			if option.Category == "model" || option.ID == "model" {
+				if err = json.Unmarshal(v, &model); err != nil {
+					return err
+				}
+			}
+		}
+		encoded, err := json.Marshal(values)
+		if err != nil {
+			return err
+		}
+		if err = a.foundation.SetSessionOptions(context.Background(), s.ID(), p.ID, model, encoded); err != nil {
+			return err
+		}
+		err = a.updateSettings(func(updated *Settings) error {
+			if len(opts) == 0 {
+				return errSettingsUnchanged
+			}
+			if providers.For(s.Provider()).OwnPreferences {
+				if sameJSON(updated.ProviderCatalogs[s.Provider()], opts) {
+					return errSettingsUnchanged
+				}
+				if updated.ProviderCatalogs == nil {
+					updated.ProviderCatalogs = map[string][]acp.ConfigOption{}
+				}
+				updated.ProviderCatalogs[s.Provider()] = opts
+			} else {
+				if sameJSON(updated.Catalog, opts) {
+					return errSettingsUnchanged
+				}
+				updated.Catalog = opts
+			}
+			return nil
+		})
+		if errors.Is(err, errSettingsUnchanged) {
+			return nil
+		}
+		return err
+	}
 	saveErr := a.updateSettings(func(updated *Settings) error {
 		if updated.SessionProviders == nil {
 			updated.SessionProviders = map[string]string{}
@@ -32,7 +90,7 @@ func (a *App) saveSessionOptions(s *Session, opts []acp.ConfigOption, kept map[s
 		if updated.SessionOptions == nil {
 			updated.SessionOptions = map[string]map[string]json.RawMessage{}
 		}
-		values := copyPreferenceValues(a.settings.SessionOptions[s.ID()])
+		values := copyPreferenceValues(a.chatOptionsLocked(s.ID()))
 		for _, option := range opts {
 			if from, ok := kept[option.ID]; ok {
 				values[option.ID] = append(json.RawMessage(nil), from...)
@@ -53,7 +111,7 @@ func (a *App) saveSessionOptions(s *Session, opts []acp.ConfigOption, kept map[s
 		}
 		// Reopening a chat usually changes nothing here, and the settings
 		// file is large, so it is written only when something did.
-		same := a.settings.SessionProviders[s.ID()] == updated.SessionProviders[s.ID()] && sameJSON(a.settings.SessionOptions[s.ID()], values) &&
+		same := a.chatProviderLocked(s.ID()) == updated.SessionProviders[s.ID()] && sameJSON(a.chatOptionsLocked(s.ID()), values) &&
 			sameJSON(a.settings.Catalog, updated.Catalog) && sameJSON(a.settings.ProviderCatalogs, updated.ProviderCatalogs)
 		if same {
 			return errSettingsUnchanged
@@ -83,8 +141,24 @@ func (a *App) SessionOptions(id string) []acp.ConfigOption {
 	return s.Options()
 }
 
-// SetSessionOption changes one of a session's options now, and remembers it
-// for that session. The protocol lets this happen while the agent is working.
+// SessionOptionState reads active and next-turn choices in one versioned snapshot.
+func (a *App) SessionOptionState(id string) map[string]any {
+	if s := a.session(id); s != nil {
+		return s.OptionState()
+	}
+	return map[string]any{"sessionId": id, "options": []acp.ConfigOption{}, "pending": map[string]json.RawMessage{}}
+}
+
+// SessionPendingOptions returns the choices held for the next turn.
+func (a *App) SessionPendingOptions(id string) map[string]json.RawMessage {
+	if s := a.session(id); s != nil {
+		return s.PendingOptions()
+	}
+	return map[string]json.RawMessage{}
+}
+
+// SetSessionOption changes an option or holds it until the running turn ends
+// when the connection's adapter requires idle configuration.
 func (a *App) SetSessionOption(id, option string, value json.RawMessage) ([]acp.ConfigOption, error) {
 	return a.optionService().Set(id, option, value)
 }

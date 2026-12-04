@@ -19,7 +19,7 @@ import (
 // Since 18 November 2026 an exchange makes one copy, posted when the member's
 // turn on it has ended, with what the person wrote and the member's answer
 // together, and only the lead receives it: the member and the rest of the
-// team are given neither the copy nor a notice of it (bus.SendOnlyToRecipients),
+// team are given neither the copy nor a notice of it (bus.SendPassiveToRecipients),
 // though it stays in the team room for the person to read. Until then the
 // person's message and the answer were two copies, and every member of the
 // team room, the member whose exchange it was among them, was given a notice
@@ -115,7 +115,7 @@ func (a *App) copyAnswerToLead(s *Session) {
 		}
 	}
 	err = a.busHost().With(func(b *bus.Bus) error {
-		_, err := b.SendOnlyToRecipients(context.Background(), bus.Sender{}, "#"+pending.group, leadCopyText(pending, b.PersonName(), parts), []string{pending.lead})
+		_, err := b.SendPassiveToRecipients(context.Background(), bus.Sender{}, "#"+pending.group, leadCopyText(pending, b.PersonName(), parts), []string{pending.lead})
 		return err
 	})
 	if err != nil {

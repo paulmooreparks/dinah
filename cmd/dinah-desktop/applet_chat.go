@@ -52,7 +52,7 @@ func (a *App) chatAppletBundle() (applet.Bundle, error) {
 	directoryInput := json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"name":{"type":"string","maxLength":512},"workspace":{"type":"string","maxLength":512},"limit":{"type":"integer","minimum":1,"maximum":100}}}`)
 	findInput := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["name"],"properties":{"name":{"type":"string","minLength":1,"maxLength":512},"workspace":{"type":"string","maxLength":512},"limit":{"type":"integer","minimum":1,"maximum":100}}}`)
 	directoryOutput := json.RawMessage(`{"type":"object","additionalProperties":false,"required":["chats","truncated","coverage","match"],"properties":{"chats":{"type":"array","items":{"type":"object"}},"truncated":{"type":"boolean"},"coverage":{"const":"open-application"},"match":{"enum":["unique","ambiguous","not-found"]}}}`)
-	manifest := applet.Manifest{ID: "dinah.chat", Version: "1.5.0", APIVersion: 1, Title: "Chat", Description: "Find and ask chats across the application's workspaces, open or closed. Prompt history remains scoped to the calling workspace.", Actions: []applet.Action{
+	manifest := applet.Manifest{ID: "dinah.chat", Version: "1.6.0", APIVersion: 1, Title: "Chat", Description: "Find and ask chats across the application's workspaces, open or closed. Prompt history remains scoped to the calling workspace.", Actions: []applet.Action{
 		{Ref: chatDirectoryAction, Title: "List Chats Across Workspaces", Description: "List the chats this running application knows across its workspaces, open or closed, with titles, workspace labels, session IDs and each chat's state: open, open-in-background (opened without a window for a message) or closed. Open chats come first. An untitled chat is listed as \"Untitled Chat in\" its workspace. Optionally filter by name and workspace name or ID. Does not connect agents or read their conversation history.", InputSchema: directoryInput, OutputSchema: directoryOutput, Capabilities: []string{"chat.read"}, Replay: "pure"},
 		{Ref: chatFindAction, Title: "Find a Chat by Name", Description: "Find a chat by its title across all workspaces in this running application, open or closed. Exact titles take precedence over partial matches. Returns unique, ambiguous or not-found with workspace labels, session IDs and states. For ambiguous names, clarify the workspace or target; never guess. Use the returned sessionId with dinah.chat/ask@2, which can ask a closed chat too.", InputSchema: findInput, OutputSchema: directoryOutput, Capabilities: []string{"chat.read"}, Replay: "pure"},
 		{Ref: chatListAction, Title: "List Open Chats", Description: "List chats known to this running application in the calling workspace. This does not connect to an agent or load remote chat history.", InputSchema: input, OutputSchema: listOutput, Capabilities: []string{"chat.read"}, Replay: "pure"},
@@ -61,6 +61,8 @@ func (a *App) chatAppletBundle() (applet.Bundle, error) {
 		{Ref: chatAskAction, Title: "Ask Another Chat", Description: "Ask another chat across this application's workspaces asynchronously, open or closed. Find its session ID with dinah.chat/find@1 when given a name. The question travels over the bus as a message that expects an answer: a closed chat is opened in the background to answer it. Invoke once, then continue independent work or end your turn. The returned invocation ID is a receipt. " + product.Name + " automatically delivers the reply or failure as a later prompt, immediately when idle, as steering when supported while busy, or after your active turn otherwise. Do not poll, sleep or repeat the question, and do not also send it with the bus's tools. A busy recipient receives steering when supported; otherwise it receives the question after its turn. A chat cannot ask itself or ask another chat while answering a question.", InputSchema: askInput, OutputSchema: askOutput, Capabilities: []string{"chat.ask"}, Replay: "once"},
 	}}
 	handlers := map[string]applet.Handler{}
+	manifest.Actions = append(manifest.Actions, handoffAppletAction())
+	handlers[handoffReadAction] = a.readHandoffApplet
 	handlers[chatDirectoryAction] = a.chatDirectoryHandler(false)
 	handlers[chatFindAction] = a.chatDirectoryHandler(true)
 	handlers[chatListAction] = func(ctx context.Context, input string) (applet.Result, error) {
@@ -75,7 +77,7 @@ func (a *App) chatAppletBundle() (applet.Bundle, error) {
 			if layout.SamePath(s.Cwd(), ws) && !a.hidden(s.ID()) {
 				info := s.Info()
 				info.Cwd, info.Queued = "", nil
-				if title := a.settings.SessionTitles[s.ID()]; title != "" {
+				if title := a.chatTitleLocked(s.ID()); title != "" {
 					info.Title = title
 				}
 				list = append(list, info)
@@ -148,6 +150,19 @@ func (a *App) chatAppletBundle() (applet.Bundle, error) {
 		title := target.Title
 		progress := &sessionhost.AskProgress{}
 		ctx = sessionhost.WithAskProgress(ctx, progress)
+		if a.foundation != nil {
+			ctx = sessionhost.WithReplyBudget(ctx, func(reason string) (int64, error) {
+				size := int64(len(`{"reply":"","sessionId":"","stopReason":"","title":""}`))
+				for _, value := range []string{target.SessionID, title, reason} {
+					n, err := sessionhost.JSONStringContentBytes(value, int64(applet.MaxJSONBytes)-size)
+					if err != nil {
+						return 0, err
+					}
+					size += n
+				}
+				return int64(applet.MaxJSONBytes) - size, nil
+			})
+		}
 		applet.SetDeadlineNotice(ctx, func() string { return progress.DeadlineText(title) })
 		if !a.beginAsk(caller.ID(), target.SessionID) {
 			return applet.Result{}, fmt.Errorf("the chat %q is itself waiting, directly or through other chats, for an answer from this chat, so both would wait for ever; answer from what you know, or ask again after this turn", title)
@@ -166,8 +181,11 @@ func (a *App) chatAppletBundle() (applet.Bundle, error) {
 	// read differs: its caller reads it with applet_status, and Dinah does
 	// not deliver it (chat_delivery.go).
 	handlers[legacyChatAskAction] = handlers[chatAskAction]
-	sources := map[string][]byte{"applet_chat.go": chatAppletSource, "applet_workspace.go": workspaceAppletSource, "history.go": chatHistorySource, "session.go": chatSessionSource, "chat_delivery.go": chatDeliverySource, "steers.go": chatSteeringSource, "bus_chats.go": chatBusSource, "chat_directory.go": chatDirectorySource, "chat_ask.go": chatAskSource, "bus_wake.go": chatWakeSource, "bushost/scheduler.go": bushost.SchedulerSource, "bushost/service.go": bushost.ServiceSource, "sessionhost/bus_results.go": sessionhost.BusResultsSource, "sessionhost/bus_delivery.go": sessionhost.BusDeliverySource, "sessionhost/bus_chats.go": sessionhost.BusChatsSource, "sessionhost/values.go": sessionhost.ValuesSource, "sessionhost/transcript.go": sessionhost.TranscriptSource, "sessionhost/handoff.go": sessionhost.HandoffSource, "sessionhost/continuation.go": sessionhost.ContinuationSource, "sessionhost/transcript_capture.go": sessionhost.TranscriptCaptureSource, "sessionhost/copies.go": sessionhost.CopiesSource, "sessionhost/prompt.go": sessionhost.PromptSource, "sessionhost/turns.go": sessionhost.TurnsSource, "sessionhost/details.go": sessionhost.DetailsSource, "sessionhost/updates.go": sessionhost.UpdatesSource, "sessionhost/background.go": sessionhost.BackgroundSource, "sessionhost/subagents.go": sessionhost.SubagentsSource, "sessionhost/subagent_service.go": sessionhost.SubagentServiceSource, "sessionhost/history.go": sessionhost.HistorySource, "sessionhost/links.go": sessionhost.LinksSource, "sessionhost/conversation.go": sessionhost.ConversationSource, "sessionhost/conversation_ops.go": sessionhost.ConversationOpsSource, "sessionhost/conversation_state.go": sessionhost.ConversationStateSource, "sessionhost/runtime.go": sessionhost.RuntimeSource, "sessionhost/turn_io.go": sessionhost.TurnIOSource, "sessionhost/steering_io.go": sessionhost.SteeringIOSource, "sessionhost/turn_format.go": sessionhost.TurnFormatSource, "sessionhost/journal.go": sessionhost.JournalSource, "sessionhost/options.go": sessionhost.OptionsSource, "sessionhost/session_lifecycle.go": sessionhost.SessionLifecycleSource, "sessionhost/closed_sessions.go": sessionhost.ClosedSessionsSource, "sessionhost/option_restore.go": sessionhost.OptionRestoreSource, "sessionhost/option_substitutions.go": sessionhost.OptionSubstitutionsSource, "sessionhost/permissions.go": sessionhost.PermissionsSource, "sessionhost/steering_ledger.go": sessionhost.SteeringLedgerSource, "sessionhost/handler.go": sessionhost.HandlerSource, "sessionhost/handler_updates.go": sessionhost.HandlerUpdatesSource, "sessionhost/lifecycle.go": sessionhost.LifecycleSource, "sessionhost/provider.go": sessionhost.ProviderSource, "sessionhost/activity.go": sessionhost.ActivitySource, "sessionhost/chat_events.go": sessionhost.ChatEventsSource}
+	sources := map[string][]byte{"sessionhost/provider_binding.go": sessionhost.ProviderBindingSource, "sessionhost/foundation_capture.go": sessionhost.FoundationCaptureSource, "sessionhost/foundation_reply.go": sessionhost.FoundationReplySource, "applet_chat.go": chatAppletSource, "applet_workspace.go": workspaceAppletSource, "history.go": chatHistorySource, "session.go": chatSessionSource, "chat_delivery.go": chatDeliverySource, "steers.go": chatSteeringSource, "bus_chats.go": chatBusSource, "chat_directory.go": chatDirectorySource, "chat_ask.go": chatAskSource, "bus_wake.go": chatWakeSource, "bushost/scheduler.go": bushost.SchedulerSource, "bushost/service.go": bushost.ServiceSource, "sessionhost/bus_results.go": sessionhost.BusResultsSource, "sessionhost/bus_delivery.go": sessionhost.BusDeliverySource, "sessionhost/bus_chats.go": sessionhost.BusChatsSource, "sessionhost/values.go": sessionhost.ValuesSource, "sessionhost/transcript.go": sessionhost.TranscriptSource, "sessionhost/handoff.go": sessionhost.HandoffSource, "sessionhost/continuation.go": sessionhost.ContinuationSource, "sessionhost/transcript_capture.go": sessionhost.TranscriptCaptureSource, "sessionhost/copies.go": sessionhost.CopiesSource, "sessionhost/prompt.go": sessionhost.PromptSource, "sessionhost/turns.go": sessionhost.TurnsSource, "sessionhost/details.go": sessionhost.DetailsSource, "sessionhost/updates.go": sessionhost.UpdatesSource, "sessionhost/background.go": sessionhost.BackgroundSource, "sessionhost/subagents.go": sessionhost.SubagentsSource, "sessionhost/subagent_service.go": sessionhost.SubagentServiceSource, "sessionhost/history.go": sessionhost.HistorySource, "sessionhost/links.go": sessionhost.LinksSource, "sessionhost/conversation.go": sessionhost.ConversationSource, "sessionhost/conversation_ops.go": sessionhost.ConversationOpsSource, "sessionhost/conversation_state.go": sessionhost.ConversationStateSource, "sessionhost/runtime.go": sessionhost.RuntimeSource, "sessionhost/turn_io.go": sessionhost.TurnIOSource, "sessionhost/steering_io.go": sessionhost.SteeringIOSource, "sessionhost/turn_format.go": sessionhost.TurnFormatSource, "sessionhost/journal.go": sessionhost.JournalSource, "sessionhost/options.go": sessionhost.OptionsSource, "sessionhost/session_lifecycle.go": sessionhost.SessionLifecycleSource, "sessionhost/closed_sessions.go": sessionhost.ClosedSessionsSource, "sessionhost/option_restore.go": sessionhost.OptionRestoreSource, "sessionhost/option_substitutions.go": sessionhost.OptionSubstitutionsSource, "sessionhost/permissions.go": sessionhost.PermissionsSource, "sessionhost/steering_ledger.go": sessionhost.SteeringLedgerSource, "sessionhost/handler.go": sessionhost.HandlerSource, "sessionhost/handler_updates.go": sessionhost.HandlerUpdatesSource, "sessionhost/lifecycle.go": sessionhost.LifecycleSource, "sessionhost/provider.go": sessionhost.ProviderSource, "sessionhost/activity.go": sessionhost.ActivitySource, "sessionhost/chat_events.go": sessionhost.ChatEventsSource}
 	sources["applet/deadline_notice.go"] = applet.DeadlineNoticeSource
+	for name, source := range handoffAppletSources() {
+		sources[name] = source
+	}
 	for name, source := range sessionWiringDigestSources {
 		sources[name] = source
 	}
@@ -242,7 +260,7 @@ func (a *App) chatTitle(s *Session) string {
 // it, else its agent's title, or "" when it has neither.
 func (a *App) shownTitle(s *Session) string {
 	a.mu.Lock()
-	title := a.settings.SessionTitles[s.ID()]
+	title := a.chatTitleLocked(s.ID())
 	a.mu.Unlock()
 	if title != "" {
 		return title

@@ -6,11 +6,11 @@ The guide covers Decisions, broadcasts, Pause Chats and Restart, kept attention 
 
 Keyboard Shortcuts now includes the new View commands without assigning new key combinations. Its Keys For list also describes the Decisions buttons, the application menu's restart choices, and the Settings controls for background chats, updates and agent-settings repair. The existing Notifications key remains Ctrl+Shift+I. The new rows describe existing menu or button access and change no command dispatch or feature operation.
 
-The new guide uses static markup in index.html and a small help-content.js module. No backend, service, Decisions layout, update logic or restart logic changes on this branch. The Architectural Principles remain at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The new guide uses static markup in index.html and a small help-content.js module. No backend, service, Decisions layout, update logic or restart logic changes on this branch. The Architectural Principles remain at `Architectural Principles.md`.
 
 ## Verification
 
-Source commit `4e8e28f5` passed both affected headless suites under the shared FIFO. The command was `./cmd/dinah-desktop/frontend/e2e/run.ps1 -Only keyboard,help-new-work -Jobs 1 -Out C:/Users/paul/AppData/Local/Temp/help-new-work-20261114`, with NODE_PATH pointing to the main checkout's existing test dependencies. Both suites passed on their first run, with no page errors; the runner exited zero after nine seconds of execution. The preceding wait was for other team tests in the FIFO. The artifact folder's failures.txt is empty.
+Source commit `4e8e28f5` passed both affected headless suites under the shared FIFO. The command was `./cmd/dinah-desktop/frontend/e2e/run.ps1 -Only keyboard,help-new-work -Jobs 1 -Out <temp>/help-new-work-20261114`, with NODE_PATH pointing to the main checkout's existing test dependencies. Both suites passed on their first run, with no page errors; the runner exited zero after nine seconds of execution. The preceding wait was for other team tests in the FIFO. The artifact folder's failures.txt is empty.
 
 The guide suite checks Help menu access, an address that survives reload, a single guide window and absence of feature-operation calls while reading help. The keyboard suite checks the new command reference rows alongside its existing keyboard and menu coverage. ESLint passed for help-content.js. UTF-8, JavaScript syntax, added-text checks for the prohibited dash character, and git diff --check passed. No full browser or Go suite ran because feature behavior and backend code are unchanged.
 

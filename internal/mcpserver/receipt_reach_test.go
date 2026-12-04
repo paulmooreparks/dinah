@@ -43,8 +43,8 @@ func TestTheReceiptSaysWhomAPostWokeAndWhenAChatCannotBeWoken(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := receipt(m); !strings.Contains(got, "woke the members active in the group lately: Docs Pass") {
-		t.Fatalf("an engaged member's receipt: %s", got)
+	if got := receipt(m); !strings.Contains(got, "Saved as a passive notice and woke nobody") {
+		t.Fatalf("a passive post's receipt: %s", got)
 	}
 	m, err = b.SendMentioning(ctx, bus.Sender{Session: &lead}, "#"+g.Name, "For Docs", nil, 0, []string{docs.ID})
 	if err != nil {
@@ -52,6 +52,9 @@ func TestTheReceiptSaysWhomAPostWokeAndWhenAChatCannotBeWoken(t *testing.T) {
 	}
 	if got := receipt(m); strings.Contains(got, "named nobody") {
 		t.Fatalf("an addressed post's receipt: %s", got)
+	}
+	if got := receipt(m); !strings.Contains(got, "Requests a turn from Docs Pass.") {
+		t.Fatalf("addressed receipt omitted its recipient: %s", got)
 	}
 	m, err = b.Send(ctx, bus.Sender{Session: &lead}, "Old Port", "Are you there?", nil, 0)
 	if err != nil {
@@ -112,8 +115,12 @@ func TestTheReceiptSaysWhenADeliveryIsHeld(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := receipt(m)
-	if !strings.Contains(got, "these have a held delivery: Docs Pass, Test Pass.") || strings.Contains(got, "Free Chat") {
+	_, heldText, hasHeld := strings.Cut(got, "Of the members it wakes, ")
+	if !hasHeld || !strings.Contains(heldText, "these have a held delivery: Docs Pass, Test Pass.") || strings.Contains(heldText, "Free Chat") {
 		t.Fatalf("a group post's receipt: %s", got)
+	}
+	if !strings.Contains(got, "Requests a turn from Docs Pass, Free Chat, Test Pass.") {
+		t.Fatalf("the request list omitted an eligible group member: %s", got)
 	}
 	m, err = b.SendMentioning(ctx, bus.Sender{Session: &lead}, "#"+g.Name, "Just the free one", nil, 0, []string{free.ID})
 	if err != nil {

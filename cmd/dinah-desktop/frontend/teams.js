@@ -84,8 +84,8 @@
   }
   // Folding changes only presentation. Original rows retain their message and
   // tool data, which the session export reads even when the rows are hidden.
-  function foldTraffic(activity, group) {
-    var log = activity.querySelector('.run-log:not(.subagent-log)');
+  function foldTraffic(activity, group, log) {
+    log = log || activity.querySelector('.run-log:not(.subagent-log)');
     if (!log) return;
     var runs = [], run = null;
     Array.from(log.children).forEach(function (li) {
@@ -344,8 +344,7 @@
       showSection();
       memberNote.tabIndex = -1;
       if (lead) {
-        var room = window.dinahBus && (window.dinahBus.overview().rooms || []).find(function (r) { return r.name === lead.group; });
-        memberNote.appendChild(node('span', null, 'This chat reports to ' + lead.title + '. What you send here is copied, with its answer, to ' + (room ? room.title : lead.title + "'s team room") + '.'));
+        memberNote.appendChild(node('span', null, 'This chat reports to ' + lead.title + '. ' + lead.title + ' gets a copy of what you send here and its answer.'));
       }
       if (relationError || !relationKnown) {
         memberNote.appendChild(node('span', null, (lead ? ' ' : '') + (relationError || 'Checking team membership…')));
@@ -404,6 +403,7 @@
         else if (s && Object.prototype.hasOwnProperty.call(s.info, 'lead') && JSON.stringify(s.info.lead) !== infoLeadSignature) { infoLeadSignature = JSON.stringify(s.info.lead); relationEpoch++; if (s.info.lead || !api().ChatLead) setLead(s.info.lead); else read(); }
         if (waitsForOpen && s && !s.loading && !s.restoring) { waitsForOpen = false; read(); }
       },
+      prepareTraffic: function (log) { foldTraffic(activity, current && current.group, log); },
       isMember: member,
       isPending: function () { return !!id && !relationKnown; },
       focus: function () { (memberNote.querySelector('button') || memberNote).focus(); },

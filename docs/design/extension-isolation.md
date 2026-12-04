@@ -1,6 +1,6 @@
 # Extension isolation proposal
 
-Paul requested this design in message 3327. It proposes an isolation boundary for extension code and records the migration costs. It authorizes no sandbox implementation. The [Architectural Principles](C:/Users/paul/OneDrive/Documents/Architectural%20Principles.md) apply.
+Paul requested this design in message 3327. It proposes an isolation boundary for extension code and records the migration costs. It authorizes no sandbox implementation. The [Architectural Principles](Architectural%20Principles.md) apply.
 
 ## Current authority
 

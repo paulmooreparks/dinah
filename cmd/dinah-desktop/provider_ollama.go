@@ -21,9 +21,10 @@ import (
 
 func init() {
 	registerProviderModule("ollama", providerModule{
-		FileReadScope: ollamaFileFolderList,
-		Info:          func(_ *App, p *AgentProviderInfo, _ []string, _ *agents.Scope) { ollamaInfo(p) },
-		Adapter:       ollamaAdapter,
+		FileReadScope:         ollamaFileFolderList,
+		HandoffReadUnattended: func(s Settings) bool { return s.Approvals == ApprovalsAll },
+		Info:                  func(_ *App, p *AgentProviderInfo, _ []string, _ *agents.Scope) { ollamaInfo(p) },
+		Adapter:               ollamaAdapter,
 		// The choices are Settings > Agents' own, in its order and words.
 		Asking: &askingModule{
 			Choices: []SetupChoice{{ollamaagent.ApprovalsChat, "Once in Each Chat"}, {ollamaagent.ApprovalsEvery, "Every Command"}, {ollamaagent.ApprovalsNone, "Never"}, {ollamaagent.ApprovalsAll, "Approve Everything"}},

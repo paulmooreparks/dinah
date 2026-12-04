@@ -18,13 +18,13 @@ func TestGroupReferencesNeverChangeWhoReceivesAMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	everyone, err := a.BusGroupReach(g.Name, nil)
-	if err != nil || len(everyone.Reach) != 2 {
+	everyone, err := a.BusGroupReach(g.Name, []string{"everyone"})
+	if err != nil || !everyone.Everyone || everyone.Reason != "explicit" || len(everyone.Reach) != 2 {
 		t.Fatalf("reach %+v %v", everyone, err)
 	}
 	var beta string
 	for _, m := range everyone.Reach {
-		if m.ID != s.ID() {
+		if m.ID != s.BusID() {
 			beta = m.ID
 		}
 	}

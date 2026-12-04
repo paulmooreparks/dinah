@@ -45,7 +45,7 @@ func TestSessionLifecycleNewPublicationAndRollbackOrder(t *testing.T) {
 				Live:       func(string) (Connection, acp.InitializeResult, error) { return conn, acp.InitializeResult{}, nil },
 				Defaults:   func(string) map[string]json.RawMessage { return nil },
 				NewChannel: func(Connection, string) (ChannelCapability, []any, error) { return ch, nil, nil }, ManagedServers: func() ([]any, error) { return nil, nil },
-				BusSessionID: func(string) string { return "bus" }, WithBusServer: func(_ string, _ string, _ string, servers []any) []any { return servers },
+				BusSessionID: func(string) string { return "bus" }, WithBusServer: func(_ ChannelCapability, _ string, _ string, _ string, servers []any) []any { return servers },
 				ConfigureServers: func(cap ChannelCapability, provider, workspace string, servers []any) ([]any, error) {
 					if cap != ch || provider != "codex" || workspace == "" {
 						t.Fatal("wrong shell launch scope")
@@ -167,8 +167,8 @@ func TestAdoptingANewSessionUsesTheChatsBusIdentityAndNeverEndsIt(t *testing.T) 
 				Defaults:   func(string) map[string]json.RawMessage { return nil },
 				NewChannel: func(Connection, string) (ChannelCapability, []any, error) { return ch, nil, nil }, ManagedServers: func() ([]any, error) { return nil, nil },
 				BusSessionID:  func(string) string { order = append(order, "made"); return "fresh" },
-				WithBusServer: func(string, string, string, []any) []any { order = append(order, "served-fresh"); return nil },
-				AdoptBusServer: func(id, _ string, servers []any) ([]any, error) {
+				WithBusServer: func(ChannelCapability, string, string, string, []any) []any { order = append(order, "served-fresh"); return nil },
+				AdoptBusServer: func(_ ChannelCapability, id, _ string, servers []any) ([]any, error) {
 					order = append(order, "adopt-"+id)
 					if mode == "register" {
 						return nil, failure

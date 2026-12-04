@@ -45,6 +45,8 @@ var usage = strings.NewReplacer(
 
   {cmd} install        copy this binary to the one place Claude Code runs it
                        from (use "go run ./cmd/dinah install")
+  {cmd} foundation-upgrade --profile ABSOLUTE-PATH --confirmed-offline
+                       upgrade local metadata after all profile writers close
   {cmd} setup          print what to add to Claude Code to join the bus
   {cmd} serve          serve {name} and open it in the browser ({window}
                        is the {name} window, which serves it itself)
@@ -130,6 +132,8 @@ func main() {
 		err = packageCommand(os.Args[2:], os.Stdout)
 	case "install":
 		err = install()
+	case "foundation-upgrade":
+		err = foundationUpgrade(ctx, os.Args[2:], os.Stdout, foundationUpgradeDeps{})
 	case "setup":
 		err = printHookSetup()
 	case "completion":
@@ -151,7 +155,7 @@ func main() {
 }
 
 // commands are the first arguments completion offers.
-var commands = []string{"ext", "workspace", "package", "install", "setup", "serve", "open", "send", "claude", "codex", "mcp", "hook", "completion", "version", "identity", "help"}
+var commands = []string{"ext", "workspace", "package", "install", "foundation-upgrade", "setup", "serve", "open", "send", "claude", "codex", "mcp", "hook", "completion", "version", "identity", "help"}
 
 // completion prints a PowerShell script that registers a completer for
 // dinah's commands, through PowerShell's documented Register-ArgumentCompleter.
@@ -320,6 +324,24 @@ func install() error {
 		return fmt.Errorf("building the %s window: %w", product.Name, err)
 	}
 	dst := filepath.Join(dir, programs.FileName(product.WindowProgram))
+	// The relay program is installed beside the window program, so that the
+	// window registers it as the helper of its chats (cmd/dinah-desktop/relay_bus.go).
+	// Both are built here, by the same toolchain, and installed together.
+	if product.RelayProgram != "" {
+		relay := filepath.Join(tmp, programs.FileName(product.RelayProgram))
+		args := []string{"build", "-trimpath", "-o", relay}
+		if runtime.GOOS == "windows" {
+			args = append(args, "-ldflags", "-H windowsgui")
+		}
+		build := exec.Command("go", append(args, "./cmd/dinah-mcp-relay")...)
+		build.Env = append(os.Environ(), "CGO_ENABLED=0")
+		build.Stdout, build.Stderr = os.Stdout, os.Stderr
+		if err := build.Run(); err != nil {
+			return fmt.Errorf("building the %s relay program: %w", product.Name, err)
+		}
+		list = append(list, installProgram{relay, filepath.Join(dir, programs.FileName(product.RelayProgram))})
+	}
+	// The window is watched for updates, so place its relay first.
 	list = append(list, installProgram{built, dst})
 	if err := installProgramsChecked(list, required, func() error {
 		if err := checkInstallStartup(built, self, tmp, (*exec.Cmd).Run); err != nil {

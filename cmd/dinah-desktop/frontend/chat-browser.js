@@ -4,13 +4,13 @@
   'use strict';
 
   function create(adapter) {
-    const { app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S, show, openSession, workspaceLabel, needsCount, earlierSubagents, browserSection } = adapter;
+    const { app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S, applyInfo, show, openSession, workspaceLabel, needsCount, earlierSubagents, browserSection } = adapter;
     const $ = id => document.getElementById(id);
 
     /* A session's name: the one the person gave it, else Devin's title. */
     var titles = {};
     function title(s) { return (s && (titles[s.id] || s.info.title)) || (s && s.info.open ? 'New Chat' : 'Untitled Chat'); }
-    window.dinahHost.on('agent:titles', function (value) { titles = value || {}; drawSessions(); });
+    window.dinahHost.on('agent:titles', function (value) { titles = value || {}; if (app().ReadChatDirectory) refreshSessionInventory().catch(fail); else drawSessions(); });
 
     /* Renaming: the session's row in the list becomes a field. Enter keeps
        the name, Esc leaves it as it was, and an empty name goes back to
@@ -162,12 +162,17 @@
     }
     function refreshSessionInventory() {
       var generation = ++sessionListGeneration;
+      if (app().ReadChatDirectory) {
+        return Promise.all([readDirectory($('sessions'), true), readDirectory($('workspace-chats'), true)]).then(function () {
+          if (generation === sessionListGeneration) drawSessions();
+        });
+      }
       return app().SavedChats().then(function (inventory) {
         if (generation !== sessionListGeneration) return;
         listed = (inventory.chats || []).map(function (row) {
           return row.resolution === 'repair' && !row.sessionId ? Object.assign({}, row, { sessionId: row.chatId }) : row;
         });
-        listed.forEach(function (x) { if (window.dinahStateOrder.stale('agent:session', x.sessionId, x)) return; var s = S(x.sessionId); s.info = Object.assign({}, s.info, x); if (!x.model) delete s.info.model; if (Object.prototype.hasOwnProperty.call(x, 'title')) s.titleKnown = true; if (s.view) s.view.refresh(); });
+        listed.forEach(function (x) { var s = S(x.sessionId); if (!applyInfo(s, x, true)) return; if (s.view) s.view.refresh(); });
         clearInventoryError();
         drawSessions();
       }).catch(function (error) { if (generation !== sessionListGeneration) return; clearInventoryError(); inventoryErrorToast = toast(String(error), 'danger'); });
@@ -235,7 +240,7 @@
       },
       created: function (info) {
         ++sessionListGeneration;
-        var session = S(info.sessionId); session.info = Object.assign({}, session.info, info); session.titleKnown = true;
+        var session = S(info.sessionId); applyInfo(session, info, true);
         var at = listed.findIndex(function (entry) { return entry.sessionId === info.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
         drawSessions(); return openSession(info.sessionId);
@@ -243,7 +248,7 @@
       restore: function (row) {
         ++sessionListGeneration;
         var info = { sessionId: row.sessionId, title: row.title, cwd: row.workspace, provider: row.provider, updatedAt: row.lastActivity, open: false, working: false, chatState: row.chatState || { life: 'closed' } };
-        var session = S(row.sessionId); session.info = Object.assign({}, session.info, info); session.working = false; session.titleKnown = true;
+        var session = S(row.sessionId); applyInfo(session, info, true);
         var at = listed.findIndex(function (entry) { return entry.sessionId === row.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
         drawSessions();
@@ -272,6 +277,52 @@
       });
     }
     var listViews = new WeakMap();
+    function directoryQuery(host) {
+      var workspaceList = host === $('workspace-chats');
+      return { workspace: workspaceList || $('chat-scope').value !== 'all' ? adapter.workspace() || '' : '', filter: workspaceList ? '' : $('chat-filter').value.trim(), after: '' };
+    }
+    function readDirectory(host, reset) {
+      var view = listView(host), query = directoryQuery(host), key = JSON.stringify([query.workspace, query.filter]);
+      if (reset || !view.directory || view.directory.key !== key) {
+        var previous = view.directory;
+        view.directory = { key: key, ids: [], retainedIds: previous && previous.key === key ? (previous.ids.length ? previous.ids : previous.retainedIds || []).slice() : [], after: '', hasMore: true, pending: null };
+      }
+      var state = view.directory;
+      if (state.pending) return state.pending;
+      if (!state.hasMore) return Promise.resolve();
+      query.after = state.after;
+      state.pending = app().ReadChatDirectory(query).then(function (page) {
+        if (view.directory !== state || JSON.stringify([directoryQuery(host).workspace, directoryQuery(host).filter]) !== key) return;
+        if (page.hasMore && (!page.after || page.after === state.after)) throw new Error('The chat directory cursor did not advance.');
+        (page.chats || []).forEach(function (row) {
+          if (!state.ids.includes(row.sessionId)) state.ids.push(row.sessionId);
+          var s = S(row.sessionId);
+          if (!applyInfo(s, row, true)) return;
+          if (s.view) s.view.refresh();
+        });
+        state.after = page.after; state.hasMore = !!page.hasMore;
+        var ids = new Set();
+        [$('sessions'), $('workspace-chats')].forEach(function (list) { var v = listViews.get(list); if (v && v.directory) v.directory.ids.forEach(function (id) { ids.add(id); }); });
+        // Session metadata has one owner; the list retains references to it.
+        listed = Array.from(ids, function (id) { return S(id).info; });
+        clearInventoryError();
+      }).catch(function (error) {
+        if (view.directory === state) { clearInventoryError(); inventoryErrorToast = toast(String(error), 'danger'); }
+      }).finally(function () { if (view.directory === state) { state.pending = null; drawSessions(); } });
+      return state.pending;
+    }
+    document.addEventListener('scroll', function (event) {
+      if (!app().ReadChatDirectory) return;
+      var scroller = event.target === document ? document.scrollingElement : event.target;
+      if (!scroller || !scroller.getBoundingClientRect) return;
+      if (scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight > 160) return;
+      [$('sessions'), $('workspace-chats')].forEach(function (host) {
+        var view = listViews.get(host);
+        if (!view || !view.directory || !view.directory.hasMore || view.directory.pending || !host.getClientRects().length || !(scroller === host || scroller.contains(host))) return;
+        var bounds = host.getBoundingClientRect(), clip = scroller.getBoundingClientRect();
+        if (bounds.bottom > clip.top && bounds.bottom <= Math.min(innerHeight, clip.bottom) + 160) readDirectory(host, false);
+      });
+    }, true);
     function listBusy(host) {
       var view = listViews.get(host);
       return !!(view && (view.pressed.size || (host.matches(':hover') && performance.now() < view.pointerUntil) || performance.now() < view.keyUntil)) || !!host.querySelector('[data-menu-for]');
@@ -341,25 +392,38 @@
       if (count.getAttribute('aria-label') !== label) count.setAttribute('aria-label', label);
       if (count.title !== label) count.title = label;
     }
-    function visibleChatIds(scope, query) {
-      var ids = listed.map(function (x) { return x.sessionId; });
+    function visibleChatIds(scope, query, directoryIds) {
+      var ids = directoryIds ? directoryIds.slice() : listed.map(function (x) { return x.sessionId; });
+      var matched = directoryIds && new Set(directoryIds);
       // Sessions opened in this run that Devin's list does not have yet.
       Object.keys(sessions).forEach(function (k) {
         var s = sessions[k];
         if (ids.indexOf(k) < 0 && s.info.open && adapter.openPaths().some(function (ws) { return normalizedWorkspace(ws) === normalizedWorkspace(s.info.cwd); })) ids.unshift(k);
       });
       ids = Array.from(new Set(ids));
-      ids = ids.filter(function (id) { var s = sessions[id]; return !s.info.continuedBy && (scope === 'all' || sameWs(s.info.cwd)) && title(s).toLowerCase().includes(query); });
+      ids = ids.filter(function (id) { var s = sessions[id]; return !s.info.continuedBy && (matched && matched.has(id) || (scope === 'all' || sameWs(s.info.cwd)) && title(s).toLowerCase().includes(query)); });
       return ids;
     }
     function drawSessionList(host, scope, query, empty, prefix) {
       if (host.querySelector('input.session-rename')) return;
       var view = listView(host), signature = [scope, query, adapter.workspace()].join('|');
+      var directoryIds = null;
+      if (app().ReadChatDirectory) {
+        var request = directoryQuery(host), key = JSON.stringify([request.workspace, request.filter]);
+        if (!view.directory || view.directory.key !== key) readDirectory(host, false);
+        directoryIds = view.directory.ids;
+        // Discovery may replace membership later; current rows still read live
+        // session metadata while an unchanged-query refresh is outstanding.
+        if (!directoryIds.length && view.directory.pending) {
+          directoryIds = view.directory.retainedIds;
+          if (!directoryIds.length) return;
+        }
+      }
       var hold = view.signature === signature && host.childElementCount > 0 && listBusy(host);
       view.signature = signature;
       var rows = new Map();
       host.querySelectorAll('.md-row[data-session-row]').forEach(function (row) { rows.set(row.dataset.sessionRow, row); });
-      var ids = visibleChatIds(scope, query);
+      var ids = visibleChatIds(scope, query, directoryIds);
       // Sort the combined workspace list by activity, retaining source order for ties.
       var activity = new Map(ids.map(function (id) {
         var time = Date.parse(sessions[id].info.updatedAt);
@@ -367,7 +431,7 @@
       }));
       ids.sort(function (a, b) {
         var left = activity.get(a), right = activity.get(b);
-        return left === right ? 0 : left > right ? -1 : 1;
+        return left === right ? app().ReadChatDirectory ? a < b ? -1 : a > b ? 1 : 0 : 0 : left > right ? -1 : 1;
       });
       var groups = {};
       ids.forEach(function (id) {

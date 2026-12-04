@@ -35,10 +35,12 @@ import (
 
 // pausedChat is one chat that was working when a restart was asked for.
 type pausedChat struct {
-	Chat  string `json:"chat"`
-	Bus   string `json:"bus"`
-	Title string `json:"title"`
-	Cwd   string `json:"cwd,omitempty"`
+	Chat                 string `json:"chat"`
+	Bus                  string `json:"bus"`
+	Title                string `json:"title"`
+	Cwd                  string `json:"cwd,omitempty"`
+	FoundationSession    string `json:"foundationSession,omitempty"`
+	FoundationGeneration int64  `json:"foundationGeneration,omitempty,string"`
 	// Told is set when the chat's agent was asked to stop, and Ended when
 	// its turn had ended before the window closed.
 	Told  bool `json:"told"`
@@ -132,13 +134,19 @@ func (a *App) notePaused(told map[string]bool) (pausedRecord, error) {
 	for _, s := range a.workingSessions() {
 		id := s.ID()
 		a.mu.Lock()
-		busID := a.settings.BusSessions[id]
+		busID := a.chatRecipientLocked(id)
 		a.mu.Unlock()
 		if i, ok := known[id]; ok {
 			r.Chats[i].Told = r.Chats[i].Told || told[id]
 			continue
 		}
-		r.Chats = append(r.Chats, pausedChat{Chat: id, Bus: busID, Title: a.chatTitle(s), Cwd: s.Cwd(), Told: told[id]})
+		entry := pausedChat{Chat: id, Bus: busID, Title: a.chatTitle(s), Cwd: s.Cwd(), Told: told[id]}
+		if a.foundation != nil {
+			if chat, err := a.foundation.Chat(context.Background(), id); err == nil && chat.ActiveSessionID == s.ProviderSessionID() {
+				entry.FoundationSession, entry.FoundationGeneration = chat.ActiveSessionID, chat.Generation
+			}
+		}
+		r.Chats = append(r.Chats, entry)
 	}
 	return r, writePaused(r)
 }
@@ -233,6 +241,16 @@ func resumeText(c pausedChat, restarted, withoutUpdate bool) string {
 // told. restarted says the window has restarted; unset, a waiting restart
 // was cancelled, and only the chats that were asked to pause are told.
 func (a *App) resumePaused(restarted bool) {
+	if a.foundation != nil {
+		ctx := a.ctx
+		if ctx == nil {
+			ctx = context.Background()
+		}
+		if err := a.resumeFoundationPaused(ctx, restarted); err != nil {
+			logf("core", "warn", "resuming paused chats: %v", err)
+		}
+		return
+	}
 	pausedMu.Lock()
 	defer pausedMu.Unlock()
 	r := readPaused()

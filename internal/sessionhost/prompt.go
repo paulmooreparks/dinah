@@ -31,6 +31,7 @@ type Prompt struct {
 }
 
 type reply struct {
+	stored   *foundationReply
 	progress *AskProgress
 	mu       *sync.Mutex
 	ctx      context.Context
@@ -91,8 +92,12 @@ func PromptFromStored(s StoredPrompt) Prompt {
 func NewPrompt(text string, blocks []acp.ContentBlock) Prompt {
 	return Prompt{text: text, blocks: copyContent(blocks)}
 }
-func (p Prompt) Text() string                     { return p.text }
-func (p Prompt) Label() string                    { return p.label }
+func (p Prompt) Text() string  { return p.text }
+func (p Prompt) Label() string { return p.label }
+func (p Prompt) WithBlocks(blocks []acp.ContentBlock) Prompt {
+	p.blocks = copyContent(blocks)
+	return p
+}
 func (p Prompt) Blocks() []acp.ContentBlock       { return copyContent(p.blocks) }
 func (p Prompt) Delivered() []ConversationMessage { return copyMessages(p.delivered) }
 func (p Prompt) Pictures() []Attachment           { return copyAttachments(p.pictures) }
@@ -100,7 +105,11 @@ func (p Prompt) Asked() bool                      { return p.reply != nil }
 func (p Prompt) Late() bool                       { return p.late }
 func (p Prompt) LedgerID() int64                  { return p.ledgerID }
 func (p Prompt) SteerID() int64                   { return p.steerID }
-func (p Prompt) WithLabel(label string) Prompt    { p.label = label; return p }
+func (p Prompt) WithSteering(id, ledgerID int64) Prompt {
+	p.steerID, p.ledgerID = id, ledgerID
+	return p
+}
+func (p Prompt) WithLabel(label string) Prompt { p.label = label; return p }
 func (p Prompt) WithDelivery(label string, delivered []ConversationMessage, pictures []Attachment) Prompt {
 	p.label, p.delivered, p.pictures = label, copyMessages(delivered), copyAttachments(pictures)
 	return p
@@ -127,11 +136,18 @@ func (p Prompt) SameReply(other Prompt) bool { return p.reply == other.reply }
 // temporary Locked adapters disappear with the adjacent session state.
 func (p Prompt) resetCaptureLocked() {
 	if p.reply != nil {
+		if p.reply.stored != nil {
+			p.reply.stored.reset()
+			return
+		}
 		p.reply.words.Reset()
 	}
 }
 func (p Prompt) appendCaptureLocked(text string) {
 	if p.reply != nil {
+		if p.reply.stored != nil {
+			return
+		}
 		p.reply.words.WriteString(text)
 	}
 }
@@ -150,6 +166,19 @@ func (p Prompt) Wait(ctx context.Context) (string, End, bool) {
 	select {
 	case <-p.reply.done:
 		p.reply.mu.Lock()
+		if p.reply.stored != nil {
+			snapshot := *p.reply.stored
+			end := p.reply.end
+			p.reply.mu.Unlock()
+			if end.Err != nil {
+				return "", end, true
+			}
+			words, err := snapshot.read(ctx, end.StopReason)
+			if err != nil {
+				end = End{StopReason: "error", Err: err}
+			}
+			return words, end, true
+		}
 		words := p.reply.words.String()
 		p.reply.mu.Unlock()
 		return words, p.reply.end, true

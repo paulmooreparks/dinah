@@ -80,6 +80,9 @@ func importedTitle(chat workspaces.ExportChat) string {
 // chatCatalog reads every chat this window lists, hidden ones included, with
 // the sessions that are open.
 func (a *App) chatCatalog() (*workspaceChats, map[string]bool, error) {
+	if a.foundation != nil {
+		return nil, nil, errors.New("legacy workspace chat archives are unavailable for foundation chats")
+	}
 	a.mu.Lock()
 	if a.startupErr != nil {
 		err := a.startupErr
@@ -125,6 +128,9 @@ func sessionTaken(saved Settings, id string) bool {
 // planImportChats marks each chat of an export with what importing it does,
 // applying the person's choices of separate chats.
 func (a *App) planImportChats(export workspaces.Export, choices []WorkspaceImportChoice) ([]WorkspaceImportChat, error) {
+	if a.foundation != nil {
+		return nil, errors.New("legacy chat archives cannot be imported into a foundation profile")
+	}
 	out := []WorkspaceImportChat{}
 	if len(export.Chats) == 0 {
 		return out, nil
@@ -255,6 +261,9 @@ func (c *importedChat) head() string { return c.stages[len(c.stages)-1] }
 // importArchiveChats imports the chats of the export file into the workspace
 // an import just made or added to, and counts them in result.
 func (a *App) importArchiveChats(file, workspaceID string, choices []WorkspaceImportChoice, result *WorkspaceImportResult) error {
+	if a.foundation != nil {
+		return errors.New("legacy chat archives cannot be imported into a foundation profile")
+	}
 	archive, err := workspaces.OpenArchive(file)
 	if err != nil {
 		return err
@@ -307,7 +316,7 @@ func (a *App) importChats(archive *workspaces.Archive, file, workspaceID string,
 		if item.Mark == importUpToDate || item.Mark == importCloseToUpdate || (item.Mark == importChangedOnBoth && !item.Separate) {
 			if item.local != nil {
 				a.mu.Lock()
-				recipient := a.settings.BusSessions[item.local.head]
+				recipient := a.chatRecipientLocked(item.local.head)
 				a.mu.Unlock()
 				if recipient != "" {
 					result.Recipients[from.ChatID] = recipient
@@ -324,7 +333,7 @@ func (a *App) importChats(archive *workspaces.Archive, file, workspaceID string,
 			chat.stages = append([]string{}, from.Stages...)
 			chat.added = chat.stages[len(item.local.stages):]
 			a.mu.Lock()
-			chat.recipient = a.settings.BusSessions[item.local.head]
+			chat.recipient = a.chatRecipientLocked(item.local.head)
 			a.mu.Unlock()
 		case importChangedOnBoth:
 			for _, stage := range from.Stages {

@@ -342,7 +342,7 @@ const { launch } = require('./lib/page');
       groupText.includes('Docks Builder waits for the workspace Docks; importing Docks adds it.') && groupText.includes('Its conversation comes too: 312 messages.'), groupText);
     const teamText = await groupRows().nth(1).textContent();
     ok('a team says who reports to its lead', teamText.includes("Harbor Lead's team") && teamText.includes('New Team') && teamText.includes('Checkout Review, Keyboard Research and Harbor Builder report to Harbor Lead.'), teamText);
-    ok('the trusted link is listed as not imported', (await page.locator('#workspace-import-links').textContent()).includes('Not imported: the trusted link between Docks and Harbor. A file cannot grant agents that trust'));
+    ok('the import preview has no trusted links listing', await page.locator('#workspace-import-links').count() === 0);
     await shot('import-chats');
     await win.getByRole('button', { name: 'Import', exact: true }).click();
     await page.locator('#workspace-import').waitFor({ state: 'hidden' });

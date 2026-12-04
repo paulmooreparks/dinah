@@ -1,6 +1,6 @@
 [
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-confirm.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-confirm.json",
     "name": "frames-aside-confirm",
     "after": 2,
     "movingFrames": [],
@@ -9,7 +9,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-removed.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-removed.json",
     "name": "frames-aside-removed",
     "after": 0,
     "movingFrames": [],
@@ -18,7 +18,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-removing.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-aside-removing.json",
     "name": "frames-aside-removing",
     "after": 1,
     "movingFrames": [],
@@ -27,7 +27,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-available-checking.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-available-checking.json",
     "name": "frames-update-available-checking",
     "after": 0,
     "movingFrames": [],
@@ -36,7 +36,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-available-reply.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-available-reply.json",
     "name": "frames-update-available-reply",
     "after": 0,
     "movingFrames": [],
@@ -45,7 +45,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-current-checking.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-current-checking.json",
     "name": "frames-update-current-checking",
     "after": 0,
     "movingFrames": [],
@@ -54,7 +54,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-current-reply.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-current-reply.json",
     "name": "frames-update-current-reply",
     "after": 0,
     "movingFrames": [],
@@ -63,7 +63,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-downloading.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-downloading.json",
     "name": "frames-update-downloading",
     "after": 0,
     "movingFrames": [
@@ -116,7 +116,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-error.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-error.json",
     "name": "frames-update-error",
     "after": 2,
     "movingFrames": [],
@@ -125,7 +125,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-install-request.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-install-request.json",
     "name": "frames-update-install-request",
     "after": 0,
     "movingFrames": [],
@@ -134,7 +134,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-installed.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-installed.json",
     "name": "frames-update-installed",
     "after": 12,
     "movingFrames": [
@@ -199,7 +199,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-progress.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-settings-2\\frames-update-progress.json",
     "name": "frames-update-progress",
     "after": 109,
     "movingFrames": [
@@ -252,7 +252,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-cancelled-arriving.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-cancelled-arriving.json",
     "name": "frames-carry-cancelled-arriving",
     "after": 2,
     "movingFrames": [
@@ -772,7 +772,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-cancelled-delivered.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-cancelled-delivered.json",
     "name": "frames-carry-cancelled-delivered",
     "after": 0,
     "movingFrames": [
@@ -1669,7 +1669,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-ended-arriving.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-ended-arriving.json",
     "name": "frames-carry-ended-arriving",
     "after": 2,
     "movingFrames": [
@@ -2189,7 +2189,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-ended-delivered.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-ended-delivered.json",
     "name": "frames-carry-ended-delivered",
     "after": 0,
     "movingFrames": [
@@ -3086,7 +3086,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-interrupted-arriving.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-interrupted-arriving.json",
     "name": "frames-carry-interrupted-arriving",
     "after": 2,
     "movingFrames": [
@@ -3516,7 +3516,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-interrupted-delivered.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-interrupted-delivered.json",
     "name": "frames-carry-interrupted-delivered",
     "after": 0,
     "movingFrames": [
@@ -4219,7 +4219,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-paused-arriving.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-paused-arriving.json",
     "name": "frames-carry-paused-arriving",
     "after": 3,
     "movingFrames": [
@@ -4739,7 +4739,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-paused-delivered.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-carry\\frames-carry-paused-delivered.json",
     "name": "frames-carry-paused-delivered",
     "after": 0,
     "movingFrames": [
@@ -5636,7 +5636,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-carry-on-arriving.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-carry-on-arriving.json",
     "name": "frames-carry-on-arriving",
     "after": 3,
     "movingFrames": [
@@ -6185,7 +6185,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-carry-on-delivered.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-carry-on-delivered.json",
     "name": "frames-carry-on-delivered",
     "after": 1,
     "movingFrames": [
@@ -6696,7 +6696,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-0.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-0.json",
     "name": "frames-decision-count-0",
     "after": 0,
     "movingFrames": [],
@@ -6705,7 +6705,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-1.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-1.json",
     "name": "frames-decision-count-1",
     "after": 0,
     "movingFrames": [],
@@ -6714,7 +6714,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-10.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-10.json",
     "name": "frames-decision-count-10",
     "after": 0,
     "movingFrames": [],
@@ -6723,7 +6723,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-103.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-103.json",
     "name": "frames-decision-count-103",
     "after": 3,
     "movingFrames": [],
@@ -6732,7 +6732,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-9.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-9.json",
     "name": "frames-decision-count-9",
     "after": 0,
     "movingFrames": [],
@@ -6741,7 +6741,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-99.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-decision-count-99.json",
     "name": "frames-decision-count-99",
     "after": 2,
     "movingFrames": [],
@@ -6750,7 +6750,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-asking.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-asking.json",
     "name": "frames-restart-asking",
     "after": 1,
     "movingFrames": [
@@ -6873,7 +6873,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-cancel.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-cancel.json",
     "name": "frames-restart-cancel",
     "after": 7,
     "movingFrames": [
@@ -7001,7 +7001,7 @@
     ]
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-now-decline.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-now-decline.json",
     "name": "frames-restart-now-decline",
     "after": 2,
     "movingFrames": [],
@@ -7010,7 +7010,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-now-question.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-now-question.json",
     "name": "frames-restart-now-question",
     "after": 4,
     "movingFrames": [],
@@ -7019,7 +7019,7 @@
     "changes": []
   },
   {
-    "file": "C:\\Users\\paul\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-overdue.json",
+    "file": "C:\\Users\\example\\AppData\\Local\\Temp\\quality-first-screens-restart-final\\frames-restart-overdue.json",
     "name": "frames-restart-overdue",
     "after": 1,
     "movingFrames": [],

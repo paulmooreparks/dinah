@@ -89,22 +89,55 @@ func (a *App) addWorkspaceResourceActions(manifest *applet.Manifest, handlers ma
 		if err != nil {
 			return applet.Result{}, err
 		}
-		read.Resource = appletResourceItem(read.Resource)
-		return builtinJSON(read)
+		return builtinJSON(appletResourceRead(read))
 	}
 }
 
-// appletResourceItem is a resource item as the version 1 actions return it,
-// without the size, time, writable flag and local flag the person's own
-// windows are given, which those actions' output schemas do not allow.
-func appletResourceItem(item ResourceItem) ResourceItem {
-	item.Size, item.Modified, item.Writable, item.Local = 0, "", false, false
-	return item
+// The v1 response types are allowlists independent of desktop presentation.
+type appletResourceRefV1 struct {
+	WorkspaceID string `json:"workspaceId"`
+	SourceID    string `json:"sourceId"`
+	Path        string `json:"path"`
 }
 
-func appletResourcePage(page ResourcePage) ResourcePage {
-	for i := range page.Entries {
-		page.Entries[i] = appletResourceItem(page.Entries[i])
+func appletResourceRef(ref ResourceRef) appletResourceRefV1 {
+	return appletResourceRefV1{WorkspaceID: ref.WorkspaceID, SourceID: ref.SourceID, Path: ref.Path}
+}
+
+type appletResourceItemV1 struct {
+	Ref       appletResourceRefV1 `json:"ref"`
+	Title     string              `json:"title"`
+	Kind      string              `json:"kind"`
+	Directory bool                `json:"directory"`
+	Revision  string              `json:"revision"`
+	URL       string              `json:"url"`
+	Actions   []string            `json:"actions"`
+}
+
+type appletResourcePageV1 struct {
+	Entries   []appletResourceItemV1 `json:"entries"`
+	NextStart int                    `json:"nextStart"`
+}
+
+type appletResourceReadV1 struct {
+	Resource appletResourceItemV1 `json:"resource"`
+	Text     string               `json:"text"`
+	Format   string               `json:"format"`
+	Revision string               `json:"revision"`
+}
+
+func appletResourceItem(item ResourceItem) appletResourceItemV1 {
+	return appletResourceItemV1{Ref: appletResourceRef(item.Ref), Title: item.Title, Kind: item.Kind, Directory: item.Directory, Revision: item.Revision, URL: item.URL, Actions: append([]string{}, item.Actions...)}
+}
+
+func appletResourcePage(page ResourcePage) appletResourcePageV1 {
+	result := appletResourcePageV1{Entries: make([]appletResourceItemV1, 0, len(page.Entries)), NextStart: page.NextStart}
+	for _, item := range page.Entries {
+		result.Entries = append(result.Entries, appletResourceItem(item))
 	}
-	return page
+	return result
+}
+
+func appletResourceRead(read ResourceRead) appletResourceReadV1 {
+	return appletResourceReadV1{Resource: appletResourceItem(read.Resource), Text: read.Text, Format: read.Format, Revision: read.Revision}
 }

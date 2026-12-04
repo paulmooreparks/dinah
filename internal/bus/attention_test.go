@@ -65,10 +65,18 @@ func reachIDs(reach []ReachMember) string {
 	return strings.Join(ids, ",")
 }
 
+func engagedIDs(engaged []EngagedMember) string {
+	ids := []string{}
+	for _, member := range engaged {
+		ids = append(ids, member.ID)
+	}
+	return strings.Join(ids, ",")
+}
+
 func TestGroupAttentionMentionsBoundsAndExpiry(t *testing.T) {
 	f := newAttentionFixture(t)
 	ctx := context.Background()
-	if r := f.preview(t); r.Reason != "everyone" || !r.Everyone || len(r.Reach) != 4 || len(r.Engaged) != 0 {
+	if r := f.preview(t); r.Reason != "passive" || r.Everyone || len(r.Reach) != 0 || len(r.Engaged) != 0 {
 		t.Fatalf("empty reach %+v", r)
 	}
 	broadcast := f.person(t, Everyone)
@@ -82,7 +90,7 @@ func TestGroupAttentionMentionsBoundsAndExpiry(t *testing.T) {
 	f.now = f.now.Add(time.Minute)
 	f.person(t, Everyone, f.members[2].ID)
 	r := f.preview(t)
-	if r.Reason != "engaged" || reachIDs(r.Reach) != f.members[2].ID+","+f.members[0].ID {
+	if r.Reason != "passive" || engagedIDs(r.Engaged) != f.members[2].ID+","+f.members[0].ID {
 		t.Fatalf("bound/order %+v", r)
 	}
 	if r.Expires != "2030-01-01T10:30:00Z" {
@@ -90,11 +98,11 @@ func TestGroupAttentionMentionsBoundsAndExpiry(t *testing.T) {
 	}
 	f.now = f.now.Add(28 * time.Minute)
 	follow := f.person(t)
-	if follow.Reach.Reason != "engaged" {
+	if follow.Reach.Reason != "passive" {
 		t.Fatalf("follow %+v", follow.Reach)
 	}
 	f.now = f.now.Add(2 * time.Minute)
-	if r := f.preview(t); r.Reason != "everyone" || len(r.Engaged) != 0 {
+	if r := f.preview(t); r.Reason != "passive" || len(r.Engaged) != 0 {
 		t.Fatalf("inferred send renewed expiry: %+v", r)
 	}
 	if err := f.b.SetGroupAttentionSettings(ctx, 3, 60); err != nil {
@@ -128,7 +136,7 @@ func TestGroupAttentionRepliesAreAddressedAndGroupLocal(t *testing.T) {
 	post(0, f.group.Name, person.ID)
 	f.now = f.now.Add(time.Minute)
 	post(1, f.group.Name, 0, Human)
-	if r := f.preview(t); reachIDs(r.Reach) != f.members[1].ID+","+f.members[0].ID {
+	if r := f.preview(t); engagedIDs(r.Engaged) != f.members[1].ID+","+f.members[0].ID {
 		t.Fatalf("addressed replies %+v", r)
 	}
 	other, err := f.b.CreateGroup(ctx, Sender{}, "Other", []string{f.members[0].ID, f.members[1].ID})
@@ -142,7 +150,7 @@ func TestGroupAttentionRepliesAreAddressedAndGroupLocal(t *testing.T) {
 	before := f.preview(t)
 	f.now = f.now.Add(time.Minute)
 	post(2, f.group.Name, person.ID)
-	if r := f.preview(t); r.Reach[0].ID != f.members[2].ID || r.Engaged[1] != before.Engaged[0] {
+	if r := f.preview(t); r.Engaged[0].ID != f.members[2].ID || r.Engaged[1] != before.Engaged[0] {
 		t.Fatalf("reply order/expiry %+v", r)
 	}
 }
@@ -154,7 +162,7 @@ func TestGroupAttentionClosedRemovedAndRetiredMembers(t *testing.T) {
 	if err := f.b.EndSession(ctx, f.members[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.preview(t); r.Reach[0].ID != f.members[0].ID {
+	if r := f.preview(t); r.Engaged[0].ID != f.members[0].ID {
 		t.Fatalf("closed member dropped %+v", r)
 	}
 	if err := f.b.RemoveFromGroup(ctx, Sender{}, f.group.Name, f.members[0].ID); err != nil {
@@ -163,7 +171,7 @@ func TestGroupAttentionClosedRemovedAndRetiredMembers(t *testing.T) {
 	if err := f.b.AddToGroup(ctx, Sender{}, f.group.Name, []string{f.members[0].Title}); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.preview(t); reachIDs(r.Reach) != f.members[1].ID {
+	if r := f.preview(t); engagedIDs(r.Engaged) != f.members[1].ID {
 		t.Fatalf("rejoin revived old engagement %+v", r)
 	}
 	if _, err := f.b.SetLead(ctx, f.members[1].ID, f.members[2].ID); err != nil {
@@ -172,7 +180,7 @@ func TestGroupAttentionClosedRemovedAndRetiredMembers(t *testing.T) {
 	if err := f.b.SetRetired(ctx, f.members[1].ID, true); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.preview(t); len(r.Engaged) != 0 || len(r.Reach) != 3 {
+	if r := f.preview(t); len(r.Engaged) != 0 || len(r.Reach) != 0 {
 		t.Fatalf("retired member retained %+v", r)
 	}
 }
@@ -183,7 +191,7 @@ func TestGroupAttentionPersistsRoutingAndReconstructsAfterRestart(t *testing.T) 
 	sent := f.person(t, f.members[0].ID)
 	f.now = f.now.Add(29 * time.Minute)
 	before := f.preview(t)
-	if before.Reason != "engaged" {
+	if before.Reason != "passive" {
 		t.Fatal(before)
 	}
 	path := filepath.Join(f.b.dir, "bus.db")
@@ -202,7 +210,7 @@ func TestGroupAttentionPersistsRoutingAndReconstructsAfterRestart(t *testing.T) 
 	}
 	f.now = f.now.Add(time.Minute)
 	actual := f.person(t)
-	if actual.Reach.Reason != "everyone" || !actual.Reach.Everyone || len(actual.Reach.Reach) != 4 {
+	if actual.Reach.Reason != "passive" || actual.Reach.Everyone || len(actual.Reach.Reach) != 0 {
 		t.Fatalf("send did not reevaluate expiry %+v", actual)
 	}
 	if err := f.b.RemoveFromGroup(ctx, Sender{}, f.group.Name, f.members[0].ID); err != nil {
@@ -216,7 +224,7 @@ func TestGroupAttentionPersistsRoutingAndReconstructsAfterRestart(t *testing.T) 
 	if err := f.b.db.QueryRow(`SELECT attention_reason, mentions FROM messages WHERE id = ?`, actual.ID).Scan(&reason, &mentions); err != nil {
 		t.Fatal(err)
 	}
-	if reason != "everyone" || !hasMention(mentions, WakesAll) {
+	if reason != "passive" || mentions != "" {
 		t.Fatalf("stored routing %q %q", reason, mentions)
 	}
 }
@@ -225,15 +233,14 @@ func TestGroupAttentionAgentRulesAndErrorsStayStrict(t *testing.T) {
 	f := newAttentionFixture(t)
 	ctx := context.Background()
 	f.person(t, f.members[0].ID)
-	// An agent's post that names nobody reaches the engaged member, as the
-	// person's does (Paul, 10 November 2026).
+	// Engagement remains readable metadata and cannot grant action authority.
 	m, err := f.b.Send(ctx, Sender{Session: &f.members[1]}, "#"+f.group.Name, "An agent post naming nobody", nil, 0)
-	if err != nil || m.Reach == nil || m.Reach.Reason != "engaged" || reachIDs(m.Reach.Reach) != f.members[0].ID || m.mentions != ","+f.members[0].ID+"," {
+	if err != nil || m.Reach == nil || m.Reach.Reason != "passive" || len(m.Reach.Reach) != 0 || m.mentions != "" {
 		t.Fatalf("agent routing %+v %v", m, err)
 	}
 	// An explicit address stays the agent's own.
 	m, err = f.b.SendMentioning(ctx, Sender{Session: &f.members[1]}, "#"+f.group.Name, "For Gamma", nil, 0, []string{f.members[2].ID})
-	if err != nil || m.Reach != nil || m.mentions != ","+f.members[2].ID+"," {
+	if err != nil || m.Reach == nil || m.Reach.Reason != "explicit" || m.mentions != ","+f.members[2].ID+"," {
 		t.Fatalf("explicit agent routing %+v %v", m, err)
 	}
 	before, _ := f.b.ChangeCounter(ctx)
@@ -260,11 +267,11 @@ func TestGroupAttentionTeamLeadFallbackAndEngagedFollowup(t *testing.T) {
 	if _, _, err := f.b.MakeGroupTeam(ctx, f.group.Name, f.members[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.preview(t); r.Reason != "lead" || reachIDs(r.Reach) != f.members[0].ID {
+	if r := f.preview(t); r.Reason != "passive" || len(r.Reach) != 0 {
 		t.Fatalf("team fallback %+v", r)
 	}
 	f.person(t, f.members[1].ID)
-	if r := f.person(t).Reach; r.Reason != "engaged" || reachIDs(r.Reach) != f.members[1].ID {
+	if r := f.person(t).Reach; r.Reason != "passive" || engagedIDs(r.Engaged) != f.members[1].ID {
 		t.Fatalf("team followup %+v", r)
 	}
 	// A worker's explicit address to the person survives the lead relay.
@@ -272,7 +279,7 @@ func TestGroupAttentionTeamLeadFallbackAndEngagedFollowup(t *testing.T) {
 	if _, err := f.b.SendMentioning(ctx, Sender{Session: &f.members[2]}, "#"+f.group.Name, "For the person", nil, 0, []string{Human}); err != nil {
 		t.Fatal(err)
 	}
-	if r := f.preview(t); r.Reach[0].ID != f.members[2].ID {
+	if r := f.preview(t); r.Engaged[0].ID != f.members[2].ID {
 		t.Fatalf("relay did not engage sender %+v", r)
 	}
 }
@@ -295,7 +302,7 @@ func TestGroupAttentionIndexedWindowIgnoresOldHistory(t *testing.T) {
 		t.Fatal(err)
 	}
 	f.person(t, f.members[0].ID)
-	if r := f.preview(t); r.Reason != "engaged" || reachIDs(r.Reach) != f.members[0].ID {
+	if r := f.preview(t); r.Reason != "passive" || engagedIDs(r.Engaged) != f.members[0].ID {
 		t.Fatalf("recent preview: %+v", r)
 	}
 	rows, err := f.b.db.Query("EXPLAIN QUERY PLAN "+engagementHistoryQuery, f.group.Name, old, Human, "%,"+Human+",%", Human)
@@ -343,7 +350,7 @@ func TestGroupAttentionIndexedTimeHandlesClockRollbackAndLegacyFractions(t *test
 	f.now = time.Date(2030, 1, 1, 9, 0, 0, 0, time.UTC)
 	f.person(t, f.members[3].ID)
 	f.now = time.Date(2030, 1, 1, 10, 30, 0, 250000000, time.UTC)
-	if r := f.preview(t); reachIDs(r.Reach) != f.members[2].ID+","+f.members[1].ID {
+	if r := f.preview(t); engagedIDs(r.Engaged) != f.members[2].ID+","+f.members[1].ID {
 		t.Fatalf("rollback and legacy preview: %+v", r)
 	}
 	f.now = f.now.Add(250*time.Millisecond - time.Nanosecond)
@@ -351,55 +358,26 @@ func TestGroupAttentionIndexedTimeHandlesClockRollbackAndLegacyFractions(t *test
 		t.Fatalf("fractional engagement expired early: %+v", r)
 	}
 	f.now = f.now.Add(time.Nanosecond)
-	if r := f.preview(t); reachIDs(r.Reach) != f.members[2].ID {
+	if r := f.preview(t); engagedIDs(r.Engaged) != f.members[2].ID {
 		t.Fatalf("exact fractional expiry: %+v", r)
 	}
 }
 
-// An agent's post that names nobody never reaches its sender and never the
-// whole group: with no other member engaged it goes to the group's lead,
-// and with no lead, or with the sender as lead, it wakes nobody.
-func TestGroupAttentionAgentPostsSkipTheSenderAndNeverReachEveryone(t *testing.T) {
-	f := newAttentionFixture(t)
+// Passive posts never acquire action recipients from engagement or leadership.
+func TestGroupAttentionAgentPostsStayPassiveWithOrWithoutLead(t *testing.T) {
 	ctx := context.Background()
-	post := func(member int) Message {
-		t.Helper()
-		m, err := f.b.Send(ctx, Sender{Session: &f.members[member]}, "#"+f.group.Name, "An agent post naming nobody", nil, 0)
-		if err != nil {
-			t.Fatal(err)
+	for _, lead := range []int{-1, 0, 1} {
+		f := newAttentionFixture(t)
+		if lead >= 0 {
+			if _, _, err := f.b.MakeGroupTeam(ctx, f.group.Name, f.members[lead].ID); err != nil {
+				t.Fatal(err)
+			}
 		}
-		return m
-	}
-	if m := post(0); m.Reach != nil || m.mentions != "" {
-		t.Fatalf("a quiet group was woken %+v", m)
-	}
-	f.person(t, f.members[0].ID)
-	if m := post(0); m.Reach != nil || m.mentions != "" {
-		t.Fatalf("the engaged sender woke itself %+v", m)
-	}
-	if _, _, err := f.b.MakeGroupTeam(ctx, f.group.Name, f.members[1].ID); err != nil {
-		t.Fatal(err)
-	}
-	if m := post(0); m.Reach == nil || m.Reach.Reason != "lead" || reachIDs(m.Reach.Reach) != f.members[1].ID {
-		t.Fatalf("lead fallback %+v", m)
-	}
-	f.now = f.now.Add(31 * time.Minute)
-	if m := post(1); m.Reach != nil || m.mentions != "" {
-		t.Fatalf("the lead woke itself %+v", m)
-	}
-	// The member the post woke is asked to answer it.
-	m := post(2)
-	msgs, _, err := f.b.Deliver(ctx, f.members[1].ID, DoorbellTurn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	asked := false
-	for _, d := range msgs {
-		if d.ID == m.ID {
-			asked = d.Asked
+		for _, member := range f.members {
+			m, err := f.b.Send(ctx, Sender{Session: &member}, "#"+f.group.Name, "An agent post naming nobody", nil, 0)
+			if err != nil || m.Reach == nil || m.Reach.Reason != "passive" || len(m.Reach.Reach) != 0 || m.mentions != "" {
+				t.Fatal(m, err)
+			}
 		}
-	}
-	if !asked {
-		t.Fatalf("the lead was not asked %+v", msgs)
 	}
 }

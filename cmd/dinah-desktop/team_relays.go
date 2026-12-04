@@ -111,7 +111,7 @@ func (a *App) relayDeliveryFailed(chat string, err error) {
 // relayLeadName is how a reason calls a lead: its title, or "the lead".
 func (a *App) relayLeadName(chat string) string {
 	a.mu.Lock()
-	title := a.settings.SessionTitles[chat]
+	title := a.chatTitleLocked(chat)
 	a.mu.Unlock()
 	if title == "" {
 		return "the lead"
@@ -130,7 +130,7 @@ func (a *App) leadCannotRun(b *bus.Bus, ctx context.Context, chat string, m bus.
 		return ""
 	}
 	a.mu.Lock()
-	provider := a.settings.SessionProviders[chat]
+	provider := a.chatProviderLocked(chat)
 	a.mu.Unlock()
 	if provider != "" {
 		if info := a.providerInfoOf(provider); !info.Installed || !info.Available {

@@ -1,6 +1,6 @@
 # Teams in the Chat Windows
 
-This proposal implements the page behaviour Paul approved in [teams.md](teams.md). Dinah UI owns this proposal and the rendered review; Front End builds it after the PUDL batch. Architecture approved Engine's shape with changes in messages 1184 and 1185, and approved this proposal with the additional reads in message 1191. The cross-project rules remain in `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+This proposal implements the page behaviour Paul approved in [teams.md](teams.md). Dinah UI owns this proposal and the rendered review; Front End builds it after the PUDL batch. Architecture approved Engine's shape with changes in messages 1184 and 1185, and approved this proposal with the additional reads in message 1191. The cross-project rules remain in `Architectural Principles.md`.
 
 ## The Lead's Team Strip
 

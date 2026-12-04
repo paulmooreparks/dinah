@@ -2,7 +2,7 @@
 
 This contract lets a registered service carry reviewed background work through the window's existing chat, permission, action and group machinery. It supplies the runtime connection that a static named service does not currently receive. It does not define a task language, scheduler, editor or storage format for a consuming feature.
 
-Dinah Team Lead approved this contract on 15 November 2026. Its baseline is `ff236bd1f514a3739844235cd493478ecc0b12a9`. The Architectural Principles remain at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`. Implementation and acceptance status are recorded separately in `docs/review/task-host-receiving-2026-11-15.md`.
+Dinah Team Lead approved this contract on 15 November 2026. Its baseline is `ff236bd1f514a3739844235cd493478ecc0b12a9`. The Architectural Principles remain at `Architectural Principles.md`. Implementation and acceptance status are recorded separately in `docs/review/task-host-receiving-2026-11-15.md`.
 
 ## Registration and lifetime
 

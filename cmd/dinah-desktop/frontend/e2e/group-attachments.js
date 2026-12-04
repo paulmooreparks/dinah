@@ -25,8 +25,8 @@ const { settled, settledCount } = require('./lib/settled');
       const messages = [
         msg(1, 'Docs Pass', 'Ready when you are.'),
         msg(2, 'Paul', 'Here are the shots.', { attachments: [
-          { index: 1, rel: 'shot.png', size: 70, mime: 'image/png', stored: true, picture: true, src: 'data:image/png;base64,' + pixel, uri: 'file:///C:/Users/paul/.dinah/attachments/2026-10-28/shot.png' },
-          { index: 2, rel: 'notes.txt', size: 2048, mime: 'text/plain', stored: true, uri: 'file:///C:/Users/paul/.dinah/attachments/2026-10-28/notes.txt' },
+          { index: 1, rel: 'shot.png', size: 70, mime: 'image/png', stored: true, picture: true, src: 'data:image/png;base64,' + pixel, uri: 'file:///C:/Users/example/.dinah/attachments/2026-10-28/shot.png' },
+          { index: 2, rel: 'notes.txt', size: 2048, mime: 'text/plain', stored: true, uri: 'file:///C:/Users/example/.dinah/attachments/2026-10-28/notes.txt' },
           { index: 3, rel: 'old.pdf', size: 4096, mime: 'application/pdf', stored: true, removed: true }] })
       ];
       window.__messages = messages;
@@ -45,7 +45,7 @@ const { settled, settledCount } = require('./lib/settled');
         OpenPath: async p => { __calls.push(['open', p]); return 'opened'; },
         BusSendToGroup: async (key, text, mentions, files) => {
           __calls.push(['group-send', key, text, mentions, files]);
-          const m = msg(next++, 'Paul', text, { attachments: files.filter(f => f.kind === 'file').map((f, i) => ({ index: i + 1, rel: f.name, size: atob(f.data).length, mime: f.mimeType, stored: true, uri: 'file:///C:/Users/paul/.dinah/attachments/2026-10-28/' + f.name })) });
+          const m = msg(next++, 'Paul', text, { attachments: files.filter(f => f.kind === 'file').map((f, i) => ({ index: i + 1, rel: f.name, size: atob(f.data).length, mime: f.mimeType, stored: true, uri: 'file:///C:/Users/example/.dinah/attachments/2026-10-28/' + f.name })) });
           messages.push(m);
           return m;
         },
@@ -226,7 +226,7 @@ const { settled, settledCount } = require('./lib/settled');
         delete window.__attachmentInputObserver;
       });
     }
-    ok('the link opens the file as a single chat\'s files open', (await calls('open'))[0][1] === 'C:\\Users\\paul\\.dinah\\attachments\\2026-10-28\\notes.txt', JSON.stringify(await calls('open')));
+    ok('the link opens the file as a single chat\'s files open', (await calls('open'))[0][1] === 'C:\\Users\\example\\.dinah\\attachments\\2026-10-28\\notes.txt', JSON.stringify(await calls('open')));
     const removed = shown.locator('.msg-file-removed');
     ok('a removed file keeps its name, marked removed, and opens nothing', await removed.count() === 1 && (await removed.innerText()).includes('old.pdf') &&
       (await removed.innerText()).includes('Removed') && await removed.locator('a').count() === 0);

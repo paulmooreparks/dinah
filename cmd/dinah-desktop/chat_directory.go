@@ -11,6 +11,7 @@ import (
 
 	"studio/internal/applet"
 	"studio/internal/bus"
+	"studio/internal/foundation"
 	"studio/internal/layout"
 )
 
@@ -69,7 +70,11 @@ func (a *App) chatWorkspaceName(cwd string) string {
 // its workspace. Open chats come first, then closed ones, each newest first.
 // It neither connects an agent nor reads a conversation.
 func (a *App) chatDirectory() []chatDirectoryEntry {
-	links, records := conversationLinks()
+	links := map[string]string{}
+	records := map[string]*transcriptHead{}
+	if a.foundation == nil {
+		links, records = conversationLinks()
+	}
 	out := []chatDirectoryEntry{}
 	seen := map[string]bool{}
 	a.mu.Lock()
@@ -90,18 +95,38 @@ func (a *App) chatDirectory() []chatDirectoryEntry {
 			e.State = chatStateBackground
 		}
 
-		if title := a.settings.SessionTitles[s.ID()]; title != "" {
+		if title := a.chatTitleLocked(s.ID()); title != "" {
 			e.named = title
 		}
 		out = append(out, e)
+	}
+	if a.foundation != nil {
+		query := foundation.DirectoryQuery{}
+		for {
+			page, err := a.foundation.ReadDirectory(context.Background(), query)
+			if err != nil {
+				logf("bus", "error", "reading foundation directory: %v", err)
+				break
+			}
+			for _, c := range page.Chats {
+				if seen[c.ID] || !a.windowWorkspaceLocked(c.Workspace) {
+					continue
+				}
+				out = append(out, chatDirectoryEntry{SessionID: c.ID, named: c.Title, Provider: c.Provider, cwd: c.Workspace, UpdatedAt: c.UpdatedAt, State: chatStateClosed})
+			}
+			if !page.HasMore {
+				break
+			}
+			query.After = page.After
+		}
 	}
 	busIDs := map[string]string{}
 	for id, tr := range records {
 		if seen[id] || tr.Deleted || links[id] != "" || a.hidden(id) || tr.Workspace == "" || !a.windowWorkspaceLocked(tr.Workspace) {
 			continue
 		}
-		out = append(out, chatDirectoryEntry{SessionID: id, named: a.settings.SessionTitles[id], Provider: normalizedProvider(tr.Provider), cwd: tr.Workspace, State: chatStateClosed})
-		if b := a.settings.BusSessions[id]; b != "" {
+		out = append(out, chatDirectoryEntry{SessionID: id, named: a.chatTitleLocked(id), Provider: normalizedProvider(tr.Provider), cwd: tr.Workspace, State: chatStateClosed})
+		if b := a.chatRecipientLocked(id); b != "" {
 			busIDs[id] = b
 		}
 	}
@@ -155,7 +180,19 @@ func (a *App) chatDirectory() []chatDirectoryEntry {
 			if busID != "" && b != nil {
 				_, retired, _ = b.LeadOf(ctx, busID)
 			}
-			out[i].ChatState = a.chatState(ctx, b, busID, id, retired, false)
+			st, observed := a.chatStateObserved(ctx, b, busID, id, retired, false)
+			out[i].ChatState = st
+			out[i].Working = observed.State.Working
+			if observed.State.ID != "" {
+				out[i].Provider = normalizedProvider(observed.State.Provider)
+				out[i].UpdatedAt = observed.State.UpdatedAt
+				out[i].State = chatStateOpen
+				if !observed.State.Open || observed.State.Parked {
+					out[i].State = chatStateClosed
+				} else if observed.State.InBackground {
+					out[i].State = chatStateBackground
+				}
+			}
 		}
 	}
 	if err := a.busHost().With(func(b *bus.Bus) error { fill(b); return nil }); err != nil {
@@ -214,7 +251,7 @@ func (a *App) chatDirectoryHandler(find bool) applet.Handler {
 		}
 		matches, exact := []chatDirectoryEntry{}, []chatDirectoryEntry{}
 		for _, entry := range a.chatDirectory() {
-			if in.Workspace != "" && !strings.EqualFold(in.Workspace, entry.Workspace) && in.Workspace != entry.WorkspaceID {
+			if in.Workspace != "" && !strings.EqualFold(in.Workspace, entry.Workspace) && in.Workspace != entry.WorkspaceID && !strings.EqualFold(in.Workspace, filepath.Base(filepath.Clean(entry.cwd))) && !layout.SamePath(in.Workspace, entry.cwd) {
 				continue
 			}
 			name := strings.ToLower(entry.Title)

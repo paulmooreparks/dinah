@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"crypto/rand"
 	_ "embed"
+	"strconv"
 	"sync/atomic"
 )
 
@@ -18,8 +19,9 @@ var StateEventsSource []byte
 // the highest version it has applied for each owner and ignores an event with a
 // lower one, so events that reach it out of order, because they are emitted
 // after the owner's lock is released, cannot leave it on older state. A
-// different generation always wins: it is a new owner, such as a chat opened
-// again or an engine that started again (docs/plans/state-versions.md).
+// versioned session also carries StateEpoch to order replacement conversation
+// owners. Host replacement reloads the page before dispatching the new host's
+// events. Epoch ordering does not replace current-attachment validation.
 const (
 	EventSession = "agent:session"
 	EventQueue   = "agent:queue"
@@ -35,16 +37,29 @@ const (
 // orders the snapshots the way the lock orders them. The atomic is for callers
 // that copy the clock's position without that lock.
 type StateClock struct {
-	gen string
-	n   atomic.Uint64
+	gen   string
+	epoch uint64
+	n     atomic.Uint64
 }
 
+var stateOwnerEpoch atomic.Uint64
+
 // NewStateClock makes a counter with a generation of its own.
-func NewStateClock() *StateClock { return &StateClock{gen: rand.Text()} }
+func NewStateClock() *StateClock { return NewStateClockGen(rand.Text()) }
 
 // NewStateClockGen makes a counter with a given generation, for an owner that
 // already has one.
-func NewStateClockGen(gen string) *StateClock { return &StateClock{gen: gen} }
+func NewStateClockGen(gen string) *StateClock {
+	epoch := stateOwnerEpoch.Add(1)
+	if epoch == 0 {
+		panic("state owner epoch exhausted")
+	}
+	return &StateClock{gen: gen, epoch: epoch}
+}
+
+// Epoch orders owner construction within this desktop process. It is encoded
+// as a decimal string so page comparisons do not lose uint64 precision.
+func (c *StateClock) Epoch() string { return strconv.FormatUint(c.epoch, 10) }
 
 // Next returns the generation and the next version.
 func (c *StateClock) Next() (string, uint64) { return c.gen, c.n.Add(1) }
@@ -62,8 +77,9 @@ func Stamp(data map[string]any, gen string, ver uint64) map[string]any {
 func (c *Conversation) InfoVersioned() Info {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	info := c.infoLocked()
+	info := c.displayInfoLocked()
 	info.StateGen, info.StateVer = c.clock.Next()
+	info.StateEpoch = c.clock.Epoch()
 	return info
 }
 
@@ -105,13 +121,26 @@ func EmitQueueCleared(emit func(string, any), id string) {
 // EmitOptions emits a conversation's options, as they are now, as
 // agent:options, with the error from saving them if there was one.
 func EmitOptions(emit func(string, any), s *Conversation, saveErr error) {
-	s.mu.Lock()
-	options := s.details.OptionsLocked()
-	gen, ver := s.clock.Next()
-	s.mu.Unlock()
-	event := Stamp(map[string]any{"sessionId": s.ID(), "options": options}, gen, ver)
+	event := s.OptionState()
 	if saveErr != nil {
 		event["error"] = "The chat's provider settings could not be saved: " + saveErr.Error()
 	}
+	emit(EventOptions, event)
+}
+
+// OptionState snapshots active and selected values together for event and RPC
+// readers, using the same version sequence as other conversation state.
+func (s *Conversation) OptionState() map[string]any {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	gen, ver := s.clock.Next()
+	return Stamp(map[string]any{"sessionId": s.ID(), "options": s.details.OptionsLocked(), "pending": s.pendingOptionsLocked()}, gen, ver)
+}
+
+func EmitOptionFailure(emit func(string, any), s *Conversation, err error) {
+	s.mu.Lock()
+	gen, ver := s.clock.Next()
+	event := Stamp(map[string]any{"sessionId": s.ID(), "options": s.details.OptionsLocked(), "pending": s.pendingOptionsLocked(), "error": err.Error()}, gen, ver)
+	s.mu.Unlock()
 	emit(EventOptions, event)
 }

@@ -235,6 +235,10 @@ func (s *SetAsideService) List() (SetAsideList, error) {
 }
 
 func (s *SetAsideService) Remove(in RemoveSetAsideInput) (RemoveSetAsideResult, error) {
+	return s.remove(in, true)
+}
+
+func (s *SetAsideService) remove(in RemoveSetAsideInput, inspectProcesses bool) (RemoveSetAsideResult, error) {
 	out := RemoveSetAsideResult{Items: []RemovalResult{}}
 	if len(in.IDs) == 0 || len(in.IDs) > 100 {
 		return out, errors.New("Choose between 1 and 100 set-aside copies.")
@@ -251,7 +255,13 @@ func (s *SetAsideService) Remove(in RemoveSetAsideInput) (RemoveSetAsideResult, 
 	}
 	cleanupMu.Lock()
 	defer cleanupMu.Unlock()
-	files, _, err := s.listFiles()
+	var files []asideFile
+	var err error
+	if inspectProcesses {
+		files, _, err = s.listFiles()
+	} else {
+		files, err = s.scan()
+	}
 	if err != nil {
 		return out, err
 	}
@@ -320,7 +330,13 @@ type SweepResult struct {
 // without being asked for.
 func (s *SetAsideService) Sweep() (SweepResult, error) {
 	var out SweepResult
-	files, _, err := s.listFiles()
+	// Startup does not need a system-wide module inventory. The identity-bound
+	// deletion handle and ordinary Windows disposition enforce mapped-image
+	// protection at removal, including processes started after this scan.
+	// DeleteFile documents refusal for open and memory-mapped files:
+	// https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-deletefilew
+	// removeAside uses FileDispositionInfo, never POSIX disposition semantics.
+	files, err := s.scan()
 	if err != nil {
 		return out, err
 	}
@@ -336,13 +352,15 @@ func (s *SetAsideService) Sweep() (SweepResult, error) {
 	}
 	for len(ids) > 0 {
 		n := min(len(ids), 100)
-		result, err := s.Remove(RemoveSetAsideInput{IDs: ids[:n]})
+		result, err := s.remove(RemoveSetAsideInput{IDs: ids[:n]}, false)
 		if err != nil {
 			return out, err
 		}
 		for _, item := range result.Items {
 			if item.State == "removed" {
 				out.Removed++
+			} else if item.ReasonCode == "in_use" {
+				out.InUse++
 			} else {
 				out.Refused++
 			}

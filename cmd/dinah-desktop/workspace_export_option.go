@@ -52,6 +52,9 @@ func workspaceExportCommand(args []string) error {
 	if err := initializeStateDirectory(); err != nil {
 		return err
 	}
+	if foundationProfileSelected {
+		return errors.New("legacy workspace chat archives are unavailable for foundation chats")
+	}
 	saved, err := readSettingsForExport()
 	if err != nil {
 		return err

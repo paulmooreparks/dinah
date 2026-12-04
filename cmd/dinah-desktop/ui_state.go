@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 )
 
 // Several open flow drafts can each contain up to 1 MiB of source, alongside
@@ -114,12 +116,31 @@ func (a *App) saveUIStateForCleanup(state UIState) error {
 	}
 	state.Values = values
 	a.mu.Lock()
-	for id, removal := range a.settings.RemovedChats {
+	var removals map[string]chatRemoval
+	if a.foundation == nil {
+		removals = a.settings.RemovedChats
+	}
+	for id, removal := range removals {
 		if removal.Stage == "removed" || removal.Stage == "deleted" || removal.Stage == "finalizing" || removal.Stage == "erasing" {
 			delete(state.Values, "dinah-draft:chat:"+id)
 		}
 	}
 	a.mu.Unlock()
+	if a.foundation != nil {
+		const prefix = "dinah-draft:chat:"
+		for key := range state.Values {
+			if !strings.HasPrefix(key, prefix) {
+				continue
+			}
+			erased, err := a.foundation.ChatDraftErased(context.Background(), strings.TrimPrefix(key, prefix))
+			if err != nil {
+				return err
+			}
+			if erased {
+				delete(state.Values, key)
+			}
+		}
+	}
 	data, err := json.MarshalIndent(state, "", "  ")
 	if err != nil {
 		return err

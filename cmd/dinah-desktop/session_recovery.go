@@ -57,6 +57,9 @@ func (a *App) recoverSessionModelQuietly(id, provider, revision, model string) (
 // PreviewSessionRecovery reads only local records, even when the original
 // provider cannot load its thread. The normal handoff budget still applies.
 func (a *App) PreviewSessionRecovery(id, provider string) (SessionContinuationPreview, error) {
+	if a.foundation != nil {
+		return SessionContinuationPreview{}, errors.New("use the same-chat foundation recovery action")
+	}
 	p, err := a.continuations().PreviewRecovery(id, provider)
 	if warning := a.transferWarning(id); warning != "" {
 		p.Warnings = append(p.Warnings, warning)
@@ -65,6 +68,9 @@ func (a *App) PreviewSessionRecovery(id, provider string) (SessionContinuationPr
 }
 
 func (a *App) RecoverSession(id, provider, revision string) (SessionContinuationResult, error) {
+	if a.foundation != nil {
+		return SessionContinuationResult{}, errors.New("use the same-chat foundation recovery action")
+	}
 	result, err := a.continuations().Recover(id, provider, revision)
 	return a.finishRecovered(id, result, err, true)
 }
@@ -85,7 +91,7 @@ func (a *App) finishRecovered(id string, result SessionContinuationResult, err e
 			result.Session = s.InfoVersioned()
 		}
 		a.mu.Lock()
-		recipient := a.settings.BusSessions[result.Session.ID]
+		recipient := a.chatRecipientLocked(result.Session.ID)
 		a.mu.Unlock()
 		if releaseErr := a.busCoordinator().ReleaseCommittedRecovery(id, recipient); releaseErr != nil {
 			return result, releaseErr

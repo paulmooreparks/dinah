@@ -273,6 +273,9 @@
 .msg-table th, .msg-table td { border: 1px solid var(--border); padding: 4px 8px; text-align: left; vertical-align: top; }
 .msg-table th { background: var(--surface-alt); font-weight: 600; }
 .msg pre { overflow: auto; padding: var(--space-2); background: var(--surface-alt); border-radius: var(--radius-sm); white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg-code-block { position: relative; padding-top: 28px; background: var(--surface-alt); border-radius: var(--radius-sm); margin-block: var(--space-2); }
+.msg-code-block > .code-copy { position: absolute; top: 2px; right: var(--space-2); }
+.msg-code-block > pre, .msg-code-block > .msg-diagram { margin: 0; }
 /* Headings in a message use PUDL's type scale a step or more below a
    page's, since a message is a card in a run of them; levels five and six,
    which PUDL leaves to the browser, take the weight of the others at the
@@ -313,7 +316,7 @@
    it is only read: no card, and a line at its start in place of a border
    around it, so that an answer still stands out from it. The word Thinking
    is in the row's first line with its time, and the text is under them. */
-.thought { color: var(--text-muted); font-style: italic; white-space: pre-wrap; }
+.thought { color: var(--text-muted); font-style: italic; white-space: normal; }
 .run-log .thought-row { row-gap: 2px; padding-inline-start: var(--space-3); border-bottom: 0; border-inline-start: 2px solid var(--border); }
 .run-log .thought-row > .thought-label { grid-column: 1; grid-row: 1; font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
 .run-log .thought-row > .thought { grid-column: 1 / -1; grid-row: 2; }
@@ -1444,3 +1447,6 @@ details.tool-detail > summary:active > .tree-toggle { background: var(--raise-ac
 .org-chart-statusbar-message > a { flex: none; }
 .org-dialog-fields, .org-dialog-members { min-width: 0; }
 .oc-team > .org-chart-repair, .oc-team > .oc-section-note { max-width: calc(var(--oc-box) + var(--oc-step)); }
+
+/* This strip is present before history loads and never changes its extent. */
+.chat-history-status { box-sizing: border-box; flex: 0 0 28px; height: 28px; padding-inline: var(--space-3); font-size: var(--text-sm); line-height: 28px; color: var(--text-muted); overflow: hidden; white-space: nowrap; }

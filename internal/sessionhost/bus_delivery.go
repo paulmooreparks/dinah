@@ -37,7 +37,7 @@ func (a *BusChats) DeliverRound(ctx context.Context, b *bus.Bus) {
 
 // ringChat steers a capable busy chat with the messages waiting that ask it to
 // answer, or starts an idle chat with an action request, including pending notices,
-// within the hop limit (bus.Doorbell). The chat is marked working before
+// admitted by bus.Doorbell. The chat is marked working before
 // the messages are taken from the bus, so nothing the person sends in the
 // meantime can start a second turn, and messages taken are never dropped.
 func (a *BusChats) Ring(ctx context.Context, b *bus.Bus, s *Conversation) {

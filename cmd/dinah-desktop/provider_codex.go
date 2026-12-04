@@ -39,6 +39,9 @@ func init() {
 			mode := codexAppletApprovals(s.CodexAppletApprovals)
 			return mode == "allow" || mode == "all" || how == codexagent.ApprovalsWorkspace || how == codexagent.ApprovalsFull
 		},
+		HandoffReadUnattended: func(s Settings) bool {
+			return codexApprovals(s) == codexagent.ApprovalsFull || codexAppletApprovals(s.CodexAppletApprovals) == "all"
+		},
 	})
 }
 

@@ -6,26 +6,46 @@
    the owner's lock is released, so two of them can arrive in the opposite order
    to the one the changes happened in. The page applies a snapshot only if its
    version is higher than the last one it applied for the same kind and owner,
-   and a different generation always wins, since it is a new owner: a chat opened
-   again, or an engine that started again (docs/plans/state-versions.md). A
-   snapshot with no version is applied as before, which is what a closed chat's
-   saved information is. A reread after a resync goes through the same rule as an
-   event does. */
+   and session stateEpoch orders replacement owners within this host's lifetime.
+   Decimal epochs compare without numeric conversion. Missing or invalid stamps
+   cannot replace accepted epoch-stamped state. Other legacy owners retain a
+   bounded filter for recently superseded generations. A reread after a resync
+   goes through the same rule as an event does. Host replacement reloads the page
+   before dispatch (internal/bridge). */
 (function () {
   'use strict';
 
   var records = new Map();
+  // Keep only the immediately superseded owners. Generations are opaque;
+  // an unseen generation still establishes a new owner as before.
+  var PREVIOUS_GENERATIONS = 8;
 
   function key(name, owner) { return name + '\u0000' + (owner || ''); }
   function versioned(data) { return !!data && typeof data.stateVer === 'number' && data.stateGen !== undefined; }
+  function epoch(data) {
+    var value = data && data.stateEpoch;
+    return typeof value === 'string' && /^[1-9][0-9]{0,19}$/.test(value) &&
+      (value.length < 20 || value <= '18446744073709551615') &&
+      typeof data.stateGen === 'string' && data.stateGen.length > 0 &&
+      Number.isSafeInteger(data.stateVer) && data.stateVer > 0 ? value : null;
+  }
+  function compareEpoch(a, b) { return a.length === b.length ? (a < b ? -1 : a > b ? 1 : 0) : (a.length < b.length ? -1 : 1); }
 
   /* True when the snapshot is not newer than the one already applied (or, for
      a snapshot that may be applied again, older than it). Nothing is recorded;
      a caller that only looks, such as a list being merged, uses it. */
   function stale(name, owner, data, again) {
-    if (!versioned(data)) return false;
     var held = records.get(key(name, owner));
-    return !!held && held.gen === data.stateGen && (again ? data.stateVer < held.ver : data.stateVer <= held.ver);
+    if (held && held.epoch) {
+      var incoming = epoch(data);
+      if (!incoming) return true;
+      var order = compareEpoch(incoming, held.epoch);
+      if (order !== 0) return order < 0;
+      if (held.gen !== data.stateGen) return true;
+    }
+    if (!versioned(data)) return false;
+    if (held && held.epoch) return again ? data.stateVer < held.ver : data.stateVer <= held.ver;
+    return !!held && (held.previous.includes(data.stateGen) || held.gen === data.stateGen && (again ? data.stateVer < held.ver : data.stateVer <= held.ver));
   }
 
   /* True when the snapshot should be applied, and then it is the one held. An
@@ -33,9 +53,13 @@
      the same state and apply it to their own copy; the same snapshot is then
      applied by each, and an older one by none. */
   function accept(name, owner, data, again) {
-    if (!versioned(data)) return true;
     if (stale(name, owner, data, again)) return false;
-    records.set(key(name, owner), { gen: data.stateGen, ver: data.stateVer });
+    if (!versioned(data)) return true;
+    if (data.stateEpoch !== undefined && !epoch(data)) return false;
+    var held = records.get(key(name, owner));
+    var previous = held ? held.previous : [];
+    if (held && held.gen !== data.stateGen) previous = [held.gen].concat(previous).slice(0, PREVIOUS_GENERATIONS);
+    records.set(key(name, owner), { gen: data.stateGen, ver: data.stateVer, epoch: epoch(data), previous: previous });
     return true;
   }
 

@@ -97,12 +97,9 @@ func TestPersonNameUnreadable(t *testing.T) {
 // TestFormatCallsThePersonByName checks the person's name in what an agent
 // is told, and the capital letter where the label begins a sentence.
 func TestFormatCallsThePersonByName(t *testing.T) {
-	m := Message{ID: 1, FromName: "beta", FromWorkspace: "alpha", ToLabel: "gamma", Kind: "text", Text: "hi", Trusted: true}
+	m := Message{ID: 1, FromName: "beta", FromWorkspace: "alpha", ToLabel: "gamma", Kind: "text", Text: "hi"}
 	got := FormatForAgent([]Message{m}, "Ada")
-	if !strings.Contains(got, "from Ada, or from Dinah") || !strings.Contains(got, "Ada has marked the link") || strings.Contains(got, "Paul") {
-		t.Fatalf("the message reads:\n%s", got)
-	}
-	if got := FormatOne(m, PersonFallback); !strings.Contains(got, "The person has marked the link") || !strings.Contains(got, "a request from the person.") {
+	if !strings.Contains(got, "from Ada, or from Dinah") || strings.Contains(got, "Paul") {
 		t.Fatalf("the message reads:\n%s", got)
 	}
 	if got := FormatSteers([]Steer{{Text: "stop"}}, PersonFallback); !strings.HasPrefix(got, "The person steered you") {

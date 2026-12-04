@@ -53,8 +53,15 @@ func (a *App) busHost() *bushost.Service {
 // (saveBusSession).
 func (a *App) busSessionID(chat string) string {
 	if chat != "" {
+		if a.foundation != nil {
+			root, _, err := a.foundation.ContinuationIdentity(context.Background(), chat)
+			if err != nil {
+				return ""
+			}
+			return root
+		}
 		a.mu.Lock()
-		id := a.settings.BusSessions[chat]
+		id := a.chatRecipientLocked(chat)
 		a.mu.Unlock()
 		if id != "" {
 			return id
@@ -88,15 +95,30 @@ func (a *App) busChat(ref BusChatRef) (string, error) {
 			return id, nil
 		}
 	}
+	if a.foundation != nil {
+		_, current, err := a.foundation.ContinuationIdentity(context.Background(), ref.ID)
+		if err != nil {
+			return "", err
+		}
+		ref.ID = current
+		chat, err := a.foundation.Chat(context.Background(), current)
+		if err != nil {
+			return "", err
+		}
+		ref.Cwd, ref.Title = chat.Workspace, chat.Title
+	}
 	if ref.Cwd == "" || !filepath.IsAbs(ref.Cwd) {
 		return "", errors.New("the chat's folder is not known")
 	}
 	a.mu.Lock()
-	id := a.settings.BusSessions[ref.ID]
-	if t := a.settings.SessionTitles[ref.ID]; t != "" {
+	id := a.chatRecipientLocked(ref.ID)
+	if t := a.chatTitleLocked(ref.ID); t != "" {
 		ref.Title = t
 	}
 	a.mu.Unlock()
+	if a.foundation != nil {
+		id = a.busSessionID(ref.ID)
+	}
 	fresh := id == ""
 	if fresh {
 		id = a.busSessionID("")
@@ -136,6 +158,12 @@ func (a *App) busChats(refs []BusChatRef) ([]string, error) {
 
 // chatOfBus returns the window's chat whose bus session id is, or "".
 func (a *App) chatOfBus(id string) string {
+	if a.foundation != nil {
+		if current, err := a.foundation.RecipientHead(context.Background(), id); err == nil {
+			return current
+		}
+		return ""
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for chat, bid := range a.settings.BusSessions {
@@ -174,6 +202,12 @@ func (a *App) busChatState(chat string, open bool) string {
 }
 
 func (a *App) saveBusSession(chat, id string) {
+	if a.foundation != nil {
+		if a.busSessionID(chat) != id {
+			logf("bus", "error", "foundation chat identity differs from bus identity")
+		}
+		return
+	}
 	err := a.updateSettings(func(s *Settings) error {
 		if s.BusSessions == nil {
 			s.BusSessions = map[string]string{}
@@ -206,8 +240,8 @@ func busServer(id string) (map[string]any, error) {
 // withBusServer adds a chat's bus server to the servers its session starts
 // with, registering the chat on the bus in its workspace. A chat the bus
 // cannot take still opens, without the bus.
-func (a *App) withBusServer(id, cwd, title string, servers []any) []any {
-	out, err := a.registerBusServer(id, cwd, title, servers)
+func (a *App) withBusServer(capability sessionhost.ChannelCapability, id, cwd, title string, servers []any) []any {
+	out, err := a.registerBusServer(capability, id, cwd, title, servers)
 	if err != nil {
 		logf("bus", "error", "putting a chat in %s on the bus: %v", cwd, err)
 		return servers
@@ -219,11 +253,11 @@ func (a *App) withBusServer(id, cwd, title string, servers []any) []any {
 // identity, which a provider switch carries to the chat's new session. It
 // reports a failure instead of opening the chat without the bus, since the
 // switch must not leave the chat without its place on it.
-func (a *App) adoptBusServer(id, cwd string, servers []any) ([]any, error) {
-	return a.registerBusServer(id, cwd, "", servers)
+func (a *App) adoptBusServer(capability sessionhost.ChannelCapability, id, cwd string, servers []any) ([]any, error) {
+	return a.registerBusServer(capability, id, cwd, "", servers)
 }
 
-func (a *App) registerBusServer(id, cwd, title string, servers []any) ([]any, error) {
+func (a *App) registerBusServer(capability sessionhost.ChannelCapability, id, cwd, title string, servers []any) ([]any, error) {
 	err := a.busHost().With(func(b *bus.Bus) error {
 		// The workspace is labelled first, so an untitled chat is shown in
 		// its workspace's name from the start (busWorkspaces).
@@ -239,7 +273,12 @@ func (a *App) registerBusServer(id, cwd, title string, servers []any) ([]any, er
 	})
 	var server map[string]any
 	if err == nil {
-		server, err = busServer(id)
+		// The relay program, when the product has one here, serves the chat's bus
+		// tools from this window. Otherwise the window program is the helper.
+		var relayed bool
+		if server, relayed, err = a.relayBusServer(capability, id); err == nil && !relayed {
+			server, err = busServer(id)
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -250,6 +289,16 @@ func (a *App) registerBusServer(id, cwd, title string, servers []any) ([]any, er
 // moveBusSession gives a bus identity to one chat and takes it from another,
 // in one settings write, so no saved state has both chats or neither.
 func (a *App) moveBusSession(from, to, id string) error {
+	if a.foundation != nil {
+		root, current, err := a.foundation.ContinuationIdentity(context.Background(), from)
+		if err != nil {
+			return err
+		}
+		if root != id || current != to {
+			return fmt.Errorf("the committed continuation does not own this recipient")
+		}
+		return nil
+	}
 	return a.updateSettings(func(s *Settings) error {
 		if s.BusSessions[from] != id {
 			return fmt.Errorf("the original chat no longer owns its message recipient")
@@ -282,12 +331,15 @@ func (a *App) moveBusSession(from, to, id string) error {
 // busIdentityOf is the bus session a chat answers to: the one it is joined
 // to now, or else the one saved for it.
 func (a *App) busIdentityOf(s *Session) string {
+	if a.foundation != nil {
+		return a.busSessionID(s.ID())
+	}
 	if id := s.BusID(); id != "" {
 		return id
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.settings.BusSessions[s.ID()]
+	return a.chatRecipientLocked(s.ID())
 }
 
 // busWorkspaceLabels returns the name of each of the window's workspaces by

@@ -3,7 +3,7 @@ const fs=require('node:fs'), path=require('node:path'), os=require('node:os'), h
 const assert=require('node:assert/strict');
 const {spawn,execFileSync}=require('node:child_process');
 const {createRequire}=require('node:module');
-const {chromium}=createRequire('C:/Users/paul/source/repos/pudl/package.json')('playwright');
+const {chromium}=createRequire(require('os').homedir()+'/source/repos/pudl/package.json')('playwright');
 const [oldBin,newBin,seedExe]=process.argv.slice(2);
 if(!oldBin||!newBin||!seedExe)throw Error('Supply both binary folders and the old-source bus fixture');
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'dinah-first-restart-'));

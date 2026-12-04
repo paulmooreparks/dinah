@@ -13,6 +13,7 @@ import (
 	"reflect"
 
 	"studio/internal/bus"
+	"studio/internal/foundation"
 	"studio/internal/layout"
 	"studio/internal/statefile"
 )
@@ -29,20 +30,23 @@ type stateMigrationPlan struct {
 	Files       map[string]string `json:"files"`
 }
 
+var foundationProfileSelected bool
+
 func initializeStateDirectory() error {
-	if configOverride != "" {
-		return os.MkdirAll(configOverride, 0o700)
+	foundationProfileSelected = false
+	target := configOverride
+	if target == "" {
+		var err error
+		target, err = bus.Home()
+		if err != nil {
+			return err
+		}
 	}
-	// Dinah keeps its state in its own home folder, beside the bus, and
-	// never in Dinah's.
-	target, err := bus.Home()
-	if err != nil {
-		return fmt.Errorf("find %s's home folder: %w", product.Name, err)
-	}
-	if err := os.MkdirAll(target, 0o700); err != nil {
+	if err := foundation.CheckProfile(target); err != nil {
 		return err
 	}
 	applicationStateDir = target
+	foundationProfileSelected = true
 	return nil
 }
 

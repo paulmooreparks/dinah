@@ -16,6 +16,7 @@ package chatlog
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -292,6 +293,28 @@ func (b *Book) Close(session string) {
 		_ = c.w.Close()
 		delete(b.chats, session)
 	}
+}
+
+// Erase closes a stopped chat's writer and removes its bounded rotated files.
+// The caller owns admission and must prevent later writes for this chat.
+func (b *Book) Erase(session string) error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if c := b.chats[session]; c != nil {
+		b.endBlock(c)
+		_ = c.w.Close()
+		delete(b.chats, session)
+	}
+	var failures []error
+	for i := 0; i < b.opt.Keep; i++ {
+		if err := os.Remove(rotlog.Rotated(b.Path(session), i)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			failures = append(failures, err)
+		}
+	}
+	return errors.Join(failures...)
 }
 
 // CloseAll closes every open log, as the program ends.

@@ -38,6 +38,7 @@ These are compiled into the programs.
 | github.com/lucasb-eyer/go-colorful | v1.2.0 | MIT |
 | github.com/mattn/go-isatty | v0.0.20 | MIT |
 | github.com/mazznoer/csscolorparser | v0.1.5 | MIT |
+| github.com/Microsoft/go-winio | v0.6.2 | MIT |
 | github.com/modelcontextprotocol/go-sdk | v1.8.0 | Apache-2.0 |
 | github.com/mtibben/percent | v0.2.1 | MIT |
 | github.com/ncruces/go-strftime | v1.0.0 | MIT |
@@ -82,7 +83,7 @@ These are served by the programs as part of the window's page. A component that 
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| PUDL, the Pleasantly Usable Design Language | 0.114.0 | Apache-2.0 |
+| PUDL, the Pleasantly Usable Design Language | 0.114.2 | Apache-2.0 |
 | Inter, the typeface bundled with PUDL | as bundled | OFL-1.1 |
 | pudl/vendor/cfworker-json-schema | 4.1.1 | MIT |
 | vendor/codemirror | 6.43 | MIT |
@@ -1696,6 +1697,36 @@ Go module.
 MIT License
 
 Copyright (c) 2020 Nor Khasyatillah
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+~~~~
+
+### github.com/Microsoft/go-winio v0.6.2
+
+Go module.
+
+`github.com/Microsoft/go-winio/LICENSE`
+
+~~~~text
+The MIT License (MIT)
+
+Copyright (c) 2015 Microsoft
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
@@ -4599,7 +4630,7 @@ ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
 OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ~~~~
 
-### PUDL, the Pleasantly Usable Design Language 0.114.0
+### PUDL, the Pleasantly Usable Design Language 0.114.2
 
 Bundled with the page.
 

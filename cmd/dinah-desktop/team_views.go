@@ -150,7 +150,8 @@ func (a *App) teamMembers(b *bus.Bus, ctx context.Context, lead bus.Session, gro
 		}
 		seen[m.Session] = true
 		v := TeamMemberView{TeamChat: a.teamChat(b, ctx, m.Session), Retired: m.Retired, Members: []TeamMemberView{}, Usage: []TeamUsageRow{}}
-		v.ChatState = a.chatState(ctx, b, m.Session, v.Chat, m.Retired, false)
+		var observed sessionhost.StatusObservation
+		v.ChatState, observed = a.chatStateObserved(ctx, b, m.Session, v.Chat, m.Retired, false)
 		v.State, v.StateWhy, v.Open = a.memberState(b, ctx, m, v.ChatState)
 		counts.Add(v.ChatState)
 		if s, err := b.Session(ctx, m.Session); err == nil {
@@ -160,7 +161,7 @@ func (a *App) teamMembers(b *bus.Bus, ctx context.Context, lead bus.Session, gro
 			}
 		}
 		if conv := a.session(v.Chat); conv != nil {
-			v.Provider = conv.Info().Provider
+			v.Provider = observed.State.Provider
 			for _, o := range conv.Options() {
 				if o.Category == "model" {
 					v.Model = judgeOptionString(o.CurrentValue)
@@ -493,6 +494,13 @@ func (a *App) withTeamBus(fn func(b *bus.Bus) error) error {
 // name of a chat that no switch changes, so it is the one to write down.
 func (a *App) currentStageOf(chat string) string {
 	chat = strings.TrimSpace(chat)
+	if a.foundation != nil {
+		_, current, err := a.foundation.ContinuationIdentity(context.Background(), chat)
+		if err != nil {
+			return ""
+		}
+		return current
+	}
 	if chat == "" || a.knownBusID(chat) != "" {
 		return chat
 	}
@@ -522,5 +530,5 @@ func (a *App) knownBusID(chat string) string {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	return a.settings.BusSessions[chat]
+	return a.chatRecipientLocked(chat)
 }

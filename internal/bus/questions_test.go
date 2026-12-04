@@ -21,7 +21,7 @@ func TestAQuestionIsTakenOnceOrWithdrawn(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The asker is past the hop limit, which a question does not obey.
-	if _, err := b.db.Exec(`UPDATE sessions SET hops = ? WHERE id = ?`, MaxHops+2, asker.ID); err != nil {
+	if _, err := b.db.Exec(`UPDATE sessions SET hops = ? WHERE id = ?`, 3+2, asker.ID); err != nil {
 		t.Fatal(err)
 	}
 	q, err := b.Ask(ctx, asker, "window-asked", "Which parser files changed?")

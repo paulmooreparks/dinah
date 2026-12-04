@@ -90,9 +90,10 @@
   /* A fenced block says its language, and whether its closing fence has
      arrived, which decide whether a d2 or Mermaid block is drawn as a
      diagram (drawDiagrams). */
-  md.renderer.rules.fence = function (tokens, i) {
+  md.renderer.rules.fence = function (tokens, i, options, env) {
     var t = tokens[i], lang = (t.info ? md.utils.unescapeAll(t.info).trim().split(/\s+/)[0] : '').toLowerCase();
-    return '<pre' + (lang ? ' data-lang="' + esc(lang) + '"' : '') + (fenceClosed(t) ? ' data-closed="1"' : '') + '><code>' + esc(t.content.replace(/\n$/, '')) + '</code></pre>\n';
+    var closed = fenceClosed(t), keepEnd = !closed && env && /\n$/.test(env.source || '') && t.content.endsWith('\n');
+    return '<pre data-code-fence="1"' + (keepEnd ? ' data-copy-end="1"' : '') + (lang ? ' data-lang="' + esc(lang) + '"' : '') + (closed ? ' data-closed="1"' : '') + '><code>' + esc(t.content.replace(/\n$/, '')) + '</code></pre>\n';
   };
 
   /* ---- Math --------------------------------------------------------------
@@ -187,7 +188,7 @@
 
   /* markdown(src) returns the message's HTML, which safe-html.js makes safe
      before it is placed (nodes). */
-  function markdown(src) { return md.render(String(src)); }
+  function markdown(src) { return md.render(String(src), { source: String(src) }); }
 
   /* settledLength returns the length of the text up to its last settled
      point: the Markdown before it draws the same whatever follows, and what
@@ -580,6 +581,14 @@
   function nodes(text, decorate, cwd) {
     var box = document.createElement('div');
     box.replaceChildren(window.dinahHTML.fragment(markdown(text)));
+    box.querySelectorAll('pre[data-code-fence]').forEach(function (pre) {
+      var block = document.createElement('div'); block.className = 'msg-code-block';
+      if (pre.dataset.copyEnd) block.dataset.copyEnd = '1';
+      var button = document.createElement('button'); button.type = 'button'; button.className = 'icon-btn msg-act code-copy';
+      button.setAttribute('aria-label', 'Copy code'); button.title = 'Copy code';
+      var glyph = document.createElement('span'); glyph.className = 'glyph'; glyph.style.setProperty('--glyph', 'var(--glyph-copy)'); glyph.setAttribute('aria-hidden', 'true'); button.appendChild(glyph);
+      pre.replaceWith(block); block.append(button, pre);
+    });
     typeset(box);
     if (decorate) decorate(box);
     var frag = document.createDocumentFragment();
@@ -637,7 +646,8 @@
      foot. A text larger than bounded-text.js allows is shown as plain text
      in pages. */
   function draw(m) {
-    window.dinahBoundedText.draw(m.el, m.text, function (text, paged) { drawMarkdown(m, text, paged); drawDiagrams(m.el); }, m.keepPlace);
+    if (m.textSource && m.readText) window.dinahBoundedText.drawSource(m.el, m.text, m.textSource, m.readText, m.keepPlace, function (error) { window.dinahHelpers.app().Log('ui', 'warn', String(error.message || error)); });
+    else window.dinahBoundedText.draw(m.el, m.text, function (text, paged) { drawMarkdown(m, text, paged); drawDiagrams(m.el); }, m.keepPlace);
     drawFoot(m);
   }
 
@@ -660,6 +670,25 @@
     return '<button type="button" class="icon-btn msg-act' + (act === 'copy' ? ' msg-copy' : '') + '"' + (act === 'copy' ? '' : ' data-act="' + act + '"') +
       ' aria-label="' + t.label + '" title="' + t.label + '"><span class="glyph" style="--glyph: var(--glyph-' + t.glyph + ')" aria-hidden="true"></span></button>';
   }
+  async function completeText(m) {
+    if (!m.textSource || !m.readText) return m.text;
+    var offset = '0', pieces = [], through = /^(0|[1-9][0-9]*)$/.test(String(m.textSource.bytes)) ? BigInt(m.textSource.bytes) : null;
+    while (true) {
+      var page = await m.readText(offset);
+      if (!page || page.error || !page.done && page.next === offset) throw new Error(page && page.error || 'The message could not be read.');
+      var text = page.text || '';
+      if (through !== null) {
+        var bytes = new TextEncoder().encode(text), remaining = through - BigInt(offset);
+        if (remaining < 0n) throw new Error('The message range is invalid.');
+        if (BigInt(bytes.length) > remaining) bytes = bytes.slice(0, Number(remaining));
+        pieces.push(new TextDecoder('utf-8', { fatal: true }).decode(bytes));
+        if (BigInt(offset) + BigInt(bytes.length) === through) return pieces.join('');
+        if (page.done) throw new Error('The message ended before its saved range.');
+      } else pieces.push(text);
+      if (page.done) return pieces.join('');
+      offset = page.next;
+    }
+  }
   function card(o) {
     var div = document.createElement('div');
     div.className = 'msg' + (o.you ? ' msg-you' : '');
@@ -674,9 +703,10 @@
     if (typeof o.label === 'string') labelEl.textContent = o.label;
     else if (o.label) labelEl.appendChild(o.label);
     var m = { div: div, text: o.text || '', el: div.querySelector('.msg-text'), foot: div.querySelector('.msg-foot'), label: labelEl.textContent };
-    div.querySelectorAll('.msg-copy').forEach(function (b) { b.addEventListener('click', function () { copy(m.text.trim(), '', b); }); });
+    function actionError(error) { if (window.dinahHelpers && window.dinahHelpers.app().Log) window.dinahHelpers.app().Log('ui', 'warn', String(error.message || error)); }
+    div.querySelectorAll('.msg-copy').forEach(function (b) { b.addEventListener('click', async function () { try { copy((await completeText(m)).trim(), '', b); } catch (error) { actionError(error); } }); });
     div.querySelectorAll('[data-act]').forEach(function (b) {
-      b.addEventListener('click', function () { if (o.act) o.act(b.getAttribute('data-act'), m); });
+      b.addEventListener('click', async function () { try { if (o.act) { var text = await completeText(m); o.act(b.getAttribute('data-act'), Object.assign({}, m, { text: text })); } } catch (error) { actionError(error); } });
     });
     return m;
   }
@@ -693,6 +723,7 @@
     items.forEach(function (item) {
       var img = document.createElement('img');
       img.src = item.src; img.alt = item.name || 'Attached image'; img.loading = 'lazy';
+      if (item.width > 0 && item.height > 0) { img.width = item.width; img.height = item.height; }
       row.appendChild(img);
     });
     return row;
@@ -895,7 +926,14 @@
     return out;
   }
 
-  window.dinahChatText = {
+  // Delegation also covers retained message nodes reconstructed after reopening.
+  document.addEventListener('click', function (event) {
+    var button = event.target.closest('button.code-copy');
+    if (!button) return;
+    var block = button.closest('.msg-code-block'), code = block && block.querySelector('pre > code');
+    if (code) copy(code.textContent + (block.dataset.copyEnd ? '\n' : ''), '', button);
+  });
+  window.dinahChatText = { completeText: completeText,
   keepPlace: keepPlace,
   releasePlace: releasePlace,
   markdown: markdown, settledLength: settledLength, nodes: nodes, typeset: typeset,

@@ -26,10 +26,20 @@ type captureBackend struct {
 // Capture admits a bounded sampling window. Its owner goroutine always joins
 // cleanup before returning, including when the caller cancels or disconnects.
 func Capture(ctx context.Context, top, seconds int) Snapshot {
+	return CaptureWithSampleIndex(ctx, top, seconds, "inuse")
+}
+
+// CaptureWithSampleIndex ranks the end heap by the requested cumulative metric.
+// Mutex and block sections retain their sampling-window deltas.
+func CaptureWithSampleIndex(ctx context.Context, top, seconds int, sampleIndex string) Snapshot {
+	rank, ok := heapRank(sampleIndex)
+	if !ok {
+		return unavailableCapture("invalid_sample_index")
+	}
 	if seconds < 10 || seconds > 120 {
 		return unavailableCapture("invalid_duration")
 	}
-	return captureWindow(ctx, top, time.Duration(seconds)*time.Second, captureBackend{runtime.SetMutexProfileFraction, runtime.SetBlockProfileRate, readRaw})
+	return captureWindow(ctx, top, time.Duration(seconds)*time.Second, captureBackend{runtime.SetMutexProfileFraction, runtime.SetBlockProfileRate, readRaw}, rank)
 }
 
 func unavailableCapture(reason string) Snapshot {
@@ -37,7 +47,7 @@ func unavailableCapture(reason string) Snapshot {
 	return Snapshot{UTC: time.Now().UTC().Format(time.RFC3339Nano), Sampling: SamplingState(), Heap: s, Mutex: s, Block: s}
 }
 
-func captureWindow(ctx context.Context, top int, duration time.Duration, backend captureBackend) Snapshot {
+func captureWindow(ctx context.Context, top int, duration time.Duration, backend captureBackend, heapRankBy ...string) Snapshot {
 	if !captureMu.TryLock() {
 		out := unavailableCapture("capture_busy")
 		out.Heap.State, out.Mutex.State, out.Block.State = "busy", "busy", "busy"
@@ -106,7 +116,7 @@ func captureWindow(ctx context.Context, top int, duration time.Duration, backend
 		out = Snapshot{UTC: end.Format(time.RFC3339Nano), Sampling: old, Window: &Window{State: "completed", StartedUTC: start.Format(time.RFC3339Nano), EndedUTC: end.Format(time.RFC3339Nano), MutexFraction: 100, BlockRateNS: 10000000, Delta: true}}
 		out.Mutex = profileDelta(ownerCtx, beforeMutex, afterMutex, mReason, top)
 		out.Block = profileDelta(ownerCtx, beforeBlock, afterBlock, bReason, top)
-		out.Heap = read(ownerCtx, "heap", top)
+		out.Heap = read(ownerCtx, "heap", top, heapRankBy...)
 		out.Heap.TypeAttribution = "runtime_profiles_do_not_expose_live_types"
 	}()
 	return <-done

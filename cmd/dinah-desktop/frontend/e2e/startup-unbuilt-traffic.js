@@ -3,7 +3,7 @@ const { launch } = require('./lib/page');
 async function run(stuck) {
   const ids = ['front-chat', 'covered-chat'];
   const keys = ids.map(id => 'item-' + Buffer.from(JSON.stringify(['chat-session', 'C:/Fixture', id])).toString('base64url'));
-  const query = new URLSearchParams({ open: keys.join(','), top: keys[0], 'z.order': keys.join(',') });
+  const query = new URLSearchParams({ open: keys.join(','), top: keys[0], min: keys[1], 'z.order': keys.join(',') });
   keys.forEach(key => query.set('p.' + key, 'maximized:0.1,0.1,0.8,0.8'));
   const t = await launch({ args: { ids, layout: '?' + query }, app: ({ ids, layout }) => {
     window.__trafficHistory = [{ role: 'agent', text: 'Earlier saved response.', messageComplete: true }];

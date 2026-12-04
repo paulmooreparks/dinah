@@ -1,0 +1,27 @@
+# Foundation switching core
+
+This component implements the approved four steps, developed on frozen stage-1 source 0ed8fb5b19c48f3d3bea3d67ae7c60d085cbd622. Release composition must include corrected stage-1 source 35523252eb51189e116dfb1799748567613e19dd. Stage 1 has passed with conditions, permitting stage-2 composition and independent receiving. Startup, memory and bounded-deletion conditions still block reset and installation.
+
+The core owns new foundation switch and handoff files. Application entry points, existing UI, native adapter addressing and runtime publication remain separate integration work. Stage-1 corrections take priority.
+
+Each call uses operation-local callbacks retaining the prepared native connection. The core serializes by stable chat identity. EndTurn gates new sends, ends or cancels the current turn and drains capture; its release remains deferred through export, allocation and first submission. No database transaction spans a host callback or provider call.
+
+The export fence includes all durably captured rows through N after the old writer has ended. An incomplete historical row retains its captured prefix and incomplete state. The shared Markdown export includes a bounded interruption annotation. It neither repairs that row from replay nor blocks switching because a past turn was interrupted. Any later correction is a new attributed append.
+
+The deterministic brief is bounded by 16 KiB encoded for its text block. It retains the opening task and recent verbatim turns in newest-first order, with labelled scalar-safe verbatim ranges when a turn is oversized. It retains the fixed instruction to read the full attached history before acting on earlier context. Fresh applet instructions remain a separate host concern. The core reads bounded message pages and text ranges, without assembling the complete history or calling a judge.
+
+The core creates a synchronized immutable export under history-exports, owned by the stable chat and target provider session. It uses the application's existing streaming Markdown callback at the captured fence. Failed preparation or allocation preserves the source and removes the operation's unused export. Committed exports survive window closure and follow chat/provider-session erasure. There are no parent copies, allocation-intent records, manifests, outboxes or reconciliation registries.
+
+After allocation, a short transaction inserts the target provider session and compares the source active session, generation and sequence fence before replacing the active attachment. It advances generation once. Activated receives that committed attachment for a local, non-failing runtime publication. The host then sends the brief and resource using its prepared connection. A failed or unclear submission remains an explicit failure and never triggers automatic resend or allocation. Reads and export stay available through failure.
+
+The existing provider-session state records the current handoff outcome after activation. Its initial activated state is conservatively unknown until submission reports acceptance or known rejection. A crash between activation and outcome recording therefore cannot authorize automatic resend. This is an outcome flag on the existing session row, without a pending-operation or ownership subsystem. An explicit retry starts the approved recovery path on the same stable chat; opening the chat does not submit anything.
+
+An activation commit error is also uncertain. The core retains its export and prepared native session, sends nothing and returns ErrSwitchActivationUnknown without publishing an unverified attachment. It does not infer rollback from a commit error. A fresh metadata read on reopening establishes the active attachment before an explicit retry. Ordinary pre-commit validation failures still clean up the unused export and prepared runtime.
+
+The application host must discard replay and capture only beyond a documented own-turn fence. The core adds no adapter identities, parser changes, text matching or timing inference. Providers without that documented distinction require a new-session file handoff on the person's next send. Provider-native file permissions remain unchanged.
+
+Verification covers the four callback phases, source retention on export/allocation failure, activation compare-and-swap, generation advance, stable chat identity, bounded brief encoding, giant fields, interruption disclosure, stale generations, explicit failure outcomes and serialization. Real-scale provider resource reads and ten consecutive Claude/Codex/Antigravity switches remain later independent gates.
+
+Synthetic allocation checks used 1, 8 and 32 MiB text fields. Warm brief construction allocated 420,872, 444,704 and 454,704 Go bytes respectively, with encoded briefs below 16 KiB. These measurements cover cumulative Go allocation in the bounded selector. They do not establish process private memory, native SQLite allocation or live-provider memory.
+
+Session or chat erasure calls RemoveHandoffExports with the corresponding stable identities. The helper enumerates at most 32 directory entries per batch through a confined directory handle and removes only generated names belonging to that identity. An empty session identity erases all owned handoff exports for that chat. Manual exports and other chats remain outside that selection. Application deletion integration is separate work.

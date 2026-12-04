@@ -2,7 +2,7 @@
   'use strict';
   /* ---- Group chats and the bus ----------------------------------------------
      The Group Chats pane holds Paul's inbox on the message bus, the group
-     chats, every chat by workspace and the trusted links, with a form for a
+     chats and every chat by workspace, with a form for a
      new message (docs/plans/group-chats.md). A group chat's members are
      chats and Paul. A group opens in a window of its own, with its members,
      its conversation and a box to write in, where @ and a member's title
@@ -45,7 +45,7 @@
     return b;
   }
 
-  var overview = { inbox: [], unread: 0, rooms: [], workspaces: [], links: [], defaultHops: 10, defaultMax: 3, noHopLimit: -1 }, loading = null, listeners = new Set();
+  var overview = { inbox: [], unread: 0, rooms: [], workspaces: [] }, loading = null, listeners = new Set();
   var overviewVersion = 0, overviewFailure = null;
   function load() {
     if (!app() || !app().BusOverview) return Promise.resolve(overview);
@@ -451,7 +451,7 @@
     var disposed = false;
     var bar = window.dinahBrowserList.toolbar({
       primary: { label: 'New Group Chat…', title: 'Start a group chat with chats you choose', run: function () { openPicker({}).catch(host().fail); } },
-      actions: [{ label: 'Trust a Link…', run: function () { showLinkForm(null); } }, { label: 'Refresh', run: refresh }]
+      actions: [{ label: 'Refresh', run: refresh }]
     });
     // New Message… stands beside New Group Chat…, before the Actions menu.
     var newMessage = node('button', 'btn btn-sm', 'New Message…'); newMessage.type = 'button';
@@ -558,70 +558,6 @@
     }
     function hideForm() { forms.replaceChildren(); }
 
-    /* The form for a trusted link: the two workspaces, and the link's limit
-       on automatic handoffs or none. Turning the limit off asks first. An
-       existing link's form can also remove it. */
-    function limitText(n) { return n === overview.noHopLimit ? 'No limit on automatic handoffs' : 'Up to ' + n + ' automatic handoffs'; }
-    function showLinkForm(link) {
-      forms.replaceChildren();
-      var f = node('form', 'card bus-form vstack gap-2');
-      f.dataset.busLinkForm = '';
-      function picker(value) {
-        var wrap = node('span', 'form-select-wrap'), s = node('select', 'form-select');
-        overview.workspaces.forEach(function (w) { s.add(new Option(w.label || w.name, w.name)); });
-        if (value) s.value = value;
-        wrap.appendChild(s);
-        return { el: wrap, select: s };
-      }
-      var names = overview.workspaces.map(function (w) { return w.name; });
-      var one = picker(link ? link.a : names[0]), two = picker(link ? link.b : names[1] || names[0]);
-      var limit = node('input', 'form-input'); limit.type = 'number'; limit.min = '1';
-      // PUDL's switch: a button whose aria-checked says whether it is on.
-      var none = node('button', 'switch'); none.type = 'button'; none.setAttribute('role', 'switch');
-      var track = node('span', 'switch-track'); track.appendChild(node('span', 'switch-thumb'));
-      none.append(track, document.createTextNode('No Limit'));
-      var off = link && link.hopLimit === overview.noHopLimit;
-      limit.value = String(link && !off ? link.hopLimit : overview.defaultHops);
-      function setNone(on) { none.setAttribute('aria-checked', String(on)); limit.disabled = on; }
-      setNone(!!off);
-      none.addEventListener('click', function () { setNone(none.getAttribute('aria-checked') !== 'true'); });
-      f.append(node('h3', 'bus-form-title', link ? 'Trusted Link' : 'Trust a Link'),
-        node('p', 'md-meta', 'The agents of these two workspaces may act on each other\'s requests without asking you. Without a trusted link the limit is ' + overview.defaultMax + '. A workspace may trust itself, so that its own chats can keep handing work to one another.'),
-        field('Workspace', one.el), field('And Workspace', two.el), field('Automatic Handoffs', limit), none);
-      if (link) { one.select.disabled = true; two.select.disabled = true; }
-      var actions = node('div', 'hstack gap-2 bus-form-actions');
-      var ok = node('button', 'btn btn-primary btn-sm', link ? 'Save' : 'Trust Link'); ok.type = 'submit';
-      var cancel = node('button', 'btn btn-sm', 'Cancel'); cancel.type = 'button';
-      actions.append(ok, cancel);
-      if (link) {
-        var remove = node('button', 'btn btn-danger btn-sm', 'Remove Link…'); remove.type = 'button';
-        remove.addEventListener('click', function () {
-          host().ask('Remove the Trusted Link?', 'The agents of ' + (link.aLabel || link.a) + ' and ' + (link.bLabel || link.b) + ' will check with you again before acting on each other\'s requests.', 'Remove Link', true).then(function (yes) {
-            if (!yes) return;
-            return Promise.resolve(app().BusUntrust(link.a, link.b)).then(function () { hideForm(); load(); });
-          }).catch(host().fail);
-        });
-        actions.appendChild(remove);
-      }
-      f.appendChild(actions);
-      cancel.addEventListener('click', hideForm);
-      f.addEventListener('submit', function (e) {
-        e.preventDefault();
-        var unlimited = none.getAttribute('aria-checked') === 'true';
-        var hops = unlimited ? overview.noHopLimit : parseInt(limit.value, 10);
-        var asked = !unlimited || off ? Promise.resolve(true) :
-          host().ask('Turn Off the Limit?', 'Two agents with no limit on handoffs can keep each other working, and spending, for as long as you leave them. Only do this for agents you will watch.', 'Turn Off the Limit', true);
-        ok.disabled = true;
-        asked.then(function (yes) {
-          if (!yes) return;
-          return Promise.resolve(app().BusTrust(one.select.value, two.select.value, hops)).then(function () { hideForm(); load(); });
-        }).catch(function (err) { host().toast(message(err), 'danger', { title: 'Link not saved:' }); })
-          .finally(function () { ok.disabled = false; });
-      });
-      forms.appendChild(f);
-      (link ? limit : one.select).focus();
-    }
-
     function draw() {
       if (disposed) return;
       window.dinahRender.enqueue(root, root, render);
@@ -723,13 +659,6 @@
             onOpen: function () { Promise.resolve(window.dinahChats.open(c.id)).catch(host().fail); } }));
         });
       });
-      var links = section('bus-links', 'Trusted Links', (overview.links || []).length);
-      if (!(overview.links || []).length) links.body.appendChild(list.empty({ title: 'No Trusted Links', body: 'Without one, an agent checks with you before acting on another agent\'s request.', action: { label: 'Trust a Link…', run: function () { showLinkForm(null); } } }));
-      (overview.links || []).forEach(function (l) {
-        links.body.appendChild(list.row({ title: (l.aLabel || l.a) + ' and ' + (l.bLabel || l.b), meta: [limitText(l.hopLimit)],
-          badge: l.hopLimit === overview.noHopLimit ? { text: 'No Limit', kind: 'warn', label: 'These agents can keep each other working without a limit' } : null,
-          data: { busLink: l.a + '|' + l.b }, onOpen: function () { showLinkForm(l); } }));
-      });
       renderedSignature = signature;
     }
     listeners.add(draw);
@@ -741,7 +670,7 @@
     load().catch(host().fail);
     return { state: function () { return ''; }, setState: function () {},
       // New Group Chat… is a row of the host's Chat menu (below).
-      commands: function () { return [{ label: 'New Message…', run: function () { showForm(); } }, { label: 'Trust a Link…', run: function () { showLinkForm(null); } }].concat(bulkActions()); },
+      commands: function () { return [{ label: 'New Message…', run: function () { showForm(); } }].concat(bulkActions()); },
       destroy: function () { disposed = true; window.dinahRender.cancel(root); listeners.delete(draw); listeners.delete(inboxChanged); stopChats(); } };
   } });
 
@@ -947,16 +876,13 @@
       var t = (list || []).map(function (m) { return m.title; });
       return t.length < 3 ? t.join(' and ') : t.slice(0, -1).join(', ') + ' and ' + t[t.length - 1];
     }
-    // The engine's answer: reach lists the members it wakes, and everyone
-    // says the message goes to every member, mentioned or by the rule.
+    // The engine's answer: explicit recipients request action; an unaddressed
+    // group post is stored as a passive notice and wakes nobody.
     function reachWords(r) {
       if (!r) return '';
-      // Everyone mentioned, or everyone because no one is in conversation:
-      // the second says why, so the person can see the rule at work.
-      if (r.everyone) return r.reason === 'everyone' ? 'Reaches everyone, since no one is in conversation' : 'Reaches everyone in the group';
-      // A team channel with no one engaged goes to its lead.
-      if (r.reason === 'lead') return 'Reaches the lead, ' + names(r.reach);
-      return 'Reaches ' + names(r.reach);
+      if (r.everyone && r.reason === 'explicit') return 'Requests action from everyone in the group';
+      if (r.reason === 'explicit' && r.reach && r.reach.length) return 'Requests action from ' + names(r.reach);
+      return 'Notice only, wakes nobody. Use @ to ask.';
     }
     /* References never change who a message reaches; the line counts them. */
     function referenceWords() {
@@ -965,12 +891,10 @@
     }
     function drawReach(r) {
       shown = r;
-      var refs = referenceWords(), words = reachWords(r) + (refs ? (r ? '. ' : '') + refs : '');
+      var refs = referenceWords(), base = reachWords(r);
+      var words = base + (refs ? (base ? (/[.!?]$/.test(base) ? ' ' : '. ') : '') + refs : '');
       if (reachLine.textContent !== words) { reachLine.textContent = words; reachLine.title = words; }
-      box.text.placeholder = !r ? IDLE_HINT
-        : r.everyone ? 'Type @ to choose who answers, or send to everyone'
-        : r.reason === 'lead' ? 'Goes to the lead, ' + names(r.reach) + '. Type @ to choose who answers'
-        : 'Reaches ' + names(r.reach) + '. Type @ to choose others';
+      box.text.placeholder = !r ? IDLE_HINT : 'Write a group notice. Type @ to ask a member to act.';
       // The live region speaks once the reach has settled, after a pause.
       clearTimeout(sayTimer);
       sayTimer = setTimeout(function () { if (reachSpoken.textContent !== words) reachSpoken.textContent = words; }, 700);
@@ -1559,7 +1483,7 @@
         // The turn budget is a line under the toolbar, only when the group has one.
         if (room && typeof room.budget === 'number' && room.budget >= 0) {
           var remaining = room.budget - (room.used || 0), spent = remaining <= 0;
-          var words = spent ? 'Turn budget spent (' + room.budget + '). Your next message starts it again.'
+          var words = spent ? 'Turn budget spent (' + room.budget + '). Your next explicit request starts it again.'
             : remaining + (remaining === 1 ? ' turn' : ' turns') + ' left before the group waits for you';
           var left = oldBudget || node('p', 'form-help group-budget');
           if (left.textContent !== words) left.textContent = words;
@@ -1616,7 +1540,7 @@
       var id = 'group-budget-title-' + Math.random().toString(36).slice(2);
       dialog.setAttribute('aria-labelledby', id);
       var head = node('h2', 'dialog-title', 'Turn Budget'); head.id = id;
-      var help = node('p', 'form-help', 'A budget limits how many turns the chats in this group can start for themselves. Each time a chat is handed something another chat in the group asked of it, that is one turn. When the budget is spent, mentions between the chats wait until you post. Unlimited, the default, sets no limit.');
+      var help = node('p', 'form-help', 'A budget limits how many turns the chats in this group can start for themselves. Each time a chat is handed something another chat in the group asked of it, that is one turn. When the budget is spent, mentions between the chats wait until you send an explicit request. Unlimited, the default, sets no limit.');
       // PUDL's switch: a button whose aria-checked says whether it is on.
       var none = node('button', 'switch'); none.type = 'button'; none.setAttribute('role', 'switch');
       var track = node('span', 'switch-track'); track.appendChild(node('span', 'switch-thumb'));

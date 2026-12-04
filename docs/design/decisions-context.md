@@ -6,4 +6,4 @@ Each message shows its sender, time and two lines of plain text. An explicit exp
 
 Membership events use the bus's readable line. A message without text directs the person to open it for its contents rather than displaying an empty entry. The frontend validates the count, group, ordering, times and upper message bound before drawing any returned entry.
 
-The answer controls and delivery protocol remain unchanged. The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+The answer controls and delivery protocol remain unchanged. The architectural principles remain at Architectural Principles.md.

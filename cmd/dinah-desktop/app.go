@@ -21,6 +21,7 @@ import (
 	"studio/internal/desktopprofile"
 	"studio/internal/diagrampicture"
 	"studio/internal/extensions"
+	"studio/internal/foundation"
 	"studio/internal/layout"
 	"studio/internal/pageask"
 	"studio/internal/providers"
@@ -47,6 +48,11 @@ import (
 //	agent:sent        {sessionId, text, kind}          a queued or steering message went to the agent
 //	agent:options     {sessionId, options}             the session's config options
 type App struct {
+	foundation      *foundation.Store
+	nativeStartup   *nativeStartupProbe
+	startupProgress *nativeStartupProbe
+
+	nativeRuntime          nativeRuntimeOwners
 	startupHistory         startupHistoryRelease
 	providerModuleSnapshot atomic.Pointer[map[string]providerModule]
 	// chatCleanupMu serializes recycle finalization with full UI-state saves.
@@ -177,8 +183,10 @@ type App struct {
 	turnOnce          sync.Once
 	turnService       *sessionhost.TurnIO
 	// busService owns the bus handle and watcher; busMu guards its creation.
-	busMu      sync.Mutex
-	busService *bushost.Service
+	busMu              sync.Mutex
+	busService         *bushost.Service
+	shellServicesOnce  sync.Once
+	foundationServices foundationStartupServices
 	// personMu guards the person's chosen name, kept in the bus and read
 	// from it once (person_name.go).
 	personMu       sync.Mutex
@@ -228,6 +236,11 @@ type App struct {
 	bridgeMu     sync.Mutex
 	appletBridge *appletBridgeServer
 
+	// relayMu guards relay, the window's host for the thin MCP helpers
+	// (relay_host.go).
+	relayMu sync.Mutex
+	relay   *relayOwner
+
 	// accounts are the accounts providers report, by provider
 	// (provider_account.go).
 	accounts map[string]ProviderAccount
@@ -276,6 +289,9 @@ type App struct {
 }
 
 func NewApp() *App {
+	if foundationProfileSelected {
+		return newFoundationApp()
+	}
 	settings, err := loadSettings()
 	if err == nil {
 		var migrated Settings
@@ -331,6 +347,10 @@ func NewApp() *App {
 var windowStarted = time.Now()
 
 func (a *App) startup(ctx context.Context) {
+	if a.foundation != nil {
+		a.startFoundation(ctx)
+		return
+	}
 	if _, err := a.fileAccessService(); err != nil {
 		logf("core", "warning", "file-access policy could not be opened; provider reads will fail closed")
 	}
@@ -407,6 +427,10 @@ func (a *App) startup(ctx context.Context) {
 }
 
 func (a *App) shutdown(ctx context.Context) {
+	if a.foundation != nil {
+		a.stopFoundation(ctx)
+		return
+	}
 	a.startupHistory.stop()
 	a.closeDesktopProfile()
 	if !a.closeTaskServices() && !a.closeTaskServices() {
@@ -468,9 +492,13 @@ func (a *App) shutdown(ctx context.Context) {
 	if applets != nil {
 		applets.Close()
 	}
+	a.turnIO().StopNativeAdmissions()
 	a.lifecycle().StopAll()
 	// A turn that is still ending writes its history and settings, so it is waited for before they are closed.
 	a.turnIO().Close(5 * time.Second)
+	// The relay serves the bus and the applet bridge, so it is joined before
+	// either is closed.
+	a.closeRelayHost()
 	a.shutdownTerminals(a.terminalService().Shutdown)
 	a.mu.Lock()
 	open := make([]*Session, 0, a.runtime.ConversationCountLocked())
@@ -499,6 +527,8 @@ func (a *App) shutdown(ctx context.Context) {
 
 // State is what the page needs on load.
 type State struct {
+	Foundation bool `json:"foundation"`
+
 	NewWindowMode string `json:"newWindowMode"`
 	// WindowModes is each kind of window's own choice (window_modes.go), and
 	// WindowModesShipped the choice each ships with, which Reset returns to.
@@ -590,20 +620,28 @@ func (a *App) State() State {
 }
 
 func (a *App) stateLocked() State {
+	return a.stateSnapshot(accountName())
+}
+
+func (a *App) stateSnapshot(account string) State {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	s := State{Workspace: a.settings.Workspace, Recent: append([]string{}, a.settings.Recent...), Approvals: a.settings.Approvals,
+	s := State{Foundation: a.foundation != nil, Workspace: a.settings.Workspace, Recent: append([]string{}, a.settings.Recent...), Approvals: a.settings.Approvals,
 		WorkspaceID: a.settings.WorkspaceID, WorkspaceRecords: workspaces.Copy(a.settings.WorkspaceRecords),
 		NewWindowMode: a.settings.NewWindowMode, WindowModes: effectiveWindowModes(a.settings), WindowModesShipped: effectiveWindowModes(Settings{}), NotifyWhenNeeded: !a.settings.HostNotificationsOff, PromptSendKey: promptSendKey(a.settings), BackgroundChatLimit: backgroundChatLimit(a.settings),
-		AccountName: accountName(), BusHandle: bus.Human,
+		AccountName: account, BusHandle: bus.Human,
 		DocumentViews: documentViews(a.settings), OllamaApprovals: ollamaApprovals(a.settings), OllamaFileScope: ollamaFileScope(a.settings), OllamaFileFolders: ollamaFileFolders(a.settings), OllamaRoundLimit: ollamaRoundLimit(a.settings), OllamaContextCap: ollamaContextCap(a.settings), CodexApprovals: codexApprovals(a.settings), CodexArchiveClosed: a.settings.CodexArchiveClosed,
 		FileLimits: fileLimitViews(a.settings), OptionSubstitutions: optionSubstitutionViews(a.settings),
 		Workspaces: append([]string{}, a.settings.Workspaces...),
 		// Copies, since the state is encoded for the page after the lock is
 		// released, while a chat may be renamed in the same maps.
-		Titles: maps.Clone(a.settings.SessionTitles), HiddenCount: len(a.settings.Hidden), Catalog: append([]acp.ConfigOption(nil), a.settings.Catalog...), Defaults: maps.Clone(a.settings.Defaults), Pinned: append([]string(nil), a.settings.Pinned...), ShowThinking: a.settings.ShowThinking,
+		Titles: a.chatTitlesLocked(), HiddenCount: a.chatHiddenCountLocked(), Catalog: append([]acp.ConfigOption(nil), a.settings.Catalog...), Defaults: maps.Clone(a.settings.Defaults), Pinned: append([]string(nil), a.settings.Pinned...), ShowThinking: a.settings.ShowThinking,
 		Templates: append([]Template{}, a.settings.Templates...), UsagePage: a.usagePage(), Version: shownVersion(), LogLevel: a.settings.LogLevel,
 		Product: productInfo(), PackageSources: len(setup.SourceIDs())}
+	if a.foundation != nil {
+		s.Titles = nil
+		s.HiddenCount = 0
+	}
 	s.DefaultProvider = defaultProviderOf(a.settings)
 	s.CodexAppletApprovals = codexAppletApprovals(a.settings.CodexAppletApprovals)
 	s.Connected = a.runtime.ProviderLocked(s.DefaultProvider) != nil

@@ -20,7 +20,7 @@ import (
 // lead the import added. The messages get new IDs, and their origin is
 // recorded on the bus, so a message that comes twice is added once. The bus
 // references in the imported chats' histories are then rewritten to the new
-// IDs. Trusted links are never imported; the window lists them.
+// IDs. Legacy workspace trust links are ignored.
 
 // WorkspaceImportMember is a member of an imported group or team that waits
 // for its workspace to be imported.
@@ -56,22 +56,13 @@ type WorkspaceImportTeam struct {
 	Waiting  []WorkspaceImportMember `json:"waiting"`
 }
 
-// WorkspaceImportLink is a trusted link the exporting computer had, which
-// the import does not make.
-type WorkspaceImportLink struct {
-	A string `json:"a"`
-	B string `json:"b"`
-}
-
 // groupImport resolves the chats an archive's groups and teams refer to.
 type groupImport struct {
 	export  workspaces.Export
 	catalog *workspaceChats
 }
 
-// recipientHere is the bus identity here of the chat a reference is to, from
-// the chats an import brought or found here, or else from the chats already
-// here; "" when the chat is not on this computer.
+// recipientHere resolves an imported or existing chat to its bus identity.
 func (g groupImport) recipientHere(ref workspaces.ChatRef, imported map[string]string) string {
 	if id := imported[ref.ChatID]; id != "" {
 		return id
@@ -88,13 +79,10 @@ func (g groupImport) present(ref workspaces.ChatRef) bool {
 }
 
 // planImportGroups says what importing an export's groups and teams does,
-// and lists the trusted links it does not make.
+// without importing workspace authority.
 func (a *App) planImportGroups(archive *workspaces.Archive, plan *WorkspaceImportPlan) error {
 	export := archive.Export
-	plan.Groups, plan.Teams, plan.Links = []WorkspaceImportGroup{}, []WorkspaceImportTeam{}, []WorkspaceImportLink{}
-	for _, link := range export.Links {
-		plan.Links = append(plan.Links, WorkspaceImportLink{A: link.A, B: link.B})
-	}
+	plan.Groups, plan.Teams = []WorkspaceImportGroup{}, []WorkspaceImportTeam{}
 	if len(export.Groups) == 0 && len(export.Teams) == 0 {
 		return nil
 	}

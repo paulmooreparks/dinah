@@ -1,5 +1,7 @@
 # Who a Group Message Reaches
 
+The current foundation delivery contract is [Addressed delivery and passive notices](../design/foundation-addressed-wake.md). It supersedes implicit engagement, lead and everyone wake rules below. Unaddressed group posts and automatic team copies remain passive; explicit action recipients, direct messages and targeted asks request work. Automatic copies reach only the lead as next-turn context. Explicit human-bound relay requests retain their existing route. The remaining text records the earlier design.
+
 ## Conversational attention, approved 3 November 2026
 
 Paul approved conversational attention for his group messages in message 3866. The lead settled the remaining cases in 3871 and the team-channel exception in 3874. This section replaces the earlier no-mention rule for the person's messages. Team channels retain their lead as the empty-set fallback, so an unaddressed message does not wake every worker. Agent messages retain their existing action-recipient, notice, team-relay and turn-budget rules. Implementation and independent review follow this record. Installation waits until after Paul's 15:00 demo unless he asks sooner, and never restarts the application automatically.

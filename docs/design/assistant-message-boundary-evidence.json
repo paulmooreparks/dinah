@@ -9,13 +9,13 @@
     "workspace": "Dinah"
   },
   "probe": {
-    "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries",
+    "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries",
     "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent -run '^TestDiagnosticInterlacedAssistantIdentity$' -count=1 -json",
     "exit": 1,
     "expected": "negative reproduction",
     "explicitEnvironment": {
       "DINAH_BOUNDARY_PROBE": "1",
-      "DINAH_BOUNDARY_PROBE_OUTPUT": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries\\.diagnostics\\boundary-probe-result.json"
+      "DINAH_BOUNDARY_PROBE_OUTPUT": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries\\.diagnostics\\boundary-probe-result.json"
     },
     "sourceAtRun": "internal/codexagent/boundary_probe_test.go",
     "retainedSource": ".diagnostics/boundary_probe_test.go"

@@ -1,8 +1,11 @@
 package sessionhost
 
 import (
+	"context"
 	_ "embed"
 	"encoding/json"
+	"errors"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -23,16 +26,19 @@ type TranscriptCapture struct {
 }
 
 type TranscriptCaptureHost struct {
+	Foundation *FoundationCapture
+
 	// Session and FlushReplay run outside the shared transcript mutex.
-	Session     func(string) *Conversation
-	FlushReplay func(*Conversation)
-	ReplayBatch int
-	StateDir    func() string
-	VisibleText func(string) string
-	RedactText  func(string) string
-	Log         func(string, string, string, ...any)
-	TurnEnd     func(string, string, error)
-	Emit        func(string, any)
+	Session        func(string) *Conversation
+	FlushReplay    func(*Conversation)
+	ReplayBatch    int
+	StateDir       func() string
+	VisibleText    func(string) string
+	NewVisibleText func() *VisibleTextStream
+	RedactText     func(string) string
+	Log            func(string, string, string, ...any)
+	TurnEnd        func(string, string, error)
+	Emit           func(string, any)
 }
 
 func NewTranscriptCapture(mu *sync.Mutex, host TranscriptCaptureHost) *TranscriptCapture {
@@ -40,6 +46,19 @@ func NewTranscriptCapture(mu *sync.Mutex, host TranscriptCaptureHost) *Transcrip
 }
 
 func (c *TranscriptCapture) Initialize(s *Conversation, replay bool) {
+	if c.host.Foundation != nil {
+		chat, err := c.host.Foundation.Store.Chat(context.Background(), s.ID())
+		if err != nil {
+			c.freshError(s, err)
+			return
+		}
+		s.mu.Lock()
+		s.foundationCapture = c.host.Foundation
+		s.foundationGeneration = chat.Generation
+		s.mu.Unlock()
+		s.residency.unloaded = false
+		return
+	}
 	s.residency.gate.Lock()
 	defer s.residency.gate.Unlock()
 	c.mu.Lock()
@@ -55,6 +74,10 @@ func (c *TranscriptCapture) Initialize(s *Conversation, replay bool) {
 // Resume opens the chat's saved copy for a reopen without a replay and returns
 // why the copy could not be used, or "" when it was (history.go).
 func (c *TranscriptCapture) Resume(s *Conversation) string {
+	if c.host.Foundation != nil {
+		c.Initialize(s, false)
+		return ""
+	}
 	s.residency.gate.Lock()
 	defer s.residency.gate.Unlock()
 	c.mu.Lock()
@@ -70,6 +93,9 @@ func (c *TranscriptCapture) Resume(s *Conversation) string {
 }
 
 func (c *TranscriptCapture) FinishReplay(s *Conversation, succeeded bool) {
+	if c.host.Foundation != nil {
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -77,15 +103,26 @@ func (c *TranscriptCapture) FinishReplay(s *Conversation, succeeded bool) {
 	defer release()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	replace := false
 	if succeeded {
-		if m, replace := s.HistoryPrepareReplayLocked(); replace {
+		m, shouldReplace := s.HistoryPrepareReplayLocked()
+		replace = shouldReplace
+		if replace {
 			c.host.Log("chat", "warning", "chat %s replayed a %s message its saved copy lacked, so the replay is now its saved copy: %.300q", s.ID(), m.Role, m.Text)
 		}
 	}
-	s.HistoryFinishReplayLocked(c.host.StateDir(), succeeded)
+	s.HistoryFinishPreparedReplayLocked(c.host.StateDir(), succeeded, replace)
 }
 
 func (c *TranscriptCapture) RecordMessage(s *Conversation, role, text string, unsupported bool, merge bool) {
+	if c.host.Foundation != nil {
+		if s != nil {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			c.freshError(s, c.host.Foundation.message(s, role, c.host.VisibleText(text), merge))
+		}
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -103,6 +140,10 @@ func (c *TranscriptCapture) recordMessageLocked(s *Conversation, replay bool, ro
 
 // RecordUpdate records an update of the conversation in the saved history.
 func (c *TranscriptCapture) RecordUpdate(s *Conversation, update json.RawMessage) {
+	if c.host.Foundation != nil {
+		c.freshError(s, c.host.Foundation.update(s, update, c.host.VisibleText))
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -124,6 +165,27 @@ func (c *TranscriptCapture) RecordUpdate(s *Conversation, update json.RawMessage
 // event to emit once the section is left, or nil when nothing was logged.
 // Updates of a replay are recorded and numbered by their own path.
 func (c *TranscriptCapture) RecordUpdateLogged(s *Conversation, update json.RawMessage, logIt bool) *LoggedEvent {
+	if c.host.Foundation != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		ref := &foundationReplyReference{}
+		if err := c.host.Foundation.update(s, update, c.host.VisibleText, ref); err != nil {
+			ref.err = err
+			c.freshError(s, err)
+			if s != nil {
+				logged := AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": map[string]string{"sessionUpdate": "foundation_changed"}})
+				logged.replyRef = ref
+				return logged
+			}
+			return nil
+		}
+		if logIt && s != nil {
+			logged := AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": map[string]string{"sessionUpdate": "foundation_changed"}})
+			logged.replyRef = ref
+			return logged
+		}
+		return nil
+	}
 	var kind struct {
 		Type string `json:"sessionUpdate"`
 	}
@@ -242,7 +304,7 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 			}
 		}
 		if u.ToolCallID != "" && providers.For(s.Provider()).SnapshotToolCalls {
-			s.HistoryRecordSnapshotToolLocked(replay, s.ID(), u.ToolCallID, u.Type == "tool_call" || terminalToolStatus(u.Status), c.host.VisibleText(u.Title), u.Status, content, unsupported, c.host.VisibleText)
+			s.HistoryRecordSnapshotToolLocked(replay, s.ID(), u.ToolCallID, u.Type == "tool_call" || terminalToolStatus(u.Status), c.host.VisibleText(u.Title), u.Status, content, unsupported, c.host.VisibleText, c.host.NewVisibleText)
 			return
 		}
 		// The Claude adapter streams a call as updates that its history
@@ -269,6 +331,9 @@ func (c *TranscriptCapture) recordUpdateLocked(s *Conversation, replay bool, upd
 }
 
 func (c *TranscriptCapture) ConsumeHandoff(s *Conversation) {
+	if c.host.Foundation != nil {
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -280,6 +345,13 @@ func (c *TranscriptCapture) ConsumeHandoff(s *Conversation) {
 }
 
 func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
+	if c.host.Foundation != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.freshError(s, c.host.Foundation.prompt(s, p, c.host.VisibleText))
+		AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": map[string]string{"sessionUpdate": "foundation_changed"}}).Emit(c.host.Emit)
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -314,6 +386,11 @@ func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
 // FinishTurn ends a turn in the saved history: it records how the turn ended
 // and writes the saved copy.
 func (c *TranscriptCapture) FinishTurn(s *Conversation, err error, reason string) {
+	if c.host.Foundation != nil {
+		c.RecordTurnEnd(s, err, reason)
+		c.freshError(s, c.host.Foundation.finish(s))
+		return
+	}
 	release, loadErr := c.pinHistory(s)
 	if loadErr != nil {
 		return
@@ -341,6 +418,21 @@ func (c *TranscriptCapture) RecordTurnEnd(s *Conversation, err error, reason str
 // the turn ended, and the log number it records, which includes the event that
 // says so, agree. It returns the event to emit once the section is left.
 func (c *TranscriptCapture) CommitTurn(s *Conversation, turn map[string]any) *LoggedEvent {
+	if c.host.Foundation != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.freshError(s, c.host.Foundation.finish(s))
+		// The turn runner still owns its submission gate. Snapshot the same
+		// identity used by capture before another StartTurn can advance it.
+		_, hostTurn, _ := s.foundationReplyState()
+		terminal := make(map[string]any, len(turn)+2)
+		for key, value := range turn {
+			terminal[key] = value
+		}
+		terminal["hostTurn"] = strconv.FormatUint(hostTurn, 10)
+		terminal["providerSessionId"] = s.ProviderSessionID()
+		return AppendChat(s, EventTurn, terminal)
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return nil
@@ -354,6 +446,10 @@ func (c *TranscriptCapture) CommitTurn(s *Conversation, turn map[string]any) *Lo
 }
 
 func (c *TranscriptCapture) RecordImage(s *Conversation, image acp.ContentBlock) {
+	if c.host.Foundation != nil {
+		c.freshError(s, c.host.Foundation.picture(s, image))
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -376,6 +472,15 @@ func (c *TranscriptCapture) recordImageLocked(s *Conversation, replay bool, imag
 }
 
 func (c *TranscriptCapture) RecordDelivered(s *Conversation, promptText string, entries []ConversationMessage) {
+	if c.host.Foundation != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		for _, m := range entries {
+			m.Text = c.host.RedactText(m.Text)
+			c.freshError(s, c.host.Foundation.record(s, m))
+		}
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -395,6 +500,13 @@ func (c *TranscriptCapture) RecordDelivered(s *Conversation, promptText string, 
 // RecordSent records a message the chat sent in a team's group chat and says so to the page, once for each message; the entry
 // keeps the group and the message's number, so a window folds a run of team traffic without reading tool calls or prose.
 func (c *TranscriptCapture) RecordSent(s *Conversation, d DeliveredMessage, text string) bool {
+	if c.host.Foundation != nil {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		err := c.host.Foundation.record(s, ConversationMessage{Role: "sent", Text: c.host.RedactText(text), Delivered: &d})
+		c.freshError(s, err)
+		return err == nil
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return false
@@ -412,6 +524,9 @@ func (c *TranscriptCapture) RecordSent(s *Conversation, d DeliveredMessage, text
 }
 
 func (c *TranscriptCapture) ReplayBoundary(s *Conversation, kind string) {
+	if c.host.Foundation != nil {
+		return
+	}
 	// Metadata can settle a held replayed user message. Outside replay it
 	// has no boundary to change and must not load a released history.
 	if s == nil || !s.Replaying() {
@@ -444,6 +559,9 @@ func (c *TranscriptCapture) ReplayBoundary(s *Conversation, kind string) {
 }
 
 func (c *TranscriptCapture) SettleReplay(s *Conversation) {
+	if c.host.Foundation != nil {
+		return
+	}
 	release, err := c.pinHistory(s)
 	if err != nil {
 		return
@@ -464,6 +582,9 @@ func (c *TranscriptCapture) SettleReplay(s *Conversation) {
 }
 
 func (c *TranscriptCapture) Tombstone(id string) error {
+	if c.host.Foundation != nil {
+		return errors.New("fresh chat deletion is not yet connected")
+	}
 	s := c.host.Session(id)
 	if s != nil {
 		s.residency.gate.Lock()

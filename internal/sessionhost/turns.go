@@ -17,6 +17,7 @@ type Turns struct {
 	mu             *sync.Mutex
 	gate           sync.Mutex
 	promptActive   bool
+	generation     uint64
 	capture        *Prompt
 	asked          bool
 	askedSteer     *Prompt
@@ -126,6 +127,7 @@ func (s *Submission) Drop(id int64) {
 	}
 }
 func (s *Submission) RegisterHook(id, ledgerID int64, text string, p Prompt) {
+	p = p.WithSteering(id, ledgerID)
 	s.Restore(PendingSteer{ID: id, LedgerID: ledgerID, Text: text, Fallback: &p})
 }
 
@@ -167,6 +169,9 @@ func (t *Turns) StartCaptureLocked(p *Prompt, reset bool) {
 	t.capture, t.asked = nil, false
 	if p != nil {
 		t.requirePrompt(*p)
+		if p.reply != nil && p.reply.stored != nil {
+			p.reply.stored.turn = t.generation
+		}
 		t.capture, t.asked = p.capture(), p.Asked()
 	}
 	if reset && t.capture != nil {
@@ -191,6 +196,9 @@ func (t *Turns) AppendCaptureLocked(text string) {
 }
 func (t *Turns) ReserveLocked(p Prompt) {
 	t.requirePrompt(p)
+	if p.reply != nil && p.reply.stored != nil {
+		p.reply.stored.turn = t.generation
+	}
 	t.askedSteer, t.askedDelivered = &p, false
 }
 func (t *Turns) ClearReservationLocked() { t.askedSteer, t.askedDelivered = nil, false }

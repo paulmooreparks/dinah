@@ -2,13 +2,13 @@
 
 ## Current status after commit, merge and installation
 
-On 9 November 2026, commit 8315d4f integrated PUDL 0.105.0, the chat restoration and provider shutdown fixes, regression tests and this handoff. It was fast-forwarded into master in C:/Users/paul/source/repos/studio. The outstanding source changes described below are now committed. The earlier sections remain as historical investigation context.
+On 9 November 2026, commit 8315d4f integrated PUDL 0.105.0, the chat restoration and provider shutdown fixes, regression tests and this handoff. It was fast-forwarded into master in <repos>/studio. The outstanding source changes described below are now committed. The earlier sections remain as historical investigation context.
 
-Build 0.0.0-pudl-01050-20261109 was installed at 00:38 Singapore. Its SHA256 is A5C0FE1489E0CAB1EDAEDFA14564D060A0F92D0FAD1556B8E46409D5A0F3F6F8. The rollback executable is C:/Users/paul/.dinah/bin/dinah-desktop.exe.before-pudl-01050-20261109-003840. The receipt is in the install worktree at build/pudl-01050-release/install-receipt.json. Running process IDs remained unchanged; the desktop was not restarted. Native Restart validation remains outstanding.
+Build 0.0.0-pudl-01050-20261109 was installed at 00:38 Singapore. Its SHA256 is A5C0FE1489E0CAB1EDAEDFA14564D060A0F92D0FAD1556B8E46409D5A0F3F6F8. The rollback executable is ~/.dinah/bin/dinah-desktop.exe.before-pudl-01050-20261109-003840. The receipt is in the install worktree at build/pudl-01050-release/install-receipt.json. Running process IDs remained unchanged; the desktop was not restarted. Native Restart validation remains outstanding.
 
 All six launcher/taskbar suites passed with 0.105.0. All seven replay suites also passed against the new distribution before merge. The production build passed. Private transcripts, build artifacts and unrelated main-worktree files were excluded from the commit. Nothing was pushed.
 
-The outside agent can now begin from master in the main studio directory. Private evidence remains in C:/Users/paul/source/repos/dinah-install-20261105/build/. The preserved cleanup/history-capture stash remains untouched.
+The outside agent can now begin from master in the main studio directory. Private evidence remains in <repos>/dinah-install-20261105/build/. The preserved cleanup/history-capture stash remains untouched.
 
 
 ## Start here
@@ -23,17 +23,17 @@ This handoff was written after checking local Git status, the installed executab
 
 | Item | Current value |
 | --- | --- |
-| Main repository location | `C:/Users/paul/source/repos/studio` |
-| Worktree containing this work | `C:/Users/paul/source/repos/dinah-install-20261105` |
+| Main repository location | `<repos>/studio` |
+| Worktree containing this work | `<repos>/dinah-install-20261105` |
 | Branch | `feature/pudl-pinned-section-candidate` |
 | HEAD | `8586abe999e9a0d63b3d065cf2e46c109063cdeb` |
 | Previous integrated baseline | `902df02`, Integrate installed desktop launcher, taskbar and reliability updates |
-| Installed executable | `C:/Users/paul/.dinah/bin/dinah-desktop.exe` |
+| Installed executable | `~/.dinah/bin/dinah-desktop.exe` |
 | Installed build version | `0.0.0-background-replay-20261108` |
 | Installed SHA256, rechecked 9 November | `9B99E2E0194B9E249C7D75518B868D0ACECCA647BC711D3F878B1660A4DBEC86` |
 | Build executable | `build/restart-replay-20261108-0521/dinah-desktop.exe` |
 | Latest installation | 8 November 2026, 05:43 Singapore |
-| Rollback executable | `C:/Users/paul/.dinah/bin/dinah-desktop.exe.before-background-replay-20261108-054300` |
+| Rollback executable | `~/.dinah/bin/dinah-desktop.exe.before-background-replay-20261108-054300` |
 | Receipt | `build/restart-replay-20261108-0521/install-receipt.json` |
 
 Paths below are relative to the install worktree unless explicitly absolute. The repository has many other worktrees, including older shutdown investigations. Their names do not establish current ownership or acceptance. Do not merge or clean them up as part of taking over this work.
@@ -123,10 +123,10 @@ The live panel's missing activity-list class caused the Working font mismatch an
 Use PowerShell in the install worktree. Read current local instructions and Git status before editing. The shared queue must be used for test/build commands; do not bypass a busy lock. Browser run.ps1 obtains that queue itself. Use absolute output paths, since the runner changes the working directory for suites.
 
 ```powershell
-Set-Location C:/Users/paul/source/repos/dinah-install-20261105
+Set-Location <repos>/dinah-install-20261105
 ./scripts/with-test-lock.ps1 go test ./internal/acp ./internal/codexagent ./internal/sessionhost -count=1
 ./scripts/with-test-lock.ps1 go test ./cmd/dinah-desktop -run 'Test.*(Restart|Shutdown|SavedConversation|SavedThrough|Replay|SessionResume)' -count=1
-./cmd/dinah-desktop/frontend/e2e/run.ps1 -Only 'chat-background-replay,chat-replay-isolation,chat-saved-restore,chat-sequence,chat-snapshot-response,chat-snapshot-sequence,saved-draw-once' -Jobs 1 -Out 'C:/Users/paul/source/repos/dinah-install-20261105/build/external-replay-verification'
+./cmd/dinah-desktop/frontend/e2e/run.ps1 -Only 'chat-background-replay,chat-replay-isolation,chat-saved-restore,chat-sequence,chat-snapshot-response,chat-snapshot-sequence,saved-draw-once' -Jobs 1 -Out '<repos>/dinah-install-20261105/build/external-replay-verification'
 ./scripts/with-test-lock.ps1 go build -tags 'desktop,production' -ldflags '-H windowsgui -s -w -X main.appVersion=0.0.0-background-replay-20261108' -o build/external-replay-verification/dinah-desktop.exe ./cmd/dinah-desktop
 ```
 

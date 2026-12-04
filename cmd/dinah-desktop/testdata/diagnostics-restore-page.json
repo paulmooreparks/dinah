@@ -1,0 +1,55 @@
+{
+  "anchor": {
+    "utc": "2026-12-03T12:47:53.702Z",
+    "monoMs": 1172.5
+  },
+  "capture": {
+    "id": "",
+    "state": "idle",
+    "startedMonoMs": 0,
+    "deadlineUtcMs": 0
+  },
+  "visible": true,
+  "features": {
+    "input": "unavailable",
+    "longTask": "unavailable",
+    "longFrame": "unavailable"
+  },
+  "coverage": {
+    "retained": 0,
+    "overwritten": 0,
+    "rateOmissions": 0,
+    "scriptOmissions": 0
+  },
+  "counts": {
+    "elements": 2299,
+    "windows": 5,
+    "transcriptRows": 0,
+    "toolRows": 0
+  },
+  "scheduler": {
+    "pending": 2,
+    "blocked": 2,
+    "watchedRoots": 2,
+    "framePending": false,
+    "oldestWaitMs": 411.6000003814697
+  },
+  "restoreProgress": {
+    "state": "measured",
+    "truncated": false,
+    "omittedAttempts": 0,
+    "entries": [
+      {
+        "sessionId": "invented-held-restore",
+        "attemptId": "ff29efbd14f95f48494d6be83fab2599:1",
+        "attemptCount": 1,
+        "phase": "OpenSessionAt",
+        "enteredUtc": "2026-12-03T12:47:53.696Z",
+        "enteredMonoMs": 1166.4000000953674
+      }
+    ]
+  },
+  "rendererHeap": "requires_profiler",
+  "events": [],
+  "collectionMs": 0.5
+}

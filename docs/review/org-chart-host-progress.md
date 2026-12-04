@@ -12,7 +12,7 @@ The query is now ported onto accepted cleanup master db6f8d11 in engine/org-char
 
 The focused query and seam selection passed in 1.012 seconds through FIFO after the final seed changes. It covers canonical edges, repair rows, future removal phases, transcript-only local evidence, provider-history exclusion and detached snapshot metadata. Provider preparation is replaced with a counted refusal throughout these fixtures.
 
-TestOrgChartExportHiddenSeed passed separately in 0.549 seconds and retained invented state at C:\Users\paul\AppData\Local\Temp\engine-org-chart-seed-940a879e4234477398823dac661d453d. Its home and workspace subdirectories contain closed chats, a switched chain, a separate fork, a reserved chat, a team and a group. Front End can use this home with its isolated hidden entry and provider access disabled. The seed calls the real local stores and OrgChart without provider activity.
+TestOrgChartExportHiddenSeed passed separately in 0.549 seconds and retained invented state at C:\Users\example\AppData\Local\Temp\engine-org-chart-seed-940a879e4234477398823dac661d453d. Its home and workspace subdirectories contain closed chats, a switched chain, a separate fork, a reserved chat, a team and a group. Front End can use this home with its isolated hidden entry and provider access disabled. The seed calls the real local stores and OrgChart without provider activity.
 
 To reproduce the export, set DINAH_ORG_CHART_SEED to a fresh child directory below TEMP and run TestOrgChartExportHiddenSeed through scripts/with-test-lock.ps1 with the chatcleanup_acceptance tag. Existing destinations are refused. Ordinary package runs skip the export.
 

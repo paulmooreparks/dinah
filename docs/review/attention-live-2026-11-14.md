@@ -33,7 +33,7 @@ Run from the worktree with a fresh output folder:
 ```powershell
 & scripts/with-test-lock.ps1 go build -tags 'desktop,production' -ldflags '-H windowsgui' -o "$env:TEMP/dinah-attention-desktop.exe" ./cmd/dinah-desktop
 & scripts/with-test-lock.ps1 go build -o "$env:TEMP/dinah-attention-agent.exe" ./cmd/dinah-desktop/testdata/decisions-agent
-$env:NODE_PATH='C:/Users/paul/source/repos/pudl/node_modules'
+$env:NODE_PATH='<repos>/pudl/node_modules'
 & scripts/with-test-lock.ps1 node cmd/dinah-desktop/frontend/e2e/attention-hidden.cjs "$env:TEMP/dinah-attention-desktop.exe" "$env:TEMP/dinah-attention-agent.exe" "$env:TEMP/dinah-attention-live-01"
 ```
 

@@ -30,14 +30,33 @@ func readNativeWindowState() (nativeWindowState, error) {
 		return state, nil
 	}
 	if err != nil {
-		return state, err
+		return nativeWindowState{}, err
+	}
+	var format struct {
+		Version *int `json:"version"`
+	}
+	if err := json.Unmarshal(data, &format); err != nil {
+		return nativeWindowState{}, fmt.Errorf("read native window state: %w", err)
+	}
+	if format.Version == nil {
+		return nativeWindowState{}, errors.New("native window state has no explicit version")
 	}
 	state = nativeWindowState{}
 	if err := json.Unmarshal(data, &state); err != nil {
-		return state, fmt.Errorf("read native window state: %w", err)
+		return nativeWindowState{}, fmt.Errorf("read native window state: %w", err)
+	}
+	// Foundation builds that omitted nativeWindow saved an uninitialized
+	// placement on close. Only the maximized flag could be meaningful there.
+	if state.Version == 0 && state.Width == 0 && state.Height == 0 && state.X == 0 && state.Y == 0 && !state.HasPosition {
+		return nativeWindowState{Version: 1, Width: 1280, Height: 860, Maximized: state.Maximized}, nil
+	}
+	// Closing a normal window populated geometry but left the omitted
+	// constructor version at zero. Preserve those measurements on recovery.
+	if state.Version == 0 && state.HasPosition && !state.Maximized {
+		state.Version = 1
 	}
 	if state.Version != 1 || state.Width < 1 || state.Height < 1 || state.Width > 32768 || state.Height > 32768 {
-		return state, errors.New("native window state is invalid or from an unsupported version")
+		return nativeWindowState{}, errors.New("native window state is invalid or from an unsupported version")
 	}
 	return state, nil
 }
@@ -104,6 +123,11 @@ func (a *App) beforeClose(ctx context.Context) bool {
 	a.mu.Lock()
 	state := a.nativeWindow
 	a.mu.Unlock()
+	// Closing a startup error window must not overwrite an unsupported file
+	// or persist an uninitialized placement.
+	if state.Version != 1 {
+		return false
+	}
 	if !wruntime.WindowIsMinimised(ctx) && !wruntime.WindowIsFullscreen(ctx) {
 		state.Maximized = wruntime.WindowIsMaximised(ctx)
 		if wruntime.WindowIsNormal(ctx) {

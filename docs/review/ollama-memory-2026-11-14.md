@@ -18,7 +18,7 @@ All model calls used a private, cloud-disabled Ollama 0.34.1 server, an isolated
 
 ## Evidence and cleanup
 
-The scripts `scripts/ollama-memory-trial.cjs` and `scripts/ollama-memory-live.cjs` reproduce the measurements and hidden window journey through the shared FIFO. Raw logs are under `C:\Users\paul\AppData\Local\Temp\ollama-memory`. Their SHA-256 values are recorded here.
+The scripts `scripts/ollama-memory-trial.cjs` and `scripts/ollama-memory-live.cjs` reproduce the measurements and hidden window journey through the shared FIFO. Raw logs are under `C:\Users\example\AppData\Local\Temp\ollama-memory`. Their SHA-256 values are recorded here.
 
 | Artifact | SHA-256 |
 | --- | --- |
@@ -28,6 +28,6 @@ The scripts `scripts/ollama-memory-trial.cjs` and `scripts/ollama-memory-live.cj
 | `live/observations.jsonl` | `0145a3fd36182f0c37e918fcf885b102800370128c7a2de6cb3046dd01f06249` |
 | `desktop.exe` | `fd7c14960c97ed48476d99f9c0a2f2f7f8863581bbe6621f54264e71c0eadfd3` |
 
-All owned process trees have stopped. A process inventory found no Ollama process or executable running from the trial folder. Every copied model file was checked to have one hard link and no symbolic link. Automatic approval review rejected the normal, path-checked recursive deletion with only "blocked by policy". No alternative deletion was attempted. The model copy remains at `C:\Users\paul\AppData\Local\Temp\ollama-memory\models` for the lead to remove; the expendable build program is `desktop.exe` in its parent folder. The four run folders retain invented evidence.
+All owned process trees have stopped. A process inventory found no Ollama process or executable running from the trial folder. Every copied model file was checked to have one hard link and no symbolic link. Automatic approval review rejected the normal, path-checked recursive deletion with only "blocked by policy". No alternative deletion was attempted. The model copy remains at `C:\Users\example\AppData\Local\Temp\ollama-memory\models` for the lead to remove; the expendable build program is `desktop.exe` in its parent folder. The four run folders retain invented evidence.
 
 Please review for integration and remove the copied models and expendable build program after review. No push, merge, installation or visible interaction occurred.

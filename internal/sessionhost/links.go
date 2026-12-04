@@ -2,7 +2,6 @@ package sessionhost
 
 import (
 	_ "embed"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -245,9 +244,8 @@ func ConversationLinks(stateDir string) (map[string]string, map[string]*Transcri
 			continue
 		}
 		f := headFile{size: info.Size(), mod: info.ModTime()}
-		var h TranscriptHead
-		if data, err := os.ReadFile(filepath.Join(dir, e.Name())); err == nil && json.Unmarshal(data, &h) == nil && h.SessionID != "" {
-			f.head = &h
+		if h, err := readTranscriptHeadPath(path, false); err == nil && h.SessionID != "" {
+			f.head = h
 		}
 		heads.files[e.Name()] = f
 	}

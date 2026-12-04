@@ -1,6 +1,6 @@
 # Provider Switch Preparation
 
-This implementation follows [Immediate Confirmation and Preparation After Approval](chat-workspaces-and-switching.md). Architecture approved the bridge contract on 31 October 2026 in message 2086. The cross-project [Architectural Principles](<C:/Users/paul/OneDrive/Documents/Architectural Principles.md>) apply.
+This implementation follows [Immediate Confirmation and Preparation After Approval](chat-workspaces-and-switching.md). Architecture approved the bridge contract on 31 October 2026 in message 2086. The cross-project [Architectural Principles](<Architectural Principles.md>) apply.
 
 ## Confirmation and Approval
 

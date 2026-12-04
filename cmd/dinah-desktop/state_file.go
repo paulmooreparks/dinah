@@ -2,6 +2,12 @@ package main
 
 import "studio/internal/statefile"
 
+func init() {
+	statefile.SetCleanupReporter(func(err error) {
+		logf("statefile", "warning", "Completed save; pending cleanup deferred: %v", err)
+	})
+}
+
 // The app's state files are written through package statefile, which the
 // command line shares for the files both programs write.
 

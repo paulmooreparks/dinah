@@ -2,6 +2,7 @@
    The shell supplies store access and actions for the surrounding applets. */
 (function () {
   'use strict';
+  var steerSubmissionSerial = 0;
   ['dragover', 'drop'].forEach(function (name) { window.addEventListener(name, function (event) { if (event.dataTransfer && event.dataTransfer.files && event.dataTransfer.files.length) event.preventDefault(); }); });
 
   function create(adapter) {
@@ -157,13 +158,9 @@
       workspace: function (id) { return sessions[id] && sessions[id].info.cwd || adapter.workspace(); },
       openChat: function (id) { return openSession(id); }
     };
-    /* Background work (background_tasks.go): what the agent runs on after its
-       turn, such as a backgrounded command or a background subagent. A turn
-       the agent starts of its own, to answer such work finishing, is reported
-       as a task of type "turn" and shows as the chat working. */
-    function busyOnItsOwn(s) { return !!s && (s.background || []).some(function (t) { return t.type === 'turn'; }); }
+    // Background entries do not establish an outstanding provider prompt.
     function backgroundWork(s) { return s ? (s.background || []).filter(function (t) { return t.type !== 'turn'; }) : []; }
-    function chatWorking(s) { return !!s && (s.working || busyOnItsOwn(s)); }
+    function chatWorking(s) { return !!(s && s.working); }
 
     var providerInventoryReads = new Map();
     function refreshOpenedProvider(info) {
@@ -195,13 +192,14 @@
         return ids;
       },
       chatWindowsFor: chatWindowsFor, fail: fail, toast: toast, providerName: providerName, title: title,
-      show: show, showChat: showChat, drawSaved: drawSaved, drawSavedCopy: drawSavedCopy, resetMessageItems: resetMessageItems, replayProgress: replayProgress,
+      show: show, showChat: showChat, drawSaved: drawSaved, drawSavedCopy: drawSavedCopy, reconcileDisplay: reconcileDisplay, resetMessageItems: resetMessageItems, replayProgress: replayProgress,
       sessionNote: (...args) => currentChat()?.sessionNote(...args), stateLine: (...args) => currentChat()?.stateLine(...args),
       enqueue: function () { return window.dinahRender.enqueue.apply(window.dinahRender, arguments); },
-      drainAgentEvents: drainAgentEvents, rememberCatalog: rememberCatalog, drawAgentState: drawAgentState,
+      drainAgentEvents: drainAgentEvents, rememberCatalog: rememberCatalog, refreshOptions: refreshSessionOptions, drawAgentState: drawAgentState,
       openingNote: openingNote, stampReplay: stampReplay, drawAll: drawAll, presentHistory: presentHistory,
       noWorkspaceYet: noWorkspaceYet,
       startLog: function (id, gen, through) { return adapter.startLog ? adapter.startLog(id, gen, through) : false; },
+      logPosition: function (id) { return adapter.logPosition ? adapter.logPosition(id) : null; },
       catchUpLog: function (id) { return adapter.catchUpLog ? adapter.catchUpLog(id) : Promise.resolve(); }
     });
     const { openSession, openSavedRecovery, restoreChat, reconnectChat, reportChatWindows,
@@ -219,11 +217,12 @@
        rows than that anyway (trimLog), and building thousands of rows only to
        drop them made restoring a long chat slow. The row at the top counts
        the messages not drawn and exports the full available saved history. */
-    var SAVED_DRAW_MESSAGES = 400;
-    function drawSavedCopy(owner, saved) {
+    var SAVED_DRAW_MESSAGES = 200;
+    function drawSavedCopy(owner, saved, reconcile) {
       if (owner.closedView) { var model = window.dinahChatViewModel.fromSaved(saved.messages || []); model.setDraft(owner.closedView.draft); owner.startupHistoryNeeded = false; return Promise.resolve({ closedModel: model, displayOwner: owner }); }
       var view = ensureChat(owner);
       var copy = Object.assign({}, owner, { displayOwner: owner, log: owner.log.cloneNode(false), view: view, savedDraw: null, workGroup: null, lastYou: null });
+      copy.reconcileSaved = reconcile === true && saved.legacy !== true;
       var copies = owner.displayCopies || (owner.displayCopies = new Set()); copies.add(copy);
       copy.savedMessages = saved.messages || [];
       return drawSaved(copy, copy.savedMessages).then(function () {
@@ -232,6 +231,94 @@
         }
         return copy;
       }).finally(function () { copies.delete(copy); copy.savedMessages = null; });
+    }
+    function savedEntry(row) { return row && (row._msg || row._thought || row._tool); }
+    function savedIdentity(row) {
+      var entry = savedEntry(row), source = entry && entry.savedRow;
+      if (source && source.foundation && row._tool) return JSON.stringify(['tool', window.dinahChatViewModel.foundationToolUpdate(source).toolCallId]);
+      return source && source.foundation && source.seq ? JSON.stringify([source.seq, source.role, source.providerSessionId, source.turnId, source.itemId, source.toolCallId]) : null;
+    }
+    function plainSaved(entry) { return entry && entry.el && entry.savedRow && ['agent','you','thought'].includes(entry.kind) && !entry.renderFailed && !entry.textSource && !(entry.images && entry.images.length) && !entry.li.dataset.steerId; }
+    function sameSaved(old, next) {
+      return old && next && !old.renderFailed && !next.renderFailed && old.text === next.text && JSON.stringify(old.savedRow) === JSON.stringify(next.savedRow) &&
+        ['name','status','kind','command','textSource','images'].every(function (field) { return JSON.stringify(old[field]) === JSON.stringify(next[field]); });
+    }
+    function samePlainShape(old, next) {
+      if (!plainSaved(old) || !plainSaved(next)) return false;
+      function shape(entry) { var source = Object.assign({}, entry.savedRow); delete source.text; delete source.messageComplete; return JSON.stringify(source); }
+      return shape(old) === shape(next) && old.label === next.label;
+    }
+    // A staged copy remains isolated until the existing checkpoint admission.
+    // Only stable rows from that admitted copy may keep their live presentation.
+    function reconcileDisplay(owner, copy) {
+      if (!copy.reconcileSaved || !owner.log || !copy.log || owner.closedView || !owner.view) return;
+      var oldLog = owner.log, nextLog = copy.log, prior = new Map(), groups = new Map(), remap = new Map();
+      function remember(row) { var key = savedIdentity(row); if (key) prior.set(key, prior.has(key) ? null : row); }
+      oldLog.querySelectorAll('[data-foundation-seq]').forEach(remember);
+      if (owner.workGroup && !oldLog.contains(owner.workGroup)) owner.workGroup.querySelectorAll('[data-foundation-seq]').forEach(remember);
+      oldLog.querySelectorAll('.work-group').forEach(function (group) { if (group._foundationGroupKey) groups.set(group._foundationGroupKey, group); });
+      if (owner.workGroup && owner.workGroup._foundationGroupKey) groups.set(owner.workGroup._foundationGroupKey, owner.workGroup);
+      function retain(row) {
+        var key = savedIdentity(row), oldRow = key && prior.get(key), next = savedEntry(row), old = savedEntry(oldRow);
+        if (oldRow && sameSaved(old, next) && (plainSaved(next) || row._tool)) {
+          prior.delete(key); old.s = owner; old.savedRow = next.savedRow; remap.set(next, old); return oldRow;
+        }
+        if (oldRow && samePlainShape(old, next) && !next.skipSavedDraw) {
+          prior.delete(key); old.el.replaceChildren(...next.el.childNodes); old.text = next.text; old.savedRow = next.savedRow; old.done = next.done; old.kept = next.kept; old.s = owner;
+          if (old.foot && next.foot) old.foot.hidden = next.foot.hidden;
+          oldRow.hidden = row.hidden; remap.set(next, old); return oldRow;
+        }
+        if (oldRow && oldRow._tool && row._tool && !old.renderFailed && !next.renderFailed && !next.skipSavedDraw && !old.textSource && !next.textSource && JSON.stringify(old.images) === JSON.stringify(next.images)) {
+          prior.delete(key);
+          ['name','status','kind','command','text','drawnText','cut','savedRow'].forEach(function (field) { old[field] = next[field]; });
+          ['title','badge','outcome','commandText'].forEach(function (field) { old[field].textContent = next[field].textContent; });
+          old.badge.className = next.badge.className;
+          old.pre.replaceChildren(...next.pre.childNodes); oldRow.dataset.foundationSeq = row.dataset.foundationSeq;
+          oldRow.toggleAttribute('data-foundation-picture-part', row.hasAttribute('data-foundation-picture-part'));
+          if (oldRow._time && row._time) {
+            oldRow._time.textContent = row._time.textContent;
+            var time = row._time.getAttribute('datetime'); if (time === null) oldRow._time.removeAttribute('datetime'); else oldRow._time.setAttribute('datetime', time);
+          }
+          old.s = owner; remap.set(next, old); return oldRow;
+        }
+        if (next && next.skipSavedDraw) owner.view.finishSkippedSavedRow(next);
+        if (next) next.s = owner;
+        return row;
+      }
+      function align(parent, wanted) {
+        var cursor = parent.firstElementChild;
+        wanted.forEach(function (row) { if (row === cursor) cursor = cursor.nextElementSibling; else parent.insertBefore(row, cursor); });
+        while (cursor) { var next = cursor.nextElementSibling; cursor.remove(); cursor = next; }
+      }
+      var wanted = Array.from(nextLog.children).map(function (row) {
+        if (row._list) {
+          var group = groups.get(row._foundationGroupKey);
+          if (group) {
+            groups.delete(row._foundationGroupKey);
+            var children = Array.from(row._list.children).map(retain);
+            align(group._list, children); children.forEach(function (child) { child._group = group; });
+            ['_complete','_seconds','_started','_foundationTurnKey','_foundationGroupKey'].forEach(function (field) { group[field] = row[field]; });
+            ['.work-title','.tool-group-words','.tool-group-now'].forEach(function (selector) { var el = group.querySelector(selector), value = row.querySelector(selector).textContent; if (el.textContent !== value) el.textContent = value; });
+            if (group._time && row._time) { group._time.textContent = row._time.textContent; var time = row._time.getAttribute('datetime'); if (time === null) group._time.removeAttribute('datetime'); else group._time.setAttribute('datetime', time); }
+            group._session = owner;
+            if (copy.workGroup === row) copy.workGroup = group;
+            return group;
+          }
+          Array.from(row._list.children).forEach(function (child) { var kept = retain(child); if (kept !== child) child.replaceWith(kept); kept._group = row; });
+          row._session = owner; return row;
+        }
+        return retain(row);
+      });
+      // Move only nodes that differ in position. Unchanged rows never leave the log.
+      align(oldLog, wanted);
+      oldLog.style.transform = nextLog.style.transform;
+      var index = textItemIndexes.get(nextLog);
+      if (index) { index.forEach(function (entry) { if (remap.has(entry.message)) entry.message = remap.get(entry.message); }); textItemIndexes.set(oldLog, index); }
+      else textItemIndexes.delete(oldLog);
+      Object.keys(copy.rows || {}).forEach(function (key) { if (remap.has(copy.rows[key])) copy.rows[key] = remap.get(copy.rows[key]); });
+      if (remap.has(copy.lastYou)) copy.lastYou = remap.get(copy.lastYou);
+      if (remap.has(copy.current)) copy.current = remap.get(copy.current);
+      copy.log = oldLog;
     }
     function drawSaved(s, messages) {
       var owner = s.displayOwner || s;
@@ -253,12 +340,23 @@
       if (older) { older.stopped = true; window.dinahRender.cancel(older.job); }
       s.savedDraw = mine;
       resetMessageItems(s);
-      s.log.innerHTML = ''; s.log.hidden = true; s.settling = true; s.rows = {}; s.current = null; s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
+      s.log.style.transform = '';
+      s.log.innerHTML = ''; s.log.hidden = true; s.settling = true; s.rows = {}; s.current = null; s.foundationTurnKey = null; s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
       // Drawn as a replay is, so that the rows take their times from the
       // session's journal (stampReplay) rather than the time of drawing.
       s.loading = true; s.replayed = 0; s.drawingSaved = true; // what is drawn here is Dinah's copy, not a replay to count
       var index = Math.max(0, messages.length - SAVED_DRAW_MESSAGES), job = {}, limit = messages.length, openTool = null;
       mine.job = job;
+      function waitForOutput(after) {
+        return new Promise(function (resolve) {
+          var finished = false;
+          function finish() { if (finished) return; finished = true; mine.finishDraw = null; resolve(); }
+          // Closing may replace this copy with its complete retained model.
+          // That boundary owns this completion, without running ordinary callbacks.
+          mine.finishDraw = finish;
+          drawAll(s, function () { if (finished) return; try { if (after) after(); } finally { finish(); } }, true);
+        });
+      }
       s.trimmed = index;
       ensureChat(s).trimMarker(s);
       var build = new Promise(function (resolve, reject) {
@@ -274,8 +372,22 @@
             var count = 0;
             while (index < limit && count++ < 16 && (count === 1 || performance.now() < deadline)) {
               var i = index++, m = messages[i];
+              var priorTail = s.log.lastElementChild, priorGroup = s.workGroup, priorYou = s.lastYou;
+              var priorToolTail = priorGroup && priorGroup._list && priorGroup._list.lastElementChild;
+              try {
+              if (m.foundation) {
+                s.current = ensureChat(s).restoreFoundationMessage(s,m);
+                if (!s.current) continue;
+                s.current.savedRow = m;
+                s.current.li.dataset.foundationSeq=m.seq;if(m.picturePart)s.current.li.dataset.foundationPicturePart='true';
+                if (m.time) dinahRegional.stamp(s.current.li._time, m.time, 'clock');
+                if(m.textSource){s.current.textSource=m.textSource;s.current.readText=function(source){return function(offset){return app().ReadChatDisplayText({chatId:s.id,source:source.token,offset:offset});};}(m.textSource);}
+                if(m.images)ensureChat(s).restoreMessageImages(s.current,m.images);
+                continue;
+              }
               var u = null;
-              if (m.role === 'you') u = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: m.text } };
+              if (m.role === 'you') { s.current = null; u = { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: m.text } }; }
+              else if (m.role === 'context') { s.current = null; s.current = message(s, 'context', m.text || '', 'Saved context'); if(m.textSource){s.current.textSource=m.textSource;s.current.readText=function(source){return function(offset){return app().ReadChatDisplayText({chatId:s.id,source:source.token,offset:offset});};}(m.textSource);} if(m.images)ensureChat(s).restoreMessageImages(s.current,m.images); }
               else if (m.role === 'agent') {
                 // Saved rows already have explicit boundaries, including legacy files.
                 s.current = null;
@@ -311,8 +423,27 @@
                 }
               }
               if (m.role !== 'tool') openTool = null;
-              if (u) { ensureChat(s).restoreSavedUpdate(s, u); if (m.images && s.current) ensureChat(s).restoreMessageImages(s.current, m.images); }
-              else if (m.text) ensureChat(s).prependContinuation([m], s);
+              if (u) {
+                ensureChat(s).restoreSavedUpdate(s, u);
+                var textMessage = m.role === 'you' || m.role === 'agent' ? s.current : s.log.lastElementChild && s.log.lastElementChild._msg;
+                if (m.textSource && textMessage && m.role !== 'tool') {
+                  textMessage.textSource = m.textSource; textMessage.readText = function (source) { return function (offset) { return app().ReadChatDisplayText({ chatId: s.id, source: source.token, offset: offset }); }; }(m.textSource);
+                }
+                if (m.images && s.current) ensureChat(s).restoreMessageImages(s.current, m.images);
+              }
+              else if (m.text && m.role !== 'context') ensureChat(s).prependContinuation([m], s);
+              } catch (error) {
+                // Remove only additions made by this failed row, preserving
+                // the previous rows even when a work group moved into the log.
+                var added = priorTail ? priorTail.nextElementSibling : s.log.firstElementChild;
+                while (added) { var next = added.nextElementSibling; if (added !== priorGroup && !(priorGroup && added.contains(priorGroup))) added.remove(); added = next; }
+                if (priorGroup && priorGroup._list) {
+                  added = priorToolTail ? priorToolTail.nextElementSibling : priorGroup._list.firstElementChild;
+                  while (added) { var nextTool = added.nextElementSibling; added.remove(); added = nextTool; }
+                }
+                s.current = null; s.workGroup = priorGroup; s.lastYou = priorYou;
+                ensureChat(s).failedSavedRow(s, m, error);
+              }
             }
             if (index < limit) return true;
             resolve();
@@ -333,17 +464,14 @@
         if (s.displayOwner) {
           s.settling = false;
           stampReplay(s);
-          return new Promise(function (resolve) { ensureChat(s).drawAll(s, resolve, true); });
+          return waitForOutput();
         }
         stampReplay(s);
         // Drawn whether or not the window is in sight: a hidden chat's restore
         // ends here and its reconnect to the agent follows, and the chat must
         // answer the bus hidden as well as shown (Paul, 9 November 2026).
-        return new Promise(function (resolve) {
-          drawAll(s, function () {
-            if (sessions[s.id] === (s.displayOwner || s)) { presentHistory(s); currentChat()?.sessionNote(); }
-            resolve();
-          }, true);
+        return waitForOutput(function () {
+          if (sessions[s.id] === (s.displayOwner || s)) { presentHistory(s); currentChat()?.sessionNote(); }
         });
       }).finally(function () {
         // A draw stopped by a newer one leaves the chat to that draw.
@@ -358,9 +486,10 @@
       if (s.startupDisplayPending) return;
       if (s.closedView) { s.closedView.model.event('history-end'); s.closedView.keptModel = null; s.keptLog = null; s.historyKept = null; s.settling = false; return; }
       var chat = ensureChat(s), position = kept && chat.historyPosition();
+      var sameLog = kept && kept.log === s.log;
       chat.prepareHistoryLayout(s.log, position);
-      s.log.style.visibility = 'hidden';
-      if (kept && kept.log.parentNode) kept.log.replaceWith(s.log);
+      if (!sameLog) s.log.style.visibility = 'hidden';
+      if (!sameLog && kept && kept.log.parentNode) kept.log.replaceWith(s.log);
       s.keptLog = null;
       s.historyKept = null;
       s.log.hidden = false;
@@ -413,8 +542,14 @@
     function applySessionEvent(info) {
       var s = S(info.sessionId);
       var previousProvider = s.info.provider;
-      if (info.open === false) clearArriving(s);
-      applySessionInfo(s, info);
+      if (!applySessionInfo(s, info)) return;
+      if (info.open === false || previousProvider !== s.info.provider) {
+        s.pendingOptions = {};
+        if (info.open === false) clearArriving(s);
+        if (s.foundationTimes) s.foundationTimes.clear();
+        s.foundationTerminalKey = null;
+        s.foundationAttachment = null;
+      }
       if (s.info.historyLoading && s.view && !s.loading) reconnectChat(s.id, false).catch(function () {});
       rememberCatalog(s);
       if (s.view) {
@@ -444,7 +579,7 @@
         // Each open chat's options, the titles, the accounts and the Devin prices, as their events carry them.
         Object.keys(sessions).forEach(function (id) {
           if (!sessions[id].info.open || !app().SessionOptions) return;
-          again.push(Promise.resolve(app().SessionOptions(id)).then(function (options) { sessionOptions({ sessionId: id, options: options }); }));
+          again.push(refreshSessionOptions(sessions[id]));
         });
         again.push(loadModelPrices());
         return Promise.all(again);
@@ -452,12 +587,24 @@
     });
     function sessionOptions(m) {
       var s = S(m.sessionId);
+      s.optionsRevision = (s.optionsRevision || 0) + 1;
       s.options = m.options || [];
+      s.pendingOptions = m.pending || {};
       rememberCatalog(s);
       if (s.view) s.view.renderComposerOptions();
       if (m.error) fail(m.error);
     }
     on('agent:options', sessionOptions);
+
+    async function refreshSessionOptions(s) {
+      if (!s.info.open || !(app().SessionOptionState || app().SessionOptions)) return;
+      var revision = s.optionsRevision || 0, generation = s.info.stateGen, provider = s.info.provider;
+      var snapshot = app().SessionOptionState ? await app().SessionOptionState(s.id) : { sessionId: s.id, options: await app().SessionOptions(s.id), pending: {} };
+      await drainAgentEvents();
+      if (sessions[s.id] !== s || !s.info.open || s.info.stateGen !== generation || s.info.provider !== provider || (s.optionsRevision || 0) !== revision) return;
+      if (!snapshot || snapshot.sessionId !== s.id || !window.dinahStateOrder.accept('agent:options', s.id, snapshot, true)) return;
+      sessionOptions(snapshot);
+    }
 
     /* ---- Devin's process -------------------------------------------------- */
     var BADGE = { starting: ['accent running', 'starting'], ready: ['positive', 'ready'], stopped: ['', 'off'], failed: ['danger', 'failed'] };
@@ -637,6 +784,7 @@
     function rowFor(s, cls) { return ensureChat(s).row(s, cls); }
     function drawAll(s, ready, detached) { if (s.closedView) { if (ready) ready(); return; } return ensureChat(s).drawAll(s, ready, detached); }
     function stampReplay(s) {
+      if (app().FoundationChat) return Promise.resolve();
       if (!s.closedView && !s.closedModel) return ensureChat(s).stampReplay(s);
       return Promise.resolve().then(function () { return app().SessionTimes(s.id); }).then(function (entries) {
         if (s.closedModel) s.closedModel.stampTimes(entries || []);
@@ -800,7 +948,7 @@
     var chatControllers = new Map(), chatSerial = 0, closedNewChat = null, providerAccounts = {}, restoredStartupItems = new Map();
     on('agent:account', function (account) { if (account && account.provider) providerAccounts[account.provider] = account; });
     function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
-    var STEER_LABELS = { rejected: 'You, steering (not sent)', pending: 'You, steering (waiting for the agent\'s next step)', delivered: 'You, steering (delivered)', accepted: 'You, steering (accepted by the agent)', failed: 'You, steering (delivery unconfirmed)', queued: 'You, steering (queued for the next turn)', sent: 'You, steering (sent after the turn ended)' };
+    var STEER_LABELS = window.dinahChatViewModel.steerLabels;
     var hostOn = on;
     function chatKey(id, ws) { return id ? window.dinahWorkbench.key({ kind: 'chat-session', workspace: ws, path: id }) : 'chat'; }
     function currentChat() {
@@ -824,12 +972,16 @@
       var s = value && value.sessionId && sessions[value.sessionId];
       if (s) retainUnbuilt(s);
       if (!s || !s.closedView) return false;
+      // applyInfo notifies the retained model only after accepting this state.
+      if (name === 'agent:session') return true;
       if (s.failedHistory) return true;
+      if (app().FoundationChat && (name === 'agent:sent' && value.stored || name === 'agent:update' && value.update && value.update.sessionUpdate === 'foundation_changed')) { s.startupHistoryNeeded = true; return true; }
       if (name === 'agent:updates') {
         (value.updates || []).forEach(function (update) { reduceClosed('agent:update', { sessionId: value.sessionId, update: update }); });
         return true;
       }
       var retained = s.closedView, model = retained.model;
+      if (name === 'agent:turn' && app().FoundationChat && value.providerSessionId !== s.foundationAttachment) value = Object.assign({}, value, { providerSessionId: null, hostTurn: null });
       if (name === 'agent:sent' && !value.label) {
         value = Object.assign({}, value);
         if (value.kind === 'queued') value.label = 'You, sent when ' + providerName(sessionProvider(s)) + ' finished';
@@ -840,8 +992,8 @@
       if (name === 'agent:steer') {
         var rowId = retained.steerRows[value.steer];
         if (!rowId && value.state === 'pending' && retained.unreportedSteers.length) rowId = retained.steerRows[value.steer] = retained.unreportedSteers.shift();
-        var row = model.rows().find(function (entry) { return entry.id === rowId; });
-        if (row) { row.label = STEER_LABELS[value.state] || row.label; row.deliveryUnconfirmed = value.state === 'failed'; row.steerState = value.state; row.presentation = null; }
+        var row = model.rows().find(function (entry) { return entry.id === rowId || entry.steerId === String(value.steer); });
+        if (row) { row.label = STEER_LABELS[value.state] || row.label; row.deliveryUnconfirmed = value.state === 'failed'; row.steerId = String(value.steer); row.steerState = value.state; row.presentation = null; }
         if (value.state !== 'pending' && value.state !== 'queued') delete retained.steerRows[value.steer];
       }
       if (name === 'agent:update' && value.update && value.update.toolCallId && !s.loading) {
@@ -868,6 +1020,10 @@
       }
       return true;
     }
+    sessionStore.onInfo(function (id, info) {
+      var s = sessions[id];
+      if (s && s.closedView) s.closedView.model.event('agent:session', info);
+    });
     window.dinahChatReferences = { catalog: function () {
       return window.dinahChatMentions.create({ catalogOnly: true, app: app, productName: productName,
         sessions: sessions, normalizedWorkspace: normalizedWorkspace, title: title, workspaceLabel: workspaceLabel,
@@ -1004,10 +1160,10 @@
             li.insertAdjacentHTML('beforeend', '<details class="tool-detail"><summary><span class="tree-toggle" aria-hidden="true"></span><span class="tool-title"></span><span class="badge"></span></summary><div class="tool-inspector"><div class="tool-inspector-head"><span class="tool-outcome"></span><button type="button" class="icon-btn msg-act tool-copy" aria-label="Copy the command and its output" title="Copy the command and its output"><span class="glyph" style="--glyph: var(--glyph-copy)" aria-hidden="true"></span></button></div><div class="tool-inspector-body"><pre class="tool-command"></pre><pre class="tool-output"></pre></div></div></details>');
           } else if (record.type === 'message' && record.role !== 'thought') {
             li.classList.add('msg-row');
-            var message = window.dinahChatText.card({ you: record.role === 'you', text: record.text, label: record.label || (record.role === 'you' ? 'You' : providerName(sessionProvider(s))) });
+            var message = window.dinahChatText.card({ you: record.role === 'you', text: record.text, label: record.label || (record.role === 'you' ? 'You' : providerName(record.provider || sessionProvider(s))) });
             message.cwd = s.info.cwd; li.appendChild(message.div); window.dinahChatText.draw(message);
             message.div.querySelector('.msg-head').insertBefore(time, message.div.querySelector('.msg-tools'));
-            if (record.images && record.images.length) message.el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; }).map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+            if (record.images && record.images.length) message.el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && (image.data || image.url); }).map(function (image) { return { name: image.name, src: image.url || 'data:' + image.mimeType + ';base64,' + image.data }; })));
           } else if (record.type === 'thought' || record.role === 'thought') {
             li.classList.add('thought-row'); var label = document.createElement('span'); label.className = 'thought-label'; label.textContent = 'Thinking';
             var thought = document.createElement('span'); thought.className = 'thought'; thought.textContent = record.text; li.append(label, thought);
@@ -1065,15 +1221,18 @@
               foot: li.querySelector('.msg-foot'), cwd: s.info.cwd });
             if (record.images && record.images.length) {
               var prior = el.querySelector('.sent-images'); if (prior) prior.remove();
-              el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; })
-                .map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+              el.appendChild(window.dinahChatText.gallery(record.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && (image.data || image.url); })
+                .map(function (image) { return { name: image.name, src: image.url || 'data:' + image.mimeType + ';base64,' + image.data }; })));
             }
           }
         }
         li.dataset.retainedRow = record.id;
+        if (record.foundationSeq) li.dataset.foundationSeq = record.foundationSeq;
+        if (record.foundationPicturePart) li.dataset.foundationPicturePart = 'true';
         if (record.stamped || record.at) { var stamp = li.querySelector('.activity-time'); if (stamp) dinahRegional.stamp(stamp, record.at || '', 'clock'); }
         window.dinahChatViewMedia.prepare(li, record.backings);
         if (record.steerState) li.dataset.steer = record.steerState;
+        if (record.steerId) li.dataset.steerId = record.steerId;
         if (record.type === 'tool') {
           li._tool = { text: record.text, name: record.title, status: record.status, kind: record.toolKind, command: record.command };
           li.querySelector('.tool-output').innerHTML = window.dinahTerminalText.html(record.text || '');
@@ -1217,7 +1376,7 @@
           dlg.addEventListener('close', closeDialog);
           form.addEventListener('submit', function (event) { event.preventDefault(); if (!go.disabled && current) finish(decision); });
           function para(words, cls) { var p = document.createElement('p'); p.className = cls || 'form-help'; p.textContent = words; body.appendChild(p); return p; }
-          para('The conversation continues as a new chat, with older messages summarised when needed and recent turns carried in full. This chat stays linked to it.');
+          if (!app().FoundationChat) para('The conversation continues as a new chat, with older messages summarised when needed and recent turns carried in full. This chat stays linked to it.');
           var loading = para('Checking what will change…', 'form-help switch-facts-loading'); loading.setAttribute('role', 'status');
           actions.append(cancel, go); form.append(title, body, actions); dlg.appendChild(form);
           document.body.appendChild(dlg); dlg.showModal();
@@ -1229,12 +1388,17 @@
             var toName = provider ? to.providerName : (to.workspaceName || to.workspace);
             if (toName) title.textContent = provider ? 'Continue with ' + toName + '?' : 'Continue in ' + toName + '?';
             body.replaceChildren();
+            if (app().FoundationChat && provider) {
+              para('This chat continues with ' + (toName || initial && initial.providerName || 'the chosen provider') + (to.model ? ' (' + to.model + ')' : '') + '. Its saved history, window and identity stay in place.');
+              para((toName || initial && initial.providerName || 'The chosen provider') + ' receives a file containing this chat’s captured history, plus a short brief.');
+            } else {
             if (!provider) para('The chat continues as a new chat in ' + toName + '; its files, skills and applet actions are that workspace’s, and this one stays where it is, linked to it.');
             else para('The chat continues as a new chat with ' + (toName || initial && initial.providerName || 'the chosen provider') + (to.model ? ' (' + to.model + ')' : '') + ', and this one stays as it is, linked to it.');
             if (!h) para('The new chat carries the conversation, summarising older messages when needed and keeping recent turns in full. The handoff is prepared after you continue.');
             else if (!h.messages) para('The new chat starts with no earlier conversation.');
             else if (h.summarised) para('The new chat starts from ' + (h.judged ? 'a summary the judge wrote' : 'a summary the rule wrote') + ' of ' + num(h.summarised) + ' earlier messages, plus the ' + num(h.whole) + ' recent in full (' + num(h.chars) + ' characters against the ' + num(h.budget) + ' the handoff may take).');
             else para('The new chat starts from the whole conversation in full: ' + num(h.messages) + ' messages (' + num(h.chars) + ' characters against the ' + num(h.budget) + ' budget).');
+            }
             if (facts.notCarried && facts.notCarried.length) {
               para(provider ? 'These stay with ' + (from.providerName || 'the current provider') + ':' : 'Settings that grant authority do not carry over and are set again there if wanted:');
               var list = document.createElement('ul'); list.className = 'form-help';
@@ -1397,13 +1561,14 @@
         if (switchingProvider) return Promise.resolve({ why: 'it is being switched already' });
         quietWhy = '';
         return switchProvider(provider, false, true).then(function () {
-          return active && active !== before.id ? { why: '', id: active } : { why: quietWhy || 'it could not be switched' };
+          return active && (active !== before.id || app().FoundationChat && sessionProvider(before) === provider) ? { why: '', id: active } : { why: quietWhy || 'it could not be switched' };
         });
       }
       async function switchProvider(provider, recovery, quiet) {
         var before = active && sessions[active];
-        recovery = !!(recovery || (before && before.failed));
-        if (!before || switchingProvider || before.working || before.loading || (before.queued || []).length || (provider === chatProvider() && !recovery)) { renderComposerOptions(); return; }
+        var foundationRetry = !!(app().FoundationChat && recovery);
+        recovery = !app().FoundationChat && !!(recovery || (before && before.failed));
+        if (!before || switchingProvider || before.working || before.loading || (before.queued || []).length || (provider === chatProvider() && !recovery && !foundationRetry)) { renderComposerOptions(); return; }
         switchingProvider = true; var epoch = ++switchEpoch; renderComposerOptions(); typed();
         try {
           var recoveryModel = '';
@@ -1460,6 +1625,21 @@
          in place takes the new chat. */
       async function applyContinuation(before, move) {
           var result = move.result, provider = move.provider;
+          if (result.session && result.session.sessionId === before.id) {
+            if (app().FoundationChat) {
+              if (before.foundationTimes) before.foundationTimes.clear();
+              before.foundationTerminalKey = null;
+              before.foundationAttachment = null;
+              var currentAttachment = await app().FoundationChat(before.id);
+              if (!deleted && active === before.id && before.view === controller) before.foundationAttachment = currentAttachment.activeSessionId || null;
+            }
+            applySessionInfo(before, result.session);
+            chosenProvider = before.info.provider || provider;
+            before.saved = false; before.failed = ''; before.loading = false;
+            if (move.note) providerSwitchRow(before, move.note);
+            controller.refresh(); loadSkills(); refreshSessions();
+            return;
+          }
           if (move.workspace) workspace = move.workspace;
           var info = result.session, next = S(info.sessionId), oldKey = key;
           // Early provider events can create a view before the RPC returns.
@@ -1555,7 +1735,7 @@
         }
         selectChat(next.id); controller.refresh(); loadSkills();
         refreshSessions();
-        if (!next.info.open || (!next.saved && !next.loading && !next.log.firstChild)) Promise.resolve().then(function () { return restoreChat(next); }).catch(function () {});
+        if (!next.info.open || (app().ReadChatDisplay && !next.loading) || (!next.saved && !next.loading && !next.log.firstChild)) Promise.resolve().then(function () { return restoreChat(next); }).catch(function () {});
       }
       /* Continue in Another Workspace (docs/plans/chat-workspaces-and-
          switching.md, item 2): a new chat with the same provider in the chosen
@@ -1659,7 +1839,7 @@
       }
     function show(id) {
       active = id;
-      if (id) { var log = S(id).keptLog || S(id).log; $('logs').appendChild(log); log.hidden = false; }
+      if (id) { var log = S(id).keptLog || S(id).log; if (log.parentNode !== $('logs')) $('logs').appendChild(log); log.hidden = false; }
       var s = id ? sessions[id] : null;
       showLiveWork(s);
       if (s) window.dinahFailures.sync(s);
@@ -1853,6 +2033,7 @@
 
 
     function stampReplay(s) {
+      if (app().FoundationChat) return;
       Promise.resolve().then(function () { return app().SessionTimes(s.id); }).then(function (entries) {
         if (s.closedModel) { s.closedModel.stampTimes(entries || []); return; }
         if (s.closedView) { s.closedView.model.stampTimes(entries || []); return; }
@@ -1942,7 +2123,8 @@
       historyWarning.hidden = !(s && s.historyWarning);
       historyWarning.textContent = s && s.historyWarning || '';
       var saved = $('saved-note');
-      saved.hidden = !(s && s.saved && !s.info.open && !s.loading && !s.failed && !s.moved);
+      var foundationSaved = !!(app().FoundationChat && s && s.boundedDisplay && s.saved && !s.info.open);
+      saved.hidden = foundationSaved || !(s && s.saved && !s.info.open && !s.loading && !s.failed && !s.moved);
       if (!saved.hidden) $('saved-note-body').textContent = agentName() + ' reconnects by itself in a moment, or at once when you send a message, and then shows its thoughts and the details of its tools too.';
       var note = $('session-note');
       note.hidden = !(s && s.failed && !s.loading);
@@ -2052,12 +2234,16 @@
     }); })();
     $('session-save-history').addEventListener('click', function () {
       var id = active;
-      Promise.resolve(app().SavedConversation(id)).then(function (saved) {
-        if (!saved || !saved.available) throw new Error('No saved history is available for this chat.');
-        var lines = ['# ' + title(S(id)), '', saved.warning || 'Saved conversation history', ''];
-        // A delivered message is its sender's, never the person's.
-        (saved.messages || []).forEach(function (m) { lines.push('## ' + (m.role === 'you' ? 'You' : m.role === 'agent' ? providerName(m.provider) : m.role === 'delivered' ? deliveredHeading(m.delivered) + deliveredWhen(m.delivered) : m.role), '', m.text || '', ''); });
-        return app().SaveRun(lines.join('\n'));
+      Promise.resolve().then(function () {
+        if (app().SaveChatHistory) return app().SaveChatHistory(id);
+        if (app().ReadChatDisplay && (!sessions[id] || sessions[id].boundedDisplay !== null)) throw new Error('Saved-history export is unavailable in this build.');
+        return app().SavedConversation(id).then(function (saved) {
+          if (!saved || !saved.available) throw new Error('No saved history is available for this chat.');
+          var lines = ['# ' + title(S(id)), '', saved.warning || 'Saved conversation history', ''];
+          // A delivered message is its sender's, never the person's.
+          (saved.messages || []).forEach(function (m) { lines.push('## ' + (m.role === 'you' ? 'You' : m.role === 'agent' ? providerName(m.provider) : m.role === 'delivered' ? deliveredHeading(m.delivered) + deliveredWhen(m.delivered) : m.role), '', m.text || '', ''); });
+          return app().SaveRun(lines.join('\n'));
+        });
       }).then(function (path) { if (path) toast('Saved history to ' + path + '.'); }).catch(fail);
     });
 
@@ -2093,10 +2279,38 @@
        a long chat, or many of them, do not fill the window's memory. A row
        at the top counts omitted entries and exports the full available saved
        history. Folded tool calls count toward the same retained-row limit. */
-    var CHAT_MAX_ROWS = 600, CHAT_KEEP_ROWS = 450;
+    var CHAT_MAX_ROWS = 200, CHAT_KEEP_ROWS = 160;
+    function historyOverBudget(log) {
+      if (log.querySelectorAll('*').length > 4000) return true;
+      var bytes = new TextEncoder().encode(log.textContent || '').length;
+      log.querySelectorAll('.activity-row').forEach(function(row){var m=row._msg;if(m){bytes+=new TextEncoder().encode(m.text||'').length;if(m.raw)bytes+=new TextEncoder().encode(m.raw).length;}});
+      return bytes > 512 * 1024;
+    }
+    function trimNewerHistory(s, anchor) {
+      var rows = Array.from(s.log.querySelectorAll('.activity-row'));
+      while (rows.length > CHAT_MAX_ROWS || historyOverBudget(s.log)) {
+        var row = rows[rows.length - 1];
+        if (row === anchor || row.contains(anchor)) {
+          var pictures = Array.from(row.querySelectorAll('.sent-images img'));
+          var edge = $('activity').getBoundingClientRect().bottom;
+          while (historyOverBudget(s.log) && pictures.length) {
+            var picture = pictures.pop(), frame = picture.closest('.media-image-frame') || picture;
+            if (frame === anchor || frame.contains(anchor) || frame.getBoundingClientRect().top <= edge) break;
+            frame.remove(); s.boundedDisplay.tailMissing = true;
+          }
+          break;
+        }
+        forgetRow(s, row); row.remove(); rows.pop(); s.boundedDisplay.tailMissing = true;
+      }
+    }
     function trimLog(s) {
       var rows = activityRows(s, '.activity-row');
-      if (rows.length <= CHAT_MAX_ROWS) return;
+      if (rows.length <= CHAT_MAX_ROWS && !historyOverBudget(s.log)) return;
+      if (s.boundedDisplay && !following) {
+        var top = $('activity').getBoundingClientRect().top;
+        trimNewerHistory(s, rows.find(function (row) { return row.getBoundingClientRect().bottom > top; }));
+        return;
+      }
       /* Letting rows go shrinks what is above the reader; while the reader
          has scrolled back, the view is held to the row they are at
          (chat-text.js, keepPlace), rather than left to the browser's
@@ -2104,8 +2318,8 @@
       keepChatPlace(function () {
         var marker = trimmedRow(s);
         var li = marker ? marker.nextElementSibling : s.log.firstElementChild;
-        var drop = rows.length - CHAT_KEEP_ROWS;
-        while (drop > 0 && li) {
+        var drop = Math.max(1, rows.length - CHAT_KEEP_ROWS);
+        while ((drop > 0 || historyOverBudget(s.log)) && li) {
           var next = li.nextElementSibling;
           var list = li.classList.contains('tool-group') && li._list;
           if (list && list.children.length >= drop) {
@@ -2133,6 +2347,9 @@
         }
         trimMarker(s);
       }, true);
+      // Trimming changes the first visible boundary. Obtain a new signed
+      // cursor with the bounded tail rather than reusing the removed edge.
+      if (s.boundedDisplay && !s.displayOwner) sessionLifecycle.refreshDisplay(s, true).catch(fail);
     }
     function trimmedRow(s) {
       var first = s.log.firstElementChild;
@@ -2141,6 +2358,7 @@
     /* The row at the top of a chat that says how many entries have left the
        page, or are not drawn, and opens the chat's log. */
     function trimMarker(s) {
+      if (s.boundedDisplay) { var oldMarker = trimmedRow(s); if (oldMarker) oldMarker.remove(); return; }
       if (!s.trimmed) return;
       var marker = trimmedRow(s);
       if (!marker) {
@@ -2208,6 +2426,11 @@
       if (!m || !m.li.isConnected || s.loading || !m.li.getClientRects().length) { pin.hidden = true; return; }
       var body = $('activity'), top = body.getBoundingClientRect().top;
       var gone = m.li.getBoundingClientRect().bottom < top + 4;
+      // The sticky pin occupies normal flow before the transcript. Its
+      // visibility change must not add an extra scroll to the input that
+      // exposed (or hid) the original prompt. Measure after that input and
+      // compensate only for the layout change, preserving the reader's line.
+      var changing = pin.hidden === gone, before = changing ? s.log.getBoundingClientRect().top - top : 0;
       if (gone && pin.dataset.text !== m.text) {
         pin.dataset.text = m.text;
         $('pin-text').textContent = m.text.trim();
@@ -2216,6 +2439,10 @@
       }
       pin.hidden = !gone;
       if (gone) $('pin-expand').hidden = $('pin-text').scrollHeight <= $('pin-text').clientHeight + 2 && !pin.classList.contains('open');
+      if (changing) {
+        var shift = s.log.getBoundingClientRect().top - body.getBoundingClientRect().top - before;
+        if (shift) body.scrollTop += shift;
+      }
     }
     $('activity').addEventListener('scroll', pinCheck, { passive: true });
     $('pin-expand').addEventListener('click', function () {
@@ -2248,6 +2475,8 @@
       ready: function () { var s = active && sessions[active]; return !s || !s.loading && !s.settling; },
       canTail: function () { var s = active && sessions[active]; return !deleted && (!s || !s.loading && !s.settling); },
       followingChanged: function (value) { following = value; syncAnchor(); },
+      jumped: function () { var s = active && sessions[active]; if (s && s.boundedDisplay && s.boundedDisplay.tailMissing) sessionLifecycle.refreshDisplay(s, true).catch(fail); },
+      tailMissing: function () { var s = active && sessions[active]; return !!(s && s.boundedDisplay && s.boundedDisplay.tailMissing); },
       scrolled: pinCheck,
       entries: function () {
         var s = active && sessions[active]; if (!s) return [];
@@ -2264,6 +2493,29 @@
         });
       }
     });
+    var historyPages = window.dinahChatHistoryPages.mount({
+      viewport: $('activity'), status: $('chat-history-status'), api: app,
+      chat: function () { return active && sessions[active]; },
+      reading: function () { return !following; },
+      render: function (s, page) { return drawSavedCopy(s, page); },
+      pause: function () { navigation.pause(); },
+      position: function (top) { navigation.position({ following: false, top: top }); },
+      admit: function (copy, added) {
+        var owner = active && sessions[active], index = textItemIndex(owner);
+        textItemIndex(copy).forEach(function (entry, key) { if (!index.has(key)) index.set(key, entry); });
+        added.forEach(function (node) {
+          [node].concat(Array.from(node.querySelectorAll('li'))).forEach(function (row) {
+            if (row._msg) row._msg.s = owner;
+            if (row._thought) row._thought.s = owner;
+            if (row._tool) row._tool.s = owner;
+            if (row._session) row._session = owner;
+          });
+        });
+        navigation.admitHistory();
+      },
+      trim: trimNewerHistory,
+      error: function (error) { toast(String(error && error.message || error), 'warn', { keep: true }); }
+    });
     /* While the run follows its end the log does not let the browser anchor its view (CSS overflow-anchor,
        from the Scroll Anchoring specification), so the browser never moves the view as content above it
        changes size; the run keeps the end in view itself. A move away from the end is then the reader's,
@@ -2278,7 +2530,7 @@
        is back (Dinah UI's suggestion 2, message 1070). */
     // The chat's following state stays authoritative while new rows arrive.
     // The strip and traffic folds share the same navigation choice.
-    function keepChatPlace(run, deferTail) { return navigation.keep(run, deferTail); }
+    function keepChatPlace(run, deferTail) { return navigation.keep(function(){var result=run();var s=active&&sessions[active];if(s&&s.boundedDisplay&&!following){var top=$('activity').getBoundingClientRect().top;var anchor=Array.from(s.log.querySelectorAll('.activity-row')).find(function(row){return row.getBoundingClientRect().bottom>top;});trimNewerHistory(s,anchor);}return result;}, deferTail); }
     function syncAnchor() {
       $('activity').style.overflowAnchor = 'none';
       $('activity').toggleAttribute('data-preserve-scroll-layout', !following);
@@ -2318,6 +2570,7 @@
        and the agent's Quote, and both offer Copy. */
     function message(s, who, text, label) {
       if (who === 'you') finishWork(s);
+      if (who === 'agent' && s.drawingSaved && s.workGroup) finishWork(s);
       var li = row(s, 'msg-row');
       var m = window.dinahChatText.card({ you: who === 'you', text: text, label: label || (who === 'you' ? 'You' : providerName(sessionProvider(s))), act: messageAction });
       li.appendChild(m.div);
@@ -2450,12 +2703,15 @@
        slow, so a message is drawn at most once a frame while live, and not at
        all while a session's history is being replayed. When replay ends,
        its dirty entries enter the shared frame queue. */
-    var dirty = new Set(), dirtyTools = new Set(), dirtyGroups = new Set(), dirtyPlans = new Set(), renderKey = {}, renderReady = [];
+    var dirty = new Set(), dirtyTools = new Set(), dirtyGroups = new Set(), dirtyPlans = new Set(), renderKey = {}, renderReady = [], renderDetached = false;
     function scheduleDraw(detached) {
+      // A later invalidation of this key must not park an explicit detached
+      // completion behind visibility. Release the requirement when it drains.
+      if (detached === true) renderDetached = true;
       /* The frame's work changes row heights under a scrolled-back reader as
          surely as a trim does; the page holds the place (Paul, 30 October
          2026), except following at the end, where nothing is held. */
-      if (!deleted) window.dinahRender.enqueue(renderKey, detached === true ? null : root, function (deadline) {
+      if (!deleted) window.dinahRender.enqueue(renderKey, renderDetached ? null : root, function (deadline) {
         return keepChatPlace(function () { return flush(deadline); }, true);
       }, function () {
         if (active && sessions[active] && !sessions[active].loading) scroll();
@@ -2467,16 +2723,59 @@
     function draw(m) {
       m.keepPlace = keepChatPlace;
       if (m.kind === 'decision-answer') return;
-      if (m.kind === 'thought') window.dinahBoundedText.draw(m.el, m.text, function (text) { m.el.textContent = text; }, keepChatPlace);
+      if (m.kind === 'thought' && m.textSource && m.readText) window.dinahBoundedText.drawSource(m.el, m.text, m.textSource, m.readText, keepChatPlace, fail);
+      else if (m.kind === 'thought') window.dinahBoundedText.draw(m.el, m.text, function (text, paged) { window.dinahChatText.drawMarkdown(m, text, paged); }, keepChatPlace);
       else window.dinahChatText.draw(m);
       drawMessageImages(m);
+    }
+
+    function savedRenderFailure(entry, phase, error) {
+      var first = !entry.renderFailed; entry.renderFailed = true;
+      var li = entry.li || entry, source = entry.savedRow || entry;
+      li.classList.add('saved-render-error'); li.dataset.savedRenderError = phase;
+      var label = document.createElement('p'), text = document.createElement('pre');
+      label.className = 'activity-muted'; label.style.gridColumn = '1 / -1'; label.textContent = 'This saved row could not be formatted. Plain saved text follows.';
+      if (source.toolTitle || entry.name) label.textContent += ' ' + (source.toolTitle || entry.name);
+      text.className = 'msg-text saved-row-fallback'; text.style.cssText = 'white-space:pre-wrap;overflow-wrap:anywhere';
+      if (entry._list) {
+        // A failed group heading must leave its healthy child rows intact.
+        var old = li.querySelector(':scope > .saved-group-error'); if (old) old.remove();
+        label.classList.add('saved-group-error'); li.prepend(label);
+      } else {
+        li.style.display = 'block';
+        li.replaceChildren(label, text); text.textContent = typeof entry.text === 'string' ? entry.text : source.text || '';
+        if (entry.entries) text.textContent = entry.entries.map(function (item) { return item.content || ''; }).join('\n');
+      }
+      if (entry.textSource || source.textSource) {
+        var ref = entry.textSource || source.textSource;
+        var read = entry.readText || function (offset) { return app().ReadChatDisplayText({ chatId: entry.s.id, source: ref.token, offset: offset }); };
+        window.dinahBoundedText.drawSource(text, text.textContent, ref, read, keepChatPlace, fail);
+      }
+      (entry.images || source.images || []).forEach(function (picture) {
+        var image = document.createElement('img'); image.alt = 'Saved image'; image.loading = 'lazy'; image.style.maxWidth = '100%';
+        if (picture.width) image.width = picture.width; if (picture.height) image.height = picture.height;
+        image.src = picture.url || 'data:' + picture.mimeType + ';base64,' + picture.data; li.appendChild(image);
+      });
+      if (first && app().Log) {
+        var name = error && ['Error', 'TypeError', 'RangeError', 'SyntaxError'].includes(error.name) ? error.name : 'Error';
+        Promise.resolve().then(function () { return app().Log('ui', 'error', 'Saved chat row render failed during ' + phase + ' (' + name + '); plain fallback retained.'); }).catch(fail);
+      }
+    }
+    function failedSavedRow(s, saved, error) {
+      var li = document.createElement('li'); li.className = 'activity-row msg-row';
+      if (saved.seq) li.dataset.foundationSeq = saved.seq;
+      if (saved.toolCallId) li.dataset.toolCallId = saved.toolCallId;
+      var entry = { s: s, li: li, kind: saved.role || 'context', text: saved.text || '', savedRow: saved, images: saved.images, textSource: saved.textSource };
+      li._msg = entry; s.log.appendChild(li); savedRenderFailure(entry, 'saved batch', error);
+      if (saved.role === 'you') s.lastYou = entry;
+      return entry;
     }
 
     function drawMessageImages(m) {
       if (!m.images || !m.images.length) return;
       var old = m.el.querySelector('.sent-images'); if (old) old.remove();
-      var shown = m.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && image.data; });
-      m.el.append(window.dinahChatText.gallery(shown.map(function (image) { return { name: image.name, src: 'data:' + image.mimeType + ';base64,' + image.data }; })));
+      var shown = m.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && (image.data || image.url); });
+      m.el.append(window.dinahChatText.gallery(shown.map(function (image) { return { name: image.name, width: image.width, height: image.height, src: image.url || 'data:' + image.mimeType + ';base64,' + image.data }; })));
       if (window.dinahMediaViewer) dinahMediaViewer.enhance(m.el);
     }
 
@@ -2496,14 +2795,27 @@
           if (s.loading && !kept) continue;
           if (didWork && performance.now() >= deadline) return true;
           queues[i].delete(entry);
-          if (i === 0) draw(entry);
-          else if (i === 1) drawTool(entry);
-          else if (i === 2) summarize(entry);
-          else drawPlan(entry);
+          try {
+            if (entry.renderFailed) savedRenderFailure(entry, 'saved flush');
+            else if (i === 0 || i === 1) {
+              // An unchanged plain saved message already has a valid rendered row.
+              // The staging copy can omit its Markdown draw until admission.
+              var owner = s.reconcileSaved && s.displayOwner, key = owner && savedIdentity(entry.li);
+              var oldRow = key && owner.log && Array.from(owner.log.querySelectorAll('[data-foundation-seq]')).find(function (row) { return savedIdentity(row) === key; });
+              var old = savedEntry(oldRow);
+              if (((i === 0 && plainSaved(entry) && plainSaved(old)) || (i === 1 && oldRow && oldRow._tool && !entry.textSource)) && sameSaved(old, entry) && !dirty.has(old) && !dirtyTools.has(old)) entry.skipSavedDraw = true;
+              else if (i === 0) draw(entry); else drawTool(entry);
+            }
+            else if (i === 2) summarize(entry);
+            else drawPlan(entry);
+          } catch (error) {
+            if (!s.drawingSaved) throw error;
+            savedRenderFailure(entry, 'saved flush', error);
+          }
           didWork = true;
         }
       }
-      var ready = renderReady; renderReady = [];
+      var ready = renderReady; renderReady = []; renderDetached = false;
       ready.forEach(function (fn) { fn(); });
       return false;
     }
@@ -2512,12 +2824,20 @@
       var running = r.status === 'in_progress' || r.status === 'pending';
       var command = r.kind === 'execute' || !!r.command;
       r.title.textContent = command ? (running ? 'Running command' : 'Ran command') : (r.name || (running ? 'Running step' : 'Completed step'));
-      r.badge.className = 'badge ' + (r.status === 'failed' ? '' : st[0]);
-      r.badge.textContent = running ? 'running' : 'finished';
+      r.badge.className = 'badge ' + st[0];
+      r.badge.textContent = r.status === 'failed' ? 'error' : running ? 'running' : 'finished';
       r.outcome.textContent = 'Status: ' + st[1];
       r.commandText.textContent = r.command || r.name;
       r.detail.hidden = false;
-      if (r.drawnText !== r.text) {
+      if (r.images && r.drawnImages !== r.images) {
+        var gallery = r.detail.querySelector('.sent-images'); if (gallery) gallery.remove();
+        if (r.images.length) r.detail.querySelector('.tool-inspector-body').appendChild(window.dinahChatText.gallery(r.images.map(function (image) { return { name: 'Attached image', src: image.url, width: image.width, height: image.height }; })));
+        r.drawnImages = r.images;
+      }
+      if (r.textSource) {
+        r.readText = function (offset) { return app().ReadChatDisplayText({ chatId: r.s.id, source: r.textSource.token, offset: offset }); };
+        window.dinahBoundedText.drawSource(r.pre, r.text, r.textSource, r.readText, keepChatPlace, fail);
+      } else if (r.drawnText !== r.text) {
         r.pre.innerHTML = window.dinahTerminalText.html(r.text);
         r.drawnText = r.text;
       }
@@ -2544,8 +2864,8 @@
           var label = document.createElement('span');
           label.className = 'thought-label';
           label.textContent = 'Thinking';
-          var span = document.createElement('span');
-          span.className = 'thought';
+          var span = document.createElement('div');
+          span.className = 'thought msg-text';
           li.appendChild(label);
           li.appendChild(span);
           s.current = { kind: 'thought', li: li, text: '', el: span };
@@ -2556,6 +2876,16 @@
       if (key && !entry) {
         s.current.textItemKey = key;
         entry = { message: s.current, complete: false }; index.set(key, entry);
+      }
+      if (s.current.textSource && !s.drawingSaved) {
+        if (!following) {
+          s.boundedDisplay = Object.assign({}, s.boundedDisplay, { tailMissing: true });
+          var sourceLabel = s.current.el.querySelector('.bounded-text-controls > span');
+          if (sourceLabel) sourceLabel.textContent = 'Message changed. Jump to the latest.';
+          navigation.update(); return;
+        }
+        if (!update || update.contentMode !== 'snapshot') { sessionLifecycle.refreshDisplay(s).catch(fail); return; }
+        delete s.current.textSource; delete s.current.readText;
       }
       if (key && update.contentMode === 'snapshot') { s.current.text = text; entry.complete = true; }
       else s.current.text += text;
@@ -2608,10 +2938,11 @@
         li.insertAdjacentHTML('beforeend', '<details class="tool-detail"><summary><span class="tree-toggle" aria-hidden="true"></span><span class="tool-title"></span><span class="badge"></span></summary><div class="tool-inspector"><div class="tool-inspector-head"><span class="tool-outcome"></span><button type="button" class="icon-btn msg-act tool-copy" aria-label="Copy the command and its output" title="Copy the command and its output"><span class="glyph" style="--glyph: var(--glyph-copy)" aria-hidden="true"></span></button></div><div class="tool-inspector-body"><pre class="tool-command"></pre><pre class="tool-output"></pre></div></div></details>');
         r = s.rows[u.toolCallId] = { s: s, li: li, title: li.querySelector('.tool-title'), name: '', badge: li.querySelector('.badge'), detail: li.querySelector('.tool-detail'), pre: li.querySelector('.tool-output'), commandText: li.querySelector('.tool-command'), outcome: li.querySelector('.tool-outcome'), text: '', kind: '', status: 'pending' };
         li._tool = r;
-        li.querySelector('.tool-copy').addEventListener('click', function (event) {
-          window.dinahChatText.copy((r.command || r.name) + (r.text ? '\n\n' + r.text : ''), '', event.currentTarget);
+        li.querySelector('.tool-copy').addEventListener('click', async function (event) {
+          var button = event.currentTarget;
+          try { var text = await window.dinahChatText.completeText(r); window.dinahChatText.copy((r.command || r.name) + (text ? '\n\n' + text : ''), '', button); } catch (error) { fail(error); }
         });
-        group(s, li);
+        group(s, li, u);
       }
       if (u.kind && u.kind !== r.kind) { r.kind = u.kind; groupChanged = true; }
       if (u.title && u.title !== r.name) { r.name = u.title; groupChanged = true; }
@@ -2630,6 +2961,8 @@
       if (r.li._group && groupChanged) dirtyGroups.add(r.li._group);
       if (u.rawInput && typeof u.rawInput.command === 'string' && r.command !== u.rawInput.command) { r.command = u.rawInput.command; dirtyTools.add(r); }
       var t = contentText(u.content);
+      if (u.foundationTextSource) { r.textSource = u.foundationTextSource; dirtyTools.add(r); }
+      if (u.foundationImages) { r.images = u.foundationImages; dirtyTools.add(r); }
       if (t && !r.cut) {
         r.text = r.text ? r.text + '\n' + t : t;
         // A tool's output on the page is kept to its first part; the chat's
@@ -2655,7 +2988,7 @@
     var KIND_WORDS = {
       read: ['Read 1 file', 'Read {n} files'], edit: ['Edited 1 file', 'Edited {n} files'], 'delete': ['Deleted 1 file', 'Deleted {n} files'],
       move: ['Moved 1 file', 'Moved {n} files'], search: ['Searched once', 'Searched {n} times'], execute: ['Ran 1 command', 'Ran {n} commands'],
-      think: ['Thought once', 'Thought {n} times'], fetch: ['Fetched 1 page', 'Fetched {n} pages'], other: ['1 other step', '{n} other steps']
+      think: ['Thought once', 'Thought {n} times'], fetch: ['Fetched 1 page', 'Fetched {n} pages'], other: ['1 other step', '{n} other steps'], generic: ['1 tool call', '{n} tool calls']
     };
     var workingGroups = new Set(), workClock = null;
     function containsActivity(s, el) {
@@ -2667,6 +3000,9 @@
       return rows;
     }
     function showLiveWork(s) {
+      // A saved copy is rendered offscreen while its owner remains visible.
+      // Only the admitted session may change the live work dock.
+      if (s && s.displayOwner) return;
       var dock = $('live-work'), list = dock.querySelector('ol');
       var g = s && s.workGroup;
       var note = $('effort-note'), noted = !!(s && s.working && s.effortNote);
@@ -2678,8 +3014,8 @@
     }
     function workHeading(g) {
       var words = g._complete ? 'Worked' : 'Working...';
-      if (g._seconds != null) words += ' for ' + duration(g._seconds);
-      else if (!g._complete) words += ' ' + duration(Math.max(0, Math.floor((performance.now() - g._started) / 1000)), 0);
+      if (g._seconds != null) words += ' for ' + duration(g._seconds, 0);
+      else if (!g._complete && Number.isFinite(g._started)) words += ' ' + duration(Math.max(0, Math.floor((performance.now() - g._started) / 1000)), 0);
       g.querySelector('.work-title').textContent = words;
     }
     function untrackWork(g) {
@@ -2697,7 +3033,15 @@
       s.turnEffort = null; s.effortNote = null;
       if (!g) { if (s.id === active) showLiveWork(s); return; }
       g._complete = true;
-      if (Number.isFinite(seconds)) g._seconds = seconds;
+      if (Number.isFinite(seconds)) {
+        g._seconds = seconds;
+        if (g._foundationTurnKey) {
+          var owner = s.displayOwner || s;
+          var times = owner.foundationTimes || (owner.foundationTimes = new Map());
+          times.set(g._foundationTurnKey, seconds);
+          while (times.size > 64) times.delete(times.keys().next().value);
+        }
+      }
       workHeading(g); g.querySelector('.tool-group-now').textContent = ''; untrackWork(g);
       if (!s.log.contains(g)) {
         // Provider text has no portable final-answer flag. Keep the trailing
@@ -2711,7 +3055,7 @@
       s.workGroup = null;
       if (s.id === active) showLiveWork(s);
     }
-    function group(s, li) {
+    function group(s, li, update) {
       var g = s.workGroup;
       if (g && (!containsActivity(s, g) || (g._complete && !s.loading && s.working))) { untrackWork(g); g = null; }
       if (!g) {
@@ -2722,6 +3066,12 @@
         g._time = g.querySelector('.card-head > .activity-time');
         g._time.textContent = (li._time || li.querySelector('.activity-time')).textContent;
         g._list = g.querySelector('.tool-group-list'); g._session = s; g._started = performance.now(); g._complete = !!s.loading || !s.working;
+        if (s.foundationTurnKey) {
+          g._foundationTurnKey = s.foundationTurnKey;
+          g._foundationGroupKey = JSON.stringify([s.foundationTurnKey, update.foundationItemSeq || update.toolCallId]);
+          var times = (s.displayOwner || s).foundationTimes;
+          if (times && times.has(s.foundationTurnKey)) g._seconds = times.get(s.foundationTurnKey);
+        }
         g._open = function () { if (window.pudlDisclose) window.pudlDisclose.set(g.querySelector('.card'), true); };
         s.log.insertBefore(g, li); s.workGroup = g;
         if (!g._complete) trackWork(g);
@@ -2735,7 +3085,7 @@
       Array.prototype.forEach.call(g._list.children, function (li) {
         var r = li._tool;
         if (!r) return;
-        var k = KIND_WORDS[r.kind] ? r.kind : 'other';
+        var k = KIND_WORDS[r.kind] ? r.kind : 'generic';
         if (!counts[k]) { counts[k] = 0; order.push(k); }
         counts[k]++;
         if (r.status === 'in_progress' || r.status === 'pending') live = r;
@@ -2812,7 +3162,16 @@
           break;
       }
     }
-    on('agent:update', function (m) { var s = S(m.sessionId); if (!s.failedHistory) applyUpdate(s, m.update || {}); });
+    on('agent:update', function (m) {
+      var s = S(m.sessionId);
+      if (m.update && m.update.sessionUpdate === 'foundation_changed') {
+        historyPages.changed(s);
+        if (s.closedView) { s.startupHistoryNeeded = true; return; }
+        if (s.boundedDisplay && !following) { s.boundedDisplay.tailMissing = true; navigation.update(); return; }
+        sessionLifecycle.refreshDisplay(s, true).catch(fail); return;
+      }
+      if (!s.failedHistory) applyUpdate(s, m.update || {});
+    });
 
     /* ---- Context and cost -------------------------------------------------
        Devin reports how much of the model's context a session uses, and may
@@ -3023,9 +3382,23 @@
     on('agent:turn', function (t) {
       var s = S(t.sessionId);
       if (s.failedHistory) return;
+      var turnKey = window.dinahChatViewModel.foundationTurnKey(t);
+      var trustedTurn = turnKey && t.providerSessionId === s.foundationAttachment;
+      if (trustedTurn) s.foundationTerminalKey = turnKey;
+      // The terminal event can outrun an in-flight final projection read.
+      // Coalesce a fresh read so rejecting that older checkpoint cannot
+      // leave the reply truncated after the provider has stopped emitting.
+      if (app().FoundationChat && trustedTurn) sessionLifecycle.refreshDisplay(s, true).catch(fail);
+      if (trustedTurn && Number.isFinite(t.seconds) && t.seconds >= 0) {
+        var times = s.foundationTimes || (s.foundationTimes = new Map());
+        times.set(turnKey, t.seconds);
+        while (times.size > 64) times.delete(times.keys().next().value);
+        activityRows(s, '.work-group').forEach(function (g) { if (g._foundationTurnKey === turnKey) { g._seconds = t.seconds; workHeading(g); } });
+      }
+      if (app().FoundationChat && (!trustedTurn || s.workGroup && s.workGroup._foundationTurnKey !== turnKey)) return;
       s.current = null;
       s.stopping = false;
-      finishWork(s, t.seconds);
+      if (!app().FoundationChat || trustedTurn && s.workGroup && s.workGroup._foundationTurnKey === turnKey) finishWork(s, t.seconds);
       var r = row(s, 'turn-row');
       r.insertAdjacentHTML('beforeend', '<span class="activity-muted"></span>');
       var name = providerName(sessionProvider(s));
@@ -3115,6 +3488,11 @@
     on('agent:sent', function (m) {
       var s = S(m.sessionId);
       if (s.failedHistory) return;
+      if (m.stored && app().FoundationChat) {
+        if (s.closedView) { s.startupHistoryNeeded = true; return; }
+        if (s.boundedDisplay && !following) { s.boundedDisplay.tailMissing = true; navigation.update(); return; }
+        sessionLifecycle.refreshDisplay(s, true).catch(fail); return;
+      }
       s.current = null;
       if (m.kind === 'queued') message(s, 'you', m.text, 'You, sent when ' + agentName() + ' finished');
       if (m.kind === 'asked') message(s, 'you', m.text, m.label || 'Asked by another chat');
@@ -3133,9 +3511,11 @@
       s.steerRows = s.steerRows || {};
       var m = s.steerRows[e.steer];
       if (!m && e.state === 'pending' && s.unreportedSteers && s.unreportedSteers.length) m = s.steerRows[e.steer] = s.unreportedSteers.shift();
+      if (!m) { var li = s.log && s.log.querySelector('[data-steer-id="' + CSS.escape(String(e.steer)) + '"]'); m = li && li._msg; }
       if (!m) return;
       var label = m.li.querySelector('.msg-label');
       label.textContent = STEER_LABELS[e.state] || label.textContent;
+      m.li.dataset.steerId = String(e.steer);
       m.deliveryUnconfirmed = e.state === "failed";
       if (m.deliveryUnconfirmed && m.restorePayload) recoveryButton(m, m.restorePayload);
       m.li.dataset.steer = e.state;
@@ -3465,6 +3845,7 @@
         else if (how === 'stop-steer') { m = message(s, 'you', shown, 'You, stopping the step to steer'); call = app().StopAndSteer(s.id, text, doc, atts); }
         else {
           m = message(s, 'you', shown, 'You, steering');
+          m.li.dataset.steerSubmission = String(++steerSubmissionSerial);
           m.restorePayload = keep;
           // A steer the agent's hooks will hand over is reported as pending,
           // then delivered (agent:steer); the oldest unreported one is its row.
@@ -3476,6 +3857,22 @@
         return call;
       }).catch(async function (err) {
         await drainAgentEvents();
+        var submission = submittedRow && submittedRow.li.dataset.steerSubmission;
+        if (submission && submittedSession && submittedSession.closedView) {
+          var retained = submittedSession.closedView;
+          var stored = retained.model.rows().find(function (row) { return row.submissionId === submission; });
+          if (stored) {
+            stored.restorePayload = keep;
+            if (!stored.deliveryUnconfirmed) { stored.label = 'You (not sent)'; stored.steerState = 'rejected'; }
+            stored.deliveryUnconfirmed = true; stored.presentation = null;
+            retained.unreportedSteers = retained.unreportedSteers.filter(function (id) { return id !== stored.id; });
+          }
+          fail(err); return;
+        }
+        if (submission && submittedSession && submittedSession.log) {
+          var current = submittedSession.log.querySelector('[data-steer-submission="' + CSS.escape(submission) + '"]');
+          if (current && current._msg) submittedRow = current._msg;
+        }
         if (submittedSession && submittedRow && !submittedRow.deliveryUnconfirmed) {
           submittedSession.unreportedSteers = (submittedSession.unreportedSteers || []).filter(function (row) { return row !== submittedRow; });
         }
@@ -3776,6 +4173,15 @@
        none. The keys are the shared box's (composer.js); a chat's entries
        are the texts of its prompts. */
     var recall = window.dinahComposer.history(function () { return $('prompt').value; }, function (text) { $('prompt').value = text; typed(); });
+    if (app().FoundationChat) {
+      recall = window.dinahComposer.remoteHistory({
+        chat: function () { return active; }, read: function () { return $('prompt').value; },
+        write: function (text) { $('prompt').value = text; typed(); }, error: fail,
+        references: function (id, cursor, newer) { return app().ReadChatDisplayPrompts(id, cursor, newer); },
+        range: function (id, source, offset) { return app().ReadChatDisplayText({ chatId: id, source: source, offset: offset }); }
+      });
+      $('prompt').addEventListener('input', function () { recall.input(); });
+    }
 
     /* The chat's unsent draft is kept across a restart (composer.js,
        keeper), by the chat's session, or as "new" for a chat that has none
@@ -3828,6 +4234,7 @@
     }
     function loadRecall() {
       var id = active;
+      if (app().FoundationChat) return id ? recall.load().catch(fail) : Promise.resolve([]);
       if (!id || !app().ChatHistory) return Promise.resolve(recall.entries);
       return app().ChatHistory(id).then(function (texts) {
         if (active === id) recall.set(texts);
@@ -3877,7 +4284,9 @@
     var pending = prepared ? structuredClone(prepared.retained.options || {}) : {};
     function barOptions() {
       var s = active && sessions[active];
-      if (s) return s.info.open ? s.options : [];
+      if (s) return s.info.open ? (s.options || []).map(function (option) {
+        return Object.prototype.hasOwnProperty.call(s.pendingOptions || {}, option.id) ? Object.assign({}, option, { currentValue: s.pendingOptions[option.id], pendingChoice: true, activeValue: option.currentValue }) : option;
+      }) : [];
       return (providerCatalogs[chosenProvider] || (chosenProvider === defaultProvider ? catalog : [])).map(function (o) {
         var v = pending[o.id] !== undefined ? pending[o.id] : chosenProvider === defaultProvider ? defaults[o.id] : (providerDefaults[chosenProvider] || {})[o.id];
         return v !== undefined ? Object.assign({}, o, { currentValue: v }) : o;
@@ -3945,10 +4354,10 @@
         }) };
     }
     function modeCommand() {
-      var mode = byCat(barOptions(), 'mode'), current = mode ? valueName(mode, mode.currentValue) : '';
+      var mode = byCat(barOptions(), 'mode'), current = mode ? valueName(mode, mode.currentValue) + (mode.pendingChoice ? ' (next turn)' : '') : '';
       return { id: 'mode', label: 'Mode', glyph: 'shield', hidden: !mode, current: current, detail: current || undefined,
         items: mode ? optValues(mode).map(function (v) {
-          return { id: 'mode-' + v.value, label: v.name, detail: v.description || undefined, choice: 'chat-mode', value: v.value, checked: v.value === mode.currentValue,
+          return { id: 'mode-' + v.value, label: v.name + (mode.pendingChoice && v.value === mode.currentValue ? ' (next turn)' : ''), detail: v.description || undefined, choice: 'chat-mode', value: v.value, checked: v.value === mode.currentValue,
             run: function () { return setSessionOption(mode.id, v.value); } };
         }) : [] };
     }
@@ -3958,7 +4367,7 @@
       var model = byCat(barOptions(), 'model');
       function row(v, words) {
         var price = modelPrice(chatProvider(), v.value);
-        return { id: 'model-' + v.value, label: words, choice: 'chat-model', value: v.value, checked: v.value === model.currentValue,
+        return { id: 'model-' + v.value, label: words + (model.pendingChoice && v.value === model.currentValue ? ' (next turn)' : ''), choice: 'chat-model', value: v.value, checked: v.value === model.currentValue,
           detail: price ? price.costSummary : undefined,
           run: function () { return setSessionOption(model.id, v.value); } };
       }
@@ -3973,7 +4382,7 @@
         favs.forEach(function (v) { items.push(row(v, v.name)); });
         items.push('-', { id: 'all-models', label: 'All Models…', run: openModels });
       }
-      var current = model ? valueName(model, model.currentValue) : '';
+      var current = model ? valueName(model, model.currentValue) + (model.pendingChoice ? ' (next turn)' : '') : '';
       return { id: 'model', label: 'Model', glyph: 'tag', hidden: !model,
         current: current, detail: current || undefined, items: items };
     }
@@ -4012,7 +4421,7 @@
       offered.forEach(function (option) {
         var label = document.createElement('div');
         label.className = 'md-section-label';
-        label.textContent = offered.length > 1 ? option.name : 'Effort';
+        label.textContent = (offered.length > 1 ? option.name : 'Effort') + (option.pendingChoice ? ' (next turn)' : '');
         var seg = document.createElement('div');
         seg.className = 'seg sm effort-seg';
         seg.setAttribute('role', 'group');
@@ -4086,8 +4495,8 @@
       /* The button's words never change, so what a screen reader hears of
          the level is its badge, which own content keeps off the screen. */
       return { id: 'effort', label: 'Effort', glyph: 'gear', hidden: !offered.length, panel: effortPanel,
-        detail: offered.map(function (o) { return valueName(o, o.currentValue); }).join(', ') || undefined,
-        badge: lv && lv.at >= 0 ? lv.name + ', level ' + (lv.at + 1) + ' of ' + lv.values.length : undefined };
+        detail: offered.map(function (o) { return valueName(o, o.currentValue) + (o.pendingChoice ? ' (next turn)' : ''); }).join(', ') || undefined,
+        badge: lv && lv.at >= 0 ? lv.name + (first.pendingChoice ? ' (next turn)' : '') + ', level ' + (lv.at + 1) + ' of ' + lv.values.length : undefined };
     }
 
     /* Menu entries that can do nothing at the moment are greyed out. */
@@ -4123,8 +4532,9 @@
       /* The chat the change was asked for keeps the answer, even if another
          chat is in front by the time it arrives. */
       var owner = active;
-      return setChatOption(owner, id, value).then(function (opts) {
-        if (sessions[owner]) sessions[owner].options = opts || sessions[owner].options;
+      return setChatOption(owner, id, value).then(async function (opts) {
+        if (sessions[owner] && app().SessionOptionState) await refreshSessionOptions(sessions[owner]);
+        else if (sessions[owner]) sessions[owner].options = opts || sessions[owner].options;
         if (owner === active) { renderComposerOptions(); if ($('models').open) drawModelsDialog(); }
       }).catch(fail);
     }
@@ -4383,7 +4793,7 @@
           if (li.classList.contains('work-group')) {
             const groupId = 'group-' + (++serial), shell = li.cloneNode(true);
             shell.querySelector('.tool-group-list').replaceChildren();
-            groups[groupId] = { html: shell.outerHTML, complete: !!li._complete, seconds: li._seconds, started: li._started };
+            groups[groupId] = { html: shell.outerHTML, complete: !!li._complete, seconds: li._seconds, started: li._started, foundationTurnKey: li._foundationTurnKey, foundationGroupKey: li._foundationGroupKey };
             Array.from(li._list.children).forEach(function (child) { capture(child, groupId); });
             if (s.workGroup === li) groups.current = groupId;
             return;
@@ -4396,6 +4806,8 @@
           });
           var stamp = li._time || li.querySelector('.activity-time');
           var r = { id: 'row-' + (++serial), type: 'static', presentation: shell.outerHTML, drawings: drawings, backings: backings, group: groupId || null, at: stamp && stamp.getAttribute('datetime'), steeringRecovery: li.dataset.steeringRecovery };
+          if (li.dataset.foundationSeq) r.foundationSeq = li.dataset.foundationSeq;
+          if (li.dataset.foundationPicturePart) r.foundationPicturePart = true;
           var m = li._msg || li._thought;
           if (m) {
             r.type = 'message'; r.role = m.kind;
@@ -4410,13 +4822,15 @@
             }
             if (li._delivered) { r.type = li._teamTraffic ? 'sent' : 'delivered'; r.message = { delivered: structuredClone(li._delivered), text: m.text }; }
             if (window.dinahBoundedText.state) r.textPage = window.dinahBoundedText.state(m.el);
-            if (li.dataset.steer) { r.steerState = li.dataset.steer; r.label = li.querySelector('.msg-label')?.textContent || r.label; }
+            if (m.textSource) r.textSource = m.textSource;
+            if (li.dataset.steer) { r.steerId = li.dataset.steerId; r.steerState = li.dataset.steer; r.label = li.querySelector('.msg-label')?.textContent || r.label; }
+            if (li.dataset.steerSubmission) r.submissionId = li.dataset.steerSubmission;
             window.dinahRender.cancel(m.el);
             identities.set(m, r.id);
           } else if (li._tool) {
             var tool = li._tool;
             r.type = 'tool'; r.toolCallId = toolIds.get(tool) || 'retained-' + r.id; r.title = tool.name; r.toolKind = tool.kind;
-            ['status', 'text', 'cut', 'command', 'rejected', 'told'].forEach(function (name) { if (tool[name] !== undefined) r[name] = tool[name]; });
+            ['status', 'text', 'textSource', 'images', 'cut', 'command', 'rejected', 'told'].forEach(function (name) { if (tool[name] !== undefined) r[name] = tool[name]; });
             identities.set(tool, r.id);
           } else if (li.dataset.subagent) { r.type = 'subagent'; r.update = { subagentSessionId: li.dataset.subagent }; }
           else if (li.classList.contains('plan-row')) { r.type = 'plan'; r.entries = structuredClone(s.rows.__plan && s.rows.__plan.entries || []); if (dirtyPlans.has(s.rows.__plan)) r.presentation = null; }
@@ -4453,7 +4867,9 @@
           copy.closedModel.setDraft(draft);
           if (copy.log) { copy.log.replaceChildren(); copy.log.remove(); }
           copy.log = null; copy.view = null; copy.rows = {}; copy.current = null; copy.workGroup = null; copy.lastYou = null;
+          if (copy.savedDraw && copy.savedDraw.finishDraw) copy.savedDraw.finishDraw();
         });
+        if (s.savedDraw && s.savedDraw.finishDraw) s.savedDraw.finishDraw();
         chips.retain(retainedAttachmentOwner(s, draft, draftHandle));
         controller.dispose();
         chatControllers.forEach(function (value, at) { if (value === controller) chatControllers.delete(at); });
@@ -4473,26 +4889,30 @@
           var saved = prepared.groupState[id] || {};
           g._list = g.querySelector('.tool-group-list'); g._time = g.querySelector('.activity-time'); g._session = s;
           g._started = saved.started || performance.now(); g._complete = saved.complete !== false; g._seconds = saved.seconds;
+          g._foundationTurnKey = saved.foundationTurnKey;
+          g._foundationGroupKey = saved.foundationGroupKey;
           g._open = function () { if (window.pudlDisclose) window.pudlDisclose.set(g.querySelector('.card'), true); };
           if (!g._complete && !keptOnly) trackWork(g);
           if (state.group === id) s.workGroup = g;
         });
         prepared.bindings.forEach(function (binding) {
           var r = binding.record, li = binding.li, m;
+          if (r.submissionId) li.dataset.steerSubmission = r.submissionId;
           li._time = li.querySelector('.activity-time');
           if (r.type === 'tool') {
             m = Object.assign({}, li._tool, { s: s, li: li, title: li.querySelector('.tool-title'), badge: li.querySelector('.badge'), detail: li.querySelector('.tool-detail'),
-              pre: li.querySelector('.tool-output'), commandText: li.querySelector('.tool-command'), outcome: li.querySelector('.tool-outcome'), cut: r.cut, rejected: r.rejected, told: r.told });
+              pre: li.querySelector('.tool-output'), commandText: li.querySelector('.tool-command'), outcome: li.querySelector('.tool-outcome'), textSource: r.textSource, images: r.images, cut: r.cut, rejected: r.rejected, told: r.told });
             li._tool = m; li._group = r.group && prepared.groups.get(r.group); s.rows[r.toolCallId] = m;
-            li.querySelector('.tool-copy').addEventListener('click', function (event) { window.dinahChatText.copy((m.command || m.name) + (m.text ? '\n\n' + m.text : ''), '', event.currentTarget); });
+            li.querySelector('.tool-copy').addEventListener('click', async function (event) { var button = event.currentTarget; try { var text = await window.dinahChatText.completeText(m); window.dinahChatText.copy((m.command || m.name) + (text ? '\n\n' + text : ''), '', button); } catch (error) { fail(error); } });
             drawTool(m);
           } else if (r.type === 'message' || r.type === 'thought' || r.type === 'delivered' || r.type === 'sent') {
             m = { s: s, li: li, kind: r.role || r.type, text: r.message ? r.message.text || '' : r.text || '', label: r.label || '', el: li.querySelector('.msg-text, .thought, .decision-answer-body'), done: r.done, kept: r.kept,
               div: li.querySelector('.msg'), foot: li.querySelector('.msg-foot'), cwd: function () { return chatFolder(s); }, raw: r.raw, doc: r.doc, images: r.images, restorePayload: r.restorePayload, deliveryUnconfirmed: r.deliveryUnconfirmed };
             if (r.type === 'thought' || r.role === 'thought') li._thought = m; else li._msg = m;
             if (r.message && r.message.delivered) { li._delivered = r.message.delivered; if (r.type === 'sent') li._teamTraffic = r.message.delivered; }
-            li.querySelectorAll('.msg-copy').forEach(function (button) { button.addEventListener('click', function () { copyText(m.text.trim(), '', button); }); });
-            li.querySelectorAll('[data-act]').forEach(function (button) { button.addEventListener('click', function () { messageAction(button.dataset.act, m); }); });
+            li.querySelectorAll('.msg-copy').forEach(function (button) { button.addEventListener('click', async function () { try { copyText((await window.dinahChatText.completeText(m)).trim(), '', button); } catch (error) { fail(error); } }); });
+            li.querySelectorAll('[data-act]').forEach(function (button) { button.addEventListener('click', async function () { try { messageAction(button.dataset.act, Object.assign({}, m, { text: await window.dinahChatText.completeText(m) })); } catch (error) { fail(error); } }); });
+            if (r.textSource) { m.textSource = r.textSource; m.readText = function (source) { return function (offset) { return app().ReadChatDisplayText({ chatId: s.id, source: source.token, offset: offset }); }; }(r.textSource); draw(m); }
             if (r.textPage) { window.dinahBoundedText.restore(m.el, r.textPage); draw(m); window.dinahChatViewMedia.prepare(li, r.backings); }
             if (r.itemKey) { m.textItemKey = JSON.stringify([s.id, r.role, r.turnId, r.itemId]); textItemIndex(s).set(m.textItemKey, { message: m, complete: !!r.complete }); }
           } else if (r.type === 'provider-note') {
@@ -4546,11 +4966,61 @@
         diagnosticRoot: function () { return deleted ? null : root; },
         draftHandle: draftHandle, attachmentValues: function () { return attachments; },
         materializeHistory: materializeHistory,
-        beforeClose: function () { closingPosition = navigation.position(); },
+        beforeClose: function () {
+          closingPosition = navigation.position();
+          var s = active && sessions[active];
+          if (s) { if (s.foundationTimes) s.foundationTimes.clear(); s.foundationTerminalKey = null; s.foundationAttachment = null; }
+        },
         commandEnabled,
+        restoreFoundationMessage: function (s, m) {
+          if (window.dinahChatViewModel.emptyFoundationMessage(m)) return null;
+          var turn = window.dinahChatViewModel.foundationTurnKey(m);
+          if (turn && turn !== s.foundationTurnKey) { finishWork(s); s.current = null; s.foundationTurnKey = turn; }
+          if (m.role === 'delivered') return deliveredCard(s, m);
+          if (m.role === 'sent') return teamSentCard(s, m);
+          if (m.role === 'tool') return toolRow(s, window.dinahChatViewModel.foundationToolUpdate(m));
+          if (m.role === 'status') {
+            s.current = null;
+            if (!m.kind && /^Turn ended: /.test(m.text || '')) return null;
+            statusRow(s, m.text || '', m.kind); return null;
+          }
+          if (m.role === 'thought') {
+            // A ranged fragment keeps its own complete-source controls.
+            if (m.isolatedItem || m.textSource || s.current && s.current.textSource) s.current = null;
+            appendChunk(s, 'thought', m.text || '', m);
+            if (s.current && m.contentMode === 'snapshot') s.current.textSource = null;
+            return s.current;
+          }
+          if (m.role === 'you' && m.steerId) {
+            var steered = message(s, 'you', m.text || '', STEER_LABELS[m.steerState] || 'You, steering');
+            steered.li.dataset.steerId = m.steerId; steered.li.dataset.steer = m.steerState || 'delivered';
+            return steered;
+          }
+          if (m.role === 'agent' && m.turnId && m.itemId && m.contentMode) {
+            appendChunk(s, 'agent', m.text || '', m);
+            if (s.current && m.contentMode === 'snapshot') s.current.textSource = null;
+            return s.current;
+          }
+          return message(s, m.role, m.text || '', m.role === 'you' ? 'You' : m.role === 'context' ? 'Saved context' : m.role === 'tool' ? 'Tool' : m.role === 'agent' ? providerName(m.provider) : m.role);
+        },
+        restoreFoundationWork: function (s, work) {
+          var key = window.dinahChatViewModel.foundationTurnKey(work);
+          if (!work.active || !key || work.providerSessionId !== s.foundationAttachment || !s.working || s.foundationTerminalKey === key || s.foundationTimes && s.foundationTimes.has(key)) return;
+          var g = activityRows(s, '.work-group').filter(function (group) { return group._foundationTurnKey === key; }).slice(-1)[0];
+          if (!g) return;
+          for (var later = g.nextElementSibling; later; later = later.nextElementSibling) { if (later._msg && later._msg.kind === 'agent') return; }
+          g._complete = false; g._started = null; g._seconds = null;
+          s.workGroup = g;
+          trackWork(g); workHeading(g);
+          if (s.log.contains(g)) g.remove();
+          if (s.id === active) showLiveWork(s);
+        },
+        failedSavedRow: failedSavedRow,
+        finishSkippedSavedRow: function (entry) { entry.skipSavedDraw = false; try { if (entry.li._tool === entry) drawTool(entry); else draw(entry); } catch (error) { savedRenderFailure(entry, 'saved admission', error); } },
         restoreMessageImages: function (message, images) {
           message.images = images;
-          dirty.add(message);
+          if (message.li && message.li._tool === message) dirtyTools.add(message);
+          else dirty.add(message);
         },
         // A provider's limit on the files in one message changed in Settings.
         redrawAttachments: function () { drawAttachments(); },
@@ -4566,21 +5036,22 @@
           });
         }}; },
         id: view.id, recoverSteering: recoverSteering, row: row, drawAll: drawAll, stampReplay: stampReplay, stampEntries: stampEntries, trimLog: trimLog, trimMarker: trimMarker, replayProgress: replayProgress, replayDone: replayDone, scroll: scroll,
-        prepareHistoryLayout: function (log, position) { navigation.resetMessages(); var saved = window.dinahUIState && dinahUIState.get('dinah-scroll:' + key + ':activity'); log.toggleAttribute('data-preserve-scroll-layout', !!(position ? !position.following : saved && !saved.end)); },
+        prepareHistoryLayout: function (log, position) { teamPanel.prepareTraffic(log); navigation.resetMessages(); var saved = window.dinahUIState && dinahUIState.get('dinah-scroll:' + key + ':activity'); log.toggleAttribute('data-preserve-scroll-layout', !!(position ? !position.following : saved && !saved.end)); },
         historyPosition: function (position) { return navigation.position(position); },
+        historyTailMissing: function () { navigation.update(); },
         scrollReady: function () { if (window.dinahUIState) window.dinahUIState.scrollReady($('activity')); },
         sessionNote: sessionNote, stateLine: stateLine, setWorking: setWorking, drawQueue: drawQueue, drawApprovals: drawApprovals,
         renderComposerOptions: renderComposerOptions, menuStates: menuStates, loadSkills: loadSkills,
         provider: chatProvider, paste: paste,
-        acceptRendering: function (messages, tools, groups, plans, ready) {
+        acceptRendering: function (messages, tools, groups, plans, ready, detached) {
           messages.forEach(function (m) { dirty.add(m); });
           tools.forEach(function (r) { dirtyTools.add(r); });
           groups.forEach(function (g) { dirtyGroups.add(g); });
           plans.forEach(function (r) { dirtyPlans.add(r); });
           renderReady = renderReady.concat(ready);
-          scheduleDraw();
+          scheduleDraw(detached);
         },
-        transferRendering: function (next) { next.acceptRendering(dirty, dirtyTools, dirtyGroups, dirtyPlans, renderReady); },
+        transferRendering: function (next) { next.acceptRendering(dirty, dirtyTools, dirtyGroups, dirtyPlans, renderReady, renderDetached); },
         restoreSavedUpdate: applyUpdate, prependContinuation: prependContinuation, refreshMentions: refreshMentions,
         updateDefaultProvider: function () { if (!active) { chosenProvider = defaultProvider; pending = {}; renderComposerOptions(); loadSkills(); } drawAgentState(); },
         loadRecall: loadRecall, draftState: draftState, restoreDraftState: restoreDraftState, retainDraftAttachments: chips.retain,
@@ -4673,19 +5144,21 @@
         },
         dispose: function () {
           if (deleted) return;
+          var s = active && sessions[active];
+          if (s) { if (s.foundationTimes) s.foundationTimes.clear(); s.foundationTerminalKey = null; s.foundationAttachment = null; }
           deleted = true;
           if (workClock) clearInterval(workClock);
           workingGroups.clear(); switchEpoch++;
           if (cancelSwitchDialog) cancelSwitchDialog();
           if (draftKeeper) draftKeeper.dispose();
-          composerLayout.destroy(); teamPanel.destroy(); navigation.destroy();
+          composerLayout.destroy(); teamPanel.destroy(); historyPages.destroy(); navigation.destroy();
           window.dinahChatText.releasePlace($('activity'));
           if (window.dinahMediaViewer) window.dinahMediaViewer.releaseRoot(root);
           document.removeEventListener('dinah:appearance-before', captureAppearance);
           document.removeEventListener('dinah:appearance-change', restoreAppearance);
           ['wheel', 'touchstart', 'keydown'].forEach(function (name) { $('activity').removeEventListener(name, cancelAppearanceAnchor); });
           window.dinahRender.cancel(renderKey); window.dinahRender.cancel(drawUsage);
-          dirty.clear(); dirtyTools.clear(); dirtyGroups.clear(); dirtyPlans.clear(); renderReady = [];
+          dirty.clear(); dirtyTools.clear(); dirtyGroups.clear(); dirtyPlans.clear(); renderReady = []; renderDetached = false;
           if (unregisterCommands) { unregisterCommands(); unregisterCommands = null; }
           listeners.forEach(function (stop) { if (stop) stop(); }); listeners = [];
           window.dinahChatViewMedia.detach(root);
@@ -4808,14 +5281,21 @@
     }
     window.dinahUIState.ready.then(reconnectStartupWork).catch(fail);
     function finishStartup() { startupPreparing = false; startupRestores.clear(); }
+    function exposedChat(key) {
+      var item = window.dinahWorkbench.item(key);
+      if (!item || item.kind !== 'chat-session') return false;
+      var exposure = window.pudlWindows.visibility(key);
+      return exposure.ready && exposure.visible;
+    }
     function startupReady() {
-      var keys = window.pudlWindows.state().open.filter(function (key) {
-        var item = window.dinahWorkbench.item(key);
-        return item && item.kind === 'chat-session' && window.pudlWindows.seen(key);
-      });
-      return Promise.all(keys.map(function (key) {
-        return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
-      })).then(function () {
+      var keys = [];
+      return window.pudlWindowsReady.then(function (outcome) {
+        if (outcome.status !== 'ready') return;
+        keys = window.pudlWindows.state().open.filter(exposedChat);
+        return Promise.all(keys.map(function (key) {
+          return window.pudlApplets.start(key).then(function () { return startupRestores.get(key); });
+        }));
+      }).then(function () {
         return Promise.all(keys.map(function (key) {
           var win = document.querySelector('.win[data-win="' + CSS.escape(key) + '"]');
           return win ? window.dinahRender.idle(win) : Promise.resolve();
@@ -4828,6 +5308,12 @@
       }).finally(finishStartup);
     }
     function setupChatWindows() {
+      // Subscribe before initial restoration. Re-query rather than consume a
+      // stale event tail after another listener changes the arrangement.
+      document.addEventListener('pudl:window-visibility', function (event) {
+        var key = event.detail && event.detail.key;
+        if (key && exposedChat(key)) window.pudlApplets.start(key).catch(fail);
+      });
       function init(root, opts, item) {
         var s = item.kind === 'chat-session' ? S(item.path) : null;
         // A chat is drawn in one window. A second window for it, such as one
@@ -4840,6 +5326,7 @@
           return { ready: Promise.resolve(), destroy: function () {} };
         }
         if (s && !s.info.cwd) s.info.cwd = item.workspace;
+        if (s && s.closedView && app().ReadChatDisplay) s.startupHistoryNeeded = true;
         var needsHistory = !!(s && s.startupHistoryNeeded);
         if (needsHistory) s.restoring = true;
         if (s && !s.info.open && !s.loading && !s.closedView) s.restoring = true;

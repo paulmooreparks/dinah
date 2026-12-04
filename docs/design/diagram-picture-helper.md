@@ -1,6 +1,6 @@
 # Diagram pictures for a product's tools program
 
-This is the proposed protocol 1 contract for a tools program to ask its running window for a new picture of a Canvas or Mermaid file. It adds no publication authority. The product adapter must obtain every required new picture successfully before its first upload. Existing D2 rendering and reuse of an already verified picture retain their current behavior and do not require this lease. The architectural principles in `C:/Users/paul/OneDrive/Documents/Architectural Principles.md` apply.
+This is the proposed protocol 1 contract for a tools program to ask its running window for a new picture of a Canvas or Mermaid file. It adds no publication authority. The product adapter must obtain every required new picture successfully before its first upload. Existing D2 rendering and reuse of an already verified picture retain their current behavior and do not require this lease. The architectural principles in `Architectural Principles.md` apply.
 
 The current window already calls `yavcDiagramPicture.draw` from `frontend/yavc/content/diagram-kit/picture.js` through `frontend/diagram-picture.js`. That path uses the main page and its cooperative page-ask cancellation. The helper service must use a separate disposable native page so a stuck drawing cannot be left running on the main page. No new diagram renderer, external browser, browser debugging port or headless browser is introduced.
 

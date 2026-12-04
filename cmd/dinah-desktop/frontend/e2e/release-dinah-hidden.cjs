@@ -2,7 +2,7 @@ const fs=require('node:fs'),path=require('node:path'),os=require('node:os');
 const assert=require('node:assert/strict');
 const {spawn,execFileSync}=require('node:child_process');
 const {createRequire}=require('node:module');
-const {chromium}=createRequire('C:/Users/paul/source/repos/pudl/package.json')('playwright');
+const {chromium}=createRequire(require('os').homedir()+'/source/repos/pudl/package.json')('playwright');
 const binaries=path.resolve(process.argv[2]);
 const root=fs.mkdtempSync(path.join(os.tmpdir(),'dinah-release-fresh-'));
 const home=path.join(root,'home'),bin=path.join(home,'bin'),entry=path.join(root,'entry.txt');

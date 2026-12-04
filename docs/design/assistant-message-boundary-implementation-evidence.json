@@ -4,7 +4,7 @@
   "provenance": "Command and exit fields reconstructed from retained tool invocations. Raw Go JSON outputs are original. Ambient environment was not snapshotted.",
   "checks": [
     {
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries",
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent ./internal/sessionhost -run 'Test(InterlacedAssistant|Identified|AdapterRejectsRetired)' -count=1 -json",
       "explicitEnvironment": {},
       "exitCode": 0,
@@ -26,7 +26,7 @@
       ]
     },
     {
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries",
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/acp ./internal/codexagent ./internal/sessionhost ./cmd/dinah-desktop -count=1 -json",
       "explicitEnvironment": {},
       "exitCode": 0,
@@ -60,10 +60,10 @@
       ]
     },
     {
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries",
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent ./internal/sessionhost -run 'Test(InterlacedAssistant|Identified|AdapterRejectsRetired)' -race -count=5 -json",
       "explicitEnvironment": {
-        "DINAH_BOUNDARY_PROBE_OUTPUT": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries\\.diagnostics\\boundary-positive-result.json"
+        "DINAH_BOUNDARY_PROBE_OUTPUT": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries\\.diagnostics\\boundary-positive-result.json"
       },
       "exitCode": 0,
       "output": ".diagnostics/boundary-race.jsonl",
@@ -84,7 +84,7 @@
       ]
     },
     {
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\message-boundaries",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\message-boundaries",
       "command": "go vet ./internal/acp ./internal/codexagent ./internal/sessionhost ./cmd/dinah-desktop",
       "explicitEnvironment": {},
       "exitCode": 0,

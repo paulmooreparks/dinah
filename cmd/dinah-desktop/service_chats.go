@@ -145,7 +145,14 @@ func (a *App) serviceChatWorkspace(folder string) (string, error) {
 func (a *App) serviceChatCheck(id string, turn bool) (LogicalChatMembers, error) {
 	a.mu.Lock()
 	s := a.settings
-	members, err := logicalChatMembersFromSettings(s, id)
+	var err error
+	if a.foundation != nil {
+		s, err = a.metadataSettingsLocked(id)
+	}
+	members := LogicalChatMembers{}
+	if err == nil {
+		members, err = logicalChatMembersFromSettings(s, id)
+	}
 	_, removed := s.RemovedChats[id]
 	for _, member := range members.Members {
 		if _, held := s.RemovedChats[member.SessionID]; held {

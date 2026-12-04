@@ -3,6 +3,7 @@ package codexagent
 import (
 	"context"
 	"encoding/json"
+	"slices"
 	"sync/atomic"
 	"testing"
 
@@ -17,6 +18,11 @@ func TestBackgroundSnapshotCountsDescendantsAndTerminalsWithoutReadingOutput(t *
 		var p struct{ AncestorThreadID, ThreadID, Cursor string }
 		if err := json.Unmarshal(m.Params, &p); err != nil {
 			t.Error(err)
+		}
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(m.Params, &fields)
+		if _, present := fields["cursor"]; present && p.Cursor == "" {
+			t.Error("first page included an empty cursor")
 		}
 		switch m.Method {
 		case "thread/list":
@@ -113,5 +119,30 @@ func TestBackgroundObservationRequiresHostAdmissionOfEachLoadedThread(t *testing
 	}
 	if c.sessions["codex:replaying"].observeBackground || !c.sessions["codex:ready"].observeBackground {
 		t.Fatal("one admitted chat enabled observation of another loading chat")
+	}
+}
+
+func TestBackgroundPaginationPassesOpaqueCursors(t *testing.T) {
+	var calls []string
+	c := fake(t, &testHandler{}, func(m message, send func(message)) {
+		var p map[string]json.RawMessage
+		if err := json.Unmarshal(m.Params, &p); err != nil {
+			t.Error(err)
+		}
+		cursor := string(p["cursor"])
+		calls = append(calls, m.Method+":"+cursor)
+		next := ""
+		if cursor == "" {
+			next = "opaque+/="
+		}
+		send(answer(m, map[string]any{"data": []any{}, "nextCursor": next}))
+	})
+	c.sessions["codex:root"] = &session{}
+	if err := c.RefreshBackgroundWork(context.Background(), "codex:root"); err != nil {
+		t.Fatal(err)
+	}
+	want := []string{`thread/list:`, `thread/list:"opaque+/="`, `thread/backgroundTerminals/list:`, `thread/backgroundTerminals/list:"opaque+/="`}
+	if !slices.Equal(calls, want) {
+		t.Fatalf("pagination calls=%v want=%v", calls, want)
 	}
 }

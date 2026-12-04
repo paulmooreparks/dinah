@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -509,41 +510,8 @@ func (x *workspaceChats) writeArchive(ctx context.Context, w io.Writer, b *bus.B
 			}
 			export.Teams = append(export.Teams, item)
 		}
-		if export.Links, err = x.links(ctx, b, chats); err != nil {
-			return err
-		}
 	}
 	return archive.Finish(export)
-}
-
-// links are the trusted links of the workspaces the bus knows the main
-// folder and the exported chats' folders by, which an import lists as not
-// imported.
-func (x *workspaceChats) links(ctx context.Context, b *bus.Bus, chats []*exportChat) ([]workspaces.ExportLink, error) {
-	names, folders := map[string]bool{}, []string{x.main}
-	for _, chat := range chats {
-		folders = append(folders, chat.folder)
-	}
-	for _, folder := range folders {
-		name, err := b.WorkspaceNameAt(ctx, folder)
-		if err != nil {
-			return nil, err
-		}
-		if name != "" {
-			names[name] = true
-		}
-	}
-	all, err := b.Links(ctx)
-	if err != nil {
-		return nil, err
-	}
-	var out []workspaces.ExportLink
-	for _, link := range all {
-		if names[link.A] || names[link.B] {
-			out = append(out, workspaces.ExportLink{A: link.A, B: link.B})
-		}
-	}
-	return out, nil
 }
 
 // groupMessages reads a group's conversation for the archive, with the
@@ -619,6 +587,9 @@ func readAttachment(att bus.Attachment) ([]byte, bool) {
 // workspaceChatsSnapshot reads the workspace's chats from the window's
 // settings, and says which sessions are open.
 func (a *App) workspaceChatsSnapshot(id string) (*workspaceChats, map[string]bool, error) {
+	if a.foundation != nil {
+		return nil, nil, errors.New("legacy workspace chat archives are unavailable for foundation chats")
+	}
 	record, err := a.workspaceSourceRecord(id)
 	if err != nil {
 		return nil, nil, err

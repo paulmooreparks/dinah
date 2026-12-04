@@ -15,6 +15,9 @@ func (a *App) readAgentTextFile(ctx context.Context, conn agentConnection, p acp
 	if err != nil {
 		return "", err
 	}
+	if text, handled, err := a.readFoundationHandoff(ctx, conn, p); handled {
+		return text, err
+	}
 	service, err := a.fileAccessService()
 	if err != nil {
 		return "", err
@@ -45,7 +48,11 @@ func (a *App) agentReadScope(conn agentConnection, sessionID string) (fileaccess
 	}
 	a.mu.Lock()
 	provider := a.runtime.ProviderLocked(s.Provider())
-	if provider == nil || provider.Connection() != conn {
+	owned := provider != nil && provider.Connection() == conn
+	if a.foundation != nil {
+		owned = a.foundationConnectionLocked(s) == conn
+	}
+	if !owned {
 		a.mu.Unlock()
 		return fileaccess.Scope{}, errors.New("this connection does not own the requested chat")
 	}

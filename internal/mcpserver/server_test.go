@@ -403,13 +403,13 @@ func TestTheReceiptSaysWhenAGroupHasUsedItsTurns(t *testing.T) {
 	s := New(b)
 	say := func() string {
 		t.Helper()
-		m, err := b.Send(ctx, bus.Sender{Session: &lead}, "#"+g.Name, "No mentions.", nil, 0)
+		m, err := b.SendMentioning(ctx, bus.Sender{Session: &lead}, "#"+g.Name, "Explicit review request.", nil, 0, []string{"Docs Pass"})
 		if err != nil {
 			t.Fatal(err)
 		}
 		return fmt.Sprint(s.sentReceipt(ctx, m).Content[0].(*mcp.TextContent).Text)
 	}
-	if got := say(); strings.Contains(got, "has used its turns") || !strings.Contains(got, "It named nobody") {
+	if got := say(); strings.Contains(got, "has used its turns") || strings.Contains(got, "Saved as a passive notice") {
 		t.Fatalf("an unlimited group's receipt: %s", got)
 	}
 	if err := b.SetGroupBudget(ctx, g.Name, 0); err != nil {

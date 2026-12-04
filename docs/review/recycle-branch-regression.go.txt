@@ -1,0 +1,37 @@
+// Reproduces the retained-branch continuation blocker against a292c99a.
+// Place in internal/foundation as a _test.go file to run with package fixtures.
+package foundation
+
+import (
+	"path/filepath"
+	"testing"
+	"time"
+)
+
+func TestRecycledIntermediateAllowsRevertedHeadToContinue(t *testing.T) {
+	s, chats, host, _ := historyChainFixture(t)
+	now := time.Now().UTC()
+	for _, index := range []int{1, 2} {
+		entry, err := s.BeginRecycle(t.Context(), chats[index].ID, 1, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.AdvanceRecycle(t.Context(), entry.ChatID, entry.Token, "retaining", "retained", now); err != nil {
+			t.Fatal(err)
+		}
+		if index == 2 {
+			if err = s.BeginRecycleFinalization(t.Context(), entry.ChatID, entry.Token, RecycleDeleteNow, now); err != nil {
+				t.Fatal(err)
+			}
+			recordInventedNativeResults(t, s, entry)
+			finishRecycleMetadata(t, s, entry)
+		}
+	}
+	if head, err := s.RecipientHead(t.Context(), chats[0].ID); err != nil || head != chats[0].ID {
+		t.Fatal(head, err)
+	}
+	_, err := s.ContinueWorkspace(t.Context(), WorkspaceContinuationRequest{ChatID: chats[0].ID, Workspace: filepath.Join(t.TempDir(), "new-destination"), ExpectedGeneration: 1, ExpectedThrough: 1}, host)
+	if err != nil {
+		t.Fatal("reverted active head cannot continue while intermediate history remains restorable", err)
+	}
+}

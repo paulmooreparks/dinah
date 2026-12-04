@@ -1,6 +1,6 @@
 # Group window resolution
 
-This correction implements the group-window requirements from bus messages 2053, 2171, 2173 and 2176. The canonical architectural source remains [Architectural Principles](C:/Users/paul/OneDrive/Documents/Architectural%20Principles.md).
+This correction implements the group-window requirements from bus messages 2053, 2171, 2173 and 2176. The canonical architectural source remains [Architectural Principles](Architectural%20Principles.md).
 
 The current opener invents a room identity when an exact-name overview lookup misses. Restored windows bypass that opener and use their saved path directly. Both paths can then interpret an overview miss as deletion. These are independently confirmed defects. A read-only native capture on 31 October at 12:11 found Paul's current group window already keyed as `dinah-cleanup`. That observation does not establish its earlier key or explain his earlier false-deleted banner. His incident remains open until the affected path is reproduced or checked on the installed build.
 

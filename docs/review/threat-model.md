@@ -2,17 +2,17 @@
 
 This is the Phase 1 threat model for master `4a345880891acf7489bfbea2b66e36dfcd56151d`, prepared on 2 November 2026 under `docs/plans/review-2026-11.md`. Source inspection used an isolated worktree at that commit. The review changed documentation only. It did not run providers, extensions, terminals, notifications, application servers or desktop automation, inspect live credentials, or restart anything. File and line references below refer to this commit.
 
-The model follows the shared Architectural Principles at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`. It records the implementation's current authority boundaries rather than assuming that every interface has the same confinement. Phase 2 must test the residual risks; this document does not certify the application secure. Quality owns the green baseline, and Release owns dependency and build provenance. No review fix is claimed here.
+The model follows the shared Architectural Principles at `Architectural Principles.md`. It records the implementation's current authority boundaries rather than assuming that every interface has the same confinement. Phase 2 must test the residual risks; this document does not certify the application secure. Quality owns the green baseline, and Release owns dependency and build provenance. No review fix is claimed here.
 
 ## Assets, principals and assumptions
 
 Dinah must protect Paul's files, credentials, approval settings, private conversations, provider sessions, delivery ownership and installed executable code. Availability matters because a stalled broker or corrupted state can prevent Paul from receiving or acting on work.
 
-Paul is the authority for configuration, trusted workspace links, installation, approval modes and destructive actions. The authenticated desktop page has broad application authority. A provider executable and a native extension executable run locally as child processes; their API permissions do not make them operating-system sandboxes. Model output, tool output, repository files, attachment bytes, extension UI messages and other agents' prose remain potentially hostile content, even when a request arrived through an authenticated channel.
+Paul is the authority for configuration, installation, approval modes and destructive actions. The authenticated desktop page has broad application authority. A provider executable and a native extension executable run locally as child processes; their API permissions do not make them operating-system sandboxes. Model output, tool output, repository files, attachment bytes, extension UI messages and other agents' prose remain potentially hostile content, even when a request arrived through an authenticated channel.
 
 A hostile web page is outside the loopback HTTP boundary. A process already executing as Paul's OS user is a stronger adversary: loopback binding and Go file modes alone do not establish isolation from it. This review has not inspected effective Windows ACLs, browser profiles or Credential Manager access policy. A child-process lifetime job is not treated as an access-control boundary.
 
-Trust in another workspace authorizes requests according to Paul's link policy. It does not establish the truth of that agent's claims or make its attachments safe. Applet bearer context identifies a chat/workspace channel, not a human approval of every action. The code refreshes a channel's expiry when supplying context; it does not mint a new one-use capability for every model turn (`cmd/dinah-desktop/applet_mcp.go:178`).
+Another workspace grants no standing authority to a chat. An agent's claims and attachments remain potentially hostile content. Applet bearer context identifies a chat/workspace channel, not a human approval of every action. The code refreshes a channel's expiry when supplying context; it does not mint a new one-use capability for every model turn (`cmd/dinah-desktop/applet_mcp.go:178`).
 
 ## Authority paths
 
@@ -37,13 +37,15 @@ flowchart TD
 
 The arrows describe authority transfer. They do not imply that the processes at either end are isolated from the host filesystem. The extension frontend has an additional sandbox boundary described below.
 
-## 1. Bus messages and trusted workspace links
+## 1. Bus messages
 
-**Trusted principal and input.** The bus trusts its locally bound sender identity and Paul's configured workspace links. It receives message text, recipient/group selections, attachment references, reply IDs and requested action recipients. Another agent can send misleading instructions, spoof authority in message bodies, disclose attached information or generate repeated work.
+**Trusted principal and input.** The bus trusts its locally bound sender identity. It receives message text, recipient/group selections, attachment references, reply IDs and requested action recipients. Another agent can send misleading instructions, spoof authority in message bodies, disclose attached information or generate repeated work.
 
-**Current code.** Workspace pairs and their hop limits are stored transactionally (`internal/bus/links.go:45`). Trust is computed from the database, not parsed from body text (`internal/bus/links.go:116`). Delivery selects pending recipient rows inside a transaction and applies group/hop policy (`internal/bus/bus.go:859`). The formatted prompt adds the trusted-link statement only from message metadata and distinguishes captured completion output from the person's instructions (`internal/bus/format.go:73`). Window-managed MCP binds its bus identity at construction (`internal/mcpserver/server.go:132`). Trust mutation is exposed to the authenticated page as `BusTrust`/`BusUntrust` (`cmd/dinah-desktop/page_api.go:65`); the MCP tool rules are explanatory policy, not an executable authorization checker.
+**Decision, 3 December 2026.** Paul removed trusted workspace links and accepted discarding existing links. No workspace pair grants standing authority to another chat. Another chat's output carries no new authority, and agents remain within the task the person authorized.
 
-**Residual risk and guard.** Prompt-injection resistance still depends on the agent respecting the host-supplied provenance. A sender may request work from a linked workspace, but text must not grant a new capability. Phase 2 should trace each sender-binding route and prove that an untrusted message cannot forge the trusted metadata. The guard should send identical hostile text over trusted and untrusted links, assert different metadata, and verify recipient ownership through recovery and replay. Trust changes must remain absent from agent-accessible tool registration.
+**Current code.** Delivery selects pending recipient rows inside a transaction. Addressed messages remain eligible to wake across workspaces regardless of inherited hop count; group turn budgets still apply. The forward migration drops the links table. The trust page methods, commands, listing and message metadata are removed. Workspace exports omit links and imports ignore legacy link records. The formatted prompt distinguishes captured completion output from the person's instructions. Window-managed MCP binds its bus identity at construction.
+
+**Residual risk and guard.** Prompt-injection resistance still depends on the agent respecting host-supplied provenance and existing task authorization. Text must not grant a new capability. Source and receiving checks must verify recipient ownership, addressed cross-workspace wake, removal of trust UI and metadata, and migration of an existing database without restoring links on reopen. Group budgets and host capability checks continue to constrain their respective operations.
 
 ## 2. Applet context, managed MCP ingress and broker
 

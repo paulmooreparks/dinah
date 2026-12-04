@@ -28,6 +28,8 @@ type SavedChatInfo struct {
 }
 
 type SavedChatInventory struct {
+	After      string          `json:"after,omitempty"`
+	HasMore    bool            `json:"hasMore,omitempty"`
 	Generation string          `json:"generation"`
 	Chats      []SavedChatInfo `json:"chats"`
 	// identity is local query validation, separate from display freshness.
@@ -39,6 +41,9 @@ type SavedChatInventory struct {
 // SavedChats observes local ownership and already-present runtimes. Native
 // history discovery remains in the explicit session-list entry points.
 func (a *App) SavedChats() (SavedChatInventory, error) {
+	if a.foundation != nil {
+		return a.foundationSavedChats()
+	}
 	return a.savedChatsReadAgain(nil)
 }
 
@@ -449,6 +454,15 @@ func (a *App) inventoryBusTitles(saved Settings) (map[string]inventoryBusMetadat
 // savedChatIdentity validates the same ownership inputs as SavedChats without
 // rebuilding display rows, model names, activity timestamps or their JSON.
 func (a *App) savedChatIdentity() (string, error) {
+	if a.foundation != nil {
+		a.mu.Lock()
+		saved, err := a.metadataSettingsLocked()
+		a.mu.Unlock()
+		if err != nil {
+			return "", err
+		}
+		return foundationSnapshotIdentity(saved), nil
+	}
 	if err := a.captureRuntimeInventory(); err != nil {
 		return "", err
 	}

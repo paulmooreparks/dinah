@@ -1,6 +1,6 @@
 # Clean Up Chats
 
-The Clean Up Chats page follows the canonical Architectural Principles in `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`. The page opens from a visible button above the Chats list and from the Chat menu. Its workspace, agent program, age and closed-only filters are recorded in the workbench URL, so reopening an address restores the same view.
+The Clean Up Chats page follows the canonical Architectural Principles in `Architectural Principles.md`. The page opens from a visible button above the Chats list and from the Chat menu. Its workspace, agent program, age and closed-only filters are recorded in the workbench URL, so reopening an address restores the same view.
 
 The host supplies every locally known chat, including closed chats in other workspaces, with its title, workspace, agent program, last activity, message count and eligibility. The page does not open chats to collect metadata or infer permission to delete them. The page is stacked on Engine's contract commit `87d96344` and consumes the amended contract in `docs/design/chat-cleanup.md`.
 

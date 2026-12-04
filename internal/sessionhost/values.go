@@ -82,6 +82,7 @@ type Transcript struct {
 	Complete        bool                  `json:"complete"`
 	PendingHandoff  bool                  `json:"pendingHandoff,omitempty"`
 	Handoff         string                `json:"handoff,omitempty"`
+	HandoffResource *HistoryResource      `json:"handoffResource,omitempty"`
 	Summary         string                `json:"summary,omitempty"`
 	ParentHistory   []ConversationMessage `json:"parentHistory,omitempty"`
 	Unsupported     bool                  `json:"unsupported,omitempty"`

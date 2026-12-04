@@ -3,7 +3,30 @@
 (function () {
   'use strict';
 
-  function app() { return window.go?.main?.App; }
+  let startupApp = null, shellShown = false, releaseShell;
+  const shellShownPromise = new Promise(resolve => { releaseShell = resolve; });
+  const shellCalls = new Set(['ShellState', 'CompleteShellStartup', 'ReadUIState', 'SaveUIState', 'SaveUIStateChanges', 'ReadChatDirectory', 'ReportNativeStartup', 'Log', 'AckUIStateFlush', 'ReportWindowFocus']);
+  function app() {
+    const target = window.go?.main?.App;
+    if (!target || typeof target.ShellState !== 'function' || target === startupApp) return target;
+    startupApp = target;
+    Object.keys(target).forEach(name => {
+      const original = target[name];
+      if (typeof original !== 'function' || shellCalls.has(name)) return;
+      target[name] = function (...args) {
+        if (name === 'State' && !shellShown) return target.ShellState(...args);
+        if (shellShown) return original.apply(target, args);
+        return shellShownPromise.then(() => original.apply(target, args));
+      };
+    });
+    return target;
+  }
+  window.dinahShellStartup = {
+    active: () => !!startupApp,
+    afterPaint: () => shellShownPromise,
+    shown: () => { if (!shellShown) { shellShown = true; releaseShell(); } }
+  };
+  app();
   function message(error, style) {
     let text = String(error && error.message || error);
     if (style === 'raw') return text;

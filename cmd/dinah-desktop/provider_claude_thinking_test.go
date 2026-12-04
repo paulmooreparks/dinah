@@ -55,3 +55,22 @@ func TestClaudeSessionsAskForThinkingSummaries(t *testing.T) {
 		}
 	}
 }
+
+func TestClaudeConfiguredAttachmentUsesItsChosenModel(t *testing.T) {
+	a := &App{}
+	a.settings.ShowThinking = true
+	for _, tc := range []struct {
+		model string
+		want  bool
+	}{{"claude-haiku-4-5-20251001", false}, {"claude-sonnet-5-5-medium", true}} {
+		raw, _ := json.Marshal(tc.model)
+		params := a.configuredProviderSessionParams("claude", "C:/Fixture", nil, map[string]json.RawMessage{"model": raw})
+		encoded, err := json.Marshal(params)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(encoded), `"display":"summarized"`) != tc.want {
+			t.Fatalf("thinking configuration for %q: %s", tc.model, encoded)
+		}
+	}
+}

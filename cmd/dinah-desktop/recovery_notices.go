@@ -21,8 +21,19 @@ func (a *App) recoveryNotifications() ([]Notification, error) {
 		return nil, err
 	}
 	a.mu.Lock()
-	transfers := maps.Clone(a.settings.ChatTransfers)
-	titles := maps.Clone(a.settings.SessionTitles)
+	transfers := map[string]chatTransfer{}
+	titles := map[string]string{}
+	if a.foundation == nil {
+		transfers = maps.Clone(a.settings.ChatTransfers)
+		titles = maps.Clone(a.settings.SessionTitles)
+	}
+	if a.foundation != nil {
+		transfers = nil
+		titles = map[string]string{}
+		for _, record := range waiting {
+			titles[record.Lead] = a.chatTitleLocked(record.Lead)
+		}
+	}
 	a.mu.Unlock()
 	records, readErr := a.busCoordinator().WaitingFailures()
 	items := append(waiting, a.transferNotifications()...)

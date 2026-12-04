@@ -4,6 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"studio/internal/agents"
@@ -14,20 +15,28 @@ import (
 //go:embed conversation.go
 var ConversationSource []byte
 
-// Identity is copied during construction. ID, Provider and Cwd remain fixed.
-type Identity struct{ ID, Provider, Cwd, Title, UpdatedAt string }
+// Identity is copied during construction. ID and Cwd remain fixed; an active
+// native attachment supplies the current provider and transport address.
+type Identity struct{ ID, NativeID, ProviderSessionID, Provider, Cwd, Title, UpdatedAt string }
 
 // Conversation owns one stable mutex and all live conversation state. It must
 // never be copied. History operations require the host transcript mutex.
 type Conversation struct {
-	mu            sync.Mutex
-	configuration sync.Mutex
-	identity      Identity
-	turns         *Turns
-	details       *Details
-	activity      *Activity
-	history       History
-	residency     historyResidency
+	mu                   sync.Mutex
+	configuration        sync.Mutex
+	pendingOptions       map[string]pendingOption
+	binding              sync.RWMutex
+	attachment           atomic.Pointer[NativeAttachment]
+	providerRuns         int
+	providerRunsDone     chan struct{}
+	identity             Identity
+	turns                *Turns
+	details              *Details
+	activity             *Activity
+	history              History
+	residency            historyResidency
+	foundationCapture    *FoundationCapture
+	foundationGeneration int64
 	// resumed is set once for a chat reopened with session/resume.
 	resumed bool
 	// replayToPage says the page draws this chat's replay as it arrives,
@@ -47,8 +56,10 @@ type Conversation struct {
 	lead *LeadRef
 	// state is the chat's life, window and execution state, and team the counts of the members it leads, as the
 	// window last worked them out (chat_state.go in the window); both are nil until it has.
-	state *ChatState
-	team  *StateCounts
+	state        *ChatState
+	stateStatus  statusStamp
+	statusPrompt *promptStatus
+	team         *StateCounts
 	// log is the chat's numbered events (chat_events.go). Its mutex is a
 	// leaf, which may be taken under mu.
 	log *chatLog
@@ -69,10 +80,30 @@ func NewConversation(identity Identity, initial InitialActivity, replay, restore
 	c.details.SetRestoringLocked(restore)
 	return c
 }
-func (c *Conversation) ID() string       { return c.identity.ID }
-func (c *Conversation) Provider() string { return c.identity.Provider }
-func (c *Conversation) Cwd() string      { return c.identity.Cwd }
-func (c *Conversation) Title() string    { c.mu.Lock(); defer c.mu.Unlock(); return c.identity.Title }
+func (c *Conversation) NativeID() string {
+	if current := c.attachment.Load(); current != nil {
+		return current.NativeID
+	}
+	if c.identity.NativeID != "" {
+		return c.identity.NativeID
+	}
+	return c.identity.ID
+}
+func (c *Conversation) ProviderSessionID() string {
+	if current := c.attachment.Load(); current != nil {
+		return current.ProviderSessionID
+	}
+	return c.identity.ProviderSessionID
+}
+func (c *Conversation) ID() string { return c.identity.ID }
+func (c *Conversation) Provider() string {
+	if current := c.attachment.Load(); current != nil {
+		return current.Provider
+	}
+	return c.identity.Provider
+}
+func (c *Conversation) Cwd() string   { return c.identity.Cwd }
+func (c *Conversation) Title() string { c.mu.Lock(); defer c.mu.Unlock(); return c.identity.Title }
 func (c *Conversation) UpdatedAt() string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -103,7 +134,14 @@ func LatestActivity(current, incoming string) string {
 }
 
 func (c *Conversation) WithReply(ctx context.Context, p Prompt) Prompt {
-	return p.WithReply(ctx, &c.mu)
+	p = p.WithReply(ctx, &c.mu)
+	c.mu.Lock()
+	capture, generation, identity, session := c.foundationCapture, c.foundationGeneration, c.identity, c.ProviderSessionID()
+	c.mu.Unlock()
+	if capture != nil {
+		p.reply.stored = newFoundationReply(capture.Store, identity.ID, session, generation, ctx)
+	}
+	return p
 }
 
 // Clock is called under the conversation mutex. It must not re-enter the
@@ -201,6 +239,9 @@ type Info struct {
 	// is given, by event or by call (state_events.go). Info leaves them empty.
 	StateGen string `json:"stateGen,omitempty"`
 	StateVer uint64 `json:"stateVer,omitempty"`
+	// StateEpoch orders replacement owners within the desktop process/page
+	// lifetime. Current-attachment validation still governs publication.
+	StateEpoch string `json:"stateEpoch,omitempty"`
 	// Resumed is true when the chat was reopened with session/resume, so no
 	// history was replayed and its saved copy is all it has of earlier turns
 	// (docs/plans/session-resume.md).
@@ -246,6 +287,7 @@ func (c *Conversation) SetState(st *ChatState, team *StateCounts) bool {
 		return false
 	}
 	c.state, c.team = copyState(st), copyCounts(team)
+	c.stateStatus = c.statusStampLocked()
 	return true
 }
 
@@ -268,7 +310,7 @@ func (c *Conversation) SetLead(l *LeadRef) bool {
 func (c *Conversation) Info() Info {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.infoLocked()
+	return c.displayInfoLocked()
 }
 func (c *Conversation) infoLocked() Info {
 	provider := profile.ProviderOrLegacy(c.Provider())

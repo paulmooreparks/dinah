@@ -1,6 +1,6 @@
 # Browser session lifetime and revocation
 
-Paul approved TM-03 in message 3327. This contract was recorded before implementation, whose source work followed BL-04's passing local recovery checks. The candidate is on rewritten history. The [Architectural Principles](C:/Users/paul/OneDrive/Documents/Architectural%20Principles.md) apply.
+Paul approved TM-03 in message 3327. This contract was recorded before implementation, whose source work followed BL-04's passing local recovery checks. The candidate is on rewritten history. The [Architectural Principles](Architectural%20Principles.md) apply.
 
 Browser sessions retain their issue time and last successful use. A token expires when either 30 days have elapsed since its last use or 90 days have elapsed since issue. Expiry boundaries are inclusive. Successful authenticated use advances last use at most once per hour and never changes issue time. The stored activity can therefore lag actual use by less than one hour. A future last-used time is treated as the current time after a backward clock correction, while the absolute deadline still comes from the original issue time. Invalid timestamp syntax or database failures deny access.
 

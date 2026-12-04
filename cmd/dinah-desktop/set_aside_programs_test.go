@@ -15,11 +15,11 @@ import (
 
 func TestSetAsideProgramsFollowTheProductProfile(t *testing.T) {
 	p := profile.Profile{
-		CommandProgram: "command", WindowProgram: "window",
+		CommandProgram: "command", WindowProgram: "window", RelayProgram: "relay",
 		ToolServers:     []profile.ToolServer{{Program: "tools"}},
 		ProgramCommands: []profile.ProgramCommand{{Program: "tools"}},
 	}
-	if got := setAsideProgramNames(p); !reflect.DeepEqual(got, []string{"command", "window", "tools", "tools"}) {
+	if got := setAsideProgramNames(p); !reflect.DeepEqual(got, []string{"command", "window", "relay", "tools", "tools"}) {
 		t.Fatalf("program names: %v", got)
 	}
 	if pageMethods["ListSetAsidePrograms"] != pageQuery || pageMethods["RemoveSetAsidePrograms"] != pageWork {
@@ -113,5 +113,22 @@ func TestSweepCoversTheDocumentApplications(t *testing.T) {
 	}
 	if note, err := sweepSetAside(); err != nil || note != "" {
 		t.Fatalf("a second sweep said %q, %v", note, err)
+	}
+}
+
+func TestSetAsidePageKeepsRelayFallback(t *testing.T) {
+	bin := t.TempDir()
+	t.Setenv(programs.FolderVar(profile.Current()), bin)
+	name := programs.FileName(profile.Current().RelayProgram) + ".old-20261114120000000"
+	if err := os.WriteFile(filepath.Join(bin, name), []byte("previous relay"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	listed, err := (&App{}).ListSetAsidePrograms()
+	if err != nil || len(listed.Items) != 1 || listed.Items[0].Name != name || !listed.Items[0].Fallback {
+		t.Fatalf("relay fallback: %+v, %v", listed, err)
+	}
+	result, err := (&App{}).RemoveSetAsidePrograms(programs.RemoveSetAsideInput{IDs: []string{listed.Items[0].ID}})
+	if err != nil || len(result.Items) != 1 || result.Items[0].ReasonCode != "fallback" {
+		t.Fatalf("relay fallback removal: %+v, %v", result, err)
 	}
 }

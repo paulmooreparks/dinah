@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"strings"
 
+	"studio/internal/appletcontext"
 	"studio/internal/bus"
 	"studio/internal/sessionhost"
 )
@@ -58,6 +60,18 @@ func replayRepresented(saved, replayed []ConversationMessage) bool {
 	return sessionhost.ReplayRepresented(saved, replayed)
 }
 
+// newVisibleConversationText retains enough raw overlap for every bounded
+// context and hook marker recognized by visibleConversationText.
+func newVisibleConversationText() *sessionhost.VisibleTextStream {
+	return &sessionhost.VisibleTextStream{
+		Filter:            visibleConversationText,
+		Overlap:           appletcontext.MaxTokenBytes,
+		Prefixes:          []string{appletcontext.Prefix, "[Dinah chat: ", "[Dinah turn: ", appletContextHeading, continuationContextHeading},
+		Stops:             []string{appletContextHeading, continuationContextHeading},
+		CompositePrefixes: []string{"[Dinah chat: ", "[Dinah turn: "},
+	}
+}
+
 func visibleConversationText(text string) string {
 	for _, marker := range []string{appletContextHeading, continuationContextHeading} {
 		if at := strings.Index(text, marker); at >= 0 {
@@ -81,6 +95,9 @@ func continuationContext(history []ConversationMessage, budget int) (string, int
 }
 
 func (a *App) PreviewSessionContinuation(id, provider string) (SessionContinuationPreview, error) {
+	if a.foundation != nil {
+		return a.foundationSwitchPreview(id, provider)
+	}
 	p, err := a.continuations().PreviewSession(id, provider)
 	if warning := a.transferWarning(id); warning != "" {
 		p.Warnings = append(p.Warnings, warning)
@@ -89,6 +106,9 @@ func (a *App) PreviewSessionContinuation(id, provider string) (SessionContinuati
 }
 
 func (a *App) ContinueSessionWithProvider(id, provider, revision string) (SessionContinuationResult, error) {
+	if a.foundation != nil {
+		return a.foundationContinue(id, provider, revision)
+	}
 	return a.continuations().ContinueSession(id, provider, revision)
 }
 
@@ -103,6 +123,9 @@ func (a *App) PreviewSessionWorkspaceMove(id, workspace string) (SessionContinua
 // there with the same provider. The old chat stays where it was, linked to the new
 // one, and when the move fails it is as it was.
 func (a *App) ContinueSessionInWorkspace(id, workspace, revision string) (SessionContinuationResult, error) {
+	if a.foundation != nil {
+		return SessionContinuationResult{}, errors.New("continuation is unavailable for fresh chats")
+	}
 	return a.continuations().ContinueInWorkspace(id, workspace, revision)
 }
 
@@ -118,6 +141,9 @@ func (a *App) DismissSwitchFailure(id string) error {
 }
 
 func (a *App) SessionContinuation(id string) (SessionContinuationView, error) {
+	if a.foundation != nil {
+		return SessionContinuationView{}, nil
+	}
 	return a.continuations().View(id)
 }
 
@@ -130,6 +156,9 @@ type SavedConversationView = sessionhost.SavedConversationView
 
 // SavedConversation is the saved copy of a chat.
 func (a *App) SavedConversation(id string) SavedConversationView {
+	if a.foundation != nil {
+		return SavedConversationView{}
+	}
 	return a.continuations().Saved(id)
 }
 
@@ -166,6 +195,10 @@ func conversationAppletInvocations(workspace, id string) ([]AppletInvocation, er
 }
 
 func (a *App) ResolveSessionContinuation(id string) (string, error) {
+	if a.foundation != nil {
+		_, err := a.foundation.Chat(context.Background(), id)
+		return id, err
+	}
 	if a.removedChat(id) {
 		return "", errors.New("this chat was removed")
 	}

@@ -40,8 +40,9 @@ type History struct {
 
 	// tools are the first rows of the tool calls recorded in each transcript
 	// the history writes to, by call (RecordToolLocked).
-	tools    map[*Transcript]map[string]*toolRow
-	messages map[*Transcript]map[messageKey]*messageRow
+	tools          map[*Transcript]map[string]*toolRow
+	messages       map[*Transcript]map[messageKey]*messageRow
+	deliveryLookup *replayDeliveryLookup
 }
 
 // write writes the transcript file and notes where the chat's log was.
@@ -124,51 +125,6 @@ func ReplayRepresented(saved, replayed []ConversationMessage) bool {
 	return ok
 }
 
-// firstUnrepresented returns the first replayed message that the saved
-// messages do not hold in order, and false, or true when they hold them all.
-func firstUnrepresented(saved, replayed []ConversationMessage) (ConversationMessage, bool) {
-	normalize := func(messages []ConversationMessage) []ConversationMessage {
-		var out []ConversationMessage
-		for _, m := range messages {
-			if m.Role == deliveredRole {
-				prompt, ok := promptPart(m)
-				if !ok {
-					continue
-				}
-				m = ConversationMessage{Role: "you", Text: prompt}
-			}
-			if m.Role != "you" && m.Role != "agent" && m.Role != "tool" {
-				continue
-			}
-			last := len(out) - 1
-			if last >= 0 && out[last].Role == m.Role && m.Role != "tool" {
-				separator := ""
-				if m.Role == "you" {
-					separator = "\n\n"
-				}
-				out[last].Text += separator + m.Text
-			} else {
-				out = append(out, m)
-			}
-		}
-		for i := range out {
-			out[i].Text = strings.Join(strings.Fields(out[i].Text), " ")
-		}
-		return out
-	}
-	before, after := normalize(saved), normalize(replayed)
-	at := 0
-	for _, m := range before {
-		if at < len(after) && m.Role == after[at].Role && m.Text == after[at].Text {
-			at++
-		}
-	}
-	if at < len(after) {
-		return after[at], false
-	}
-	return ConversationMessage{}, true
-}
-
 // heldText joins the text of held user updates, or reports false when one
 // of them is neither text nor an image, or none is text. An image is passed
 // over, since a delivery gives the person's pictures as image blocks after
@@ -196,38 +152,6 @@ func heldText(held []json.RawMessage) (string, bool) {
 	return strings.Join(parts, "\n\n"), len(parts) > 0
 }
 
-// deliveredGroup finds the run of the person's words and deliveries in the
-// saved messages whose prompt text is text, among the runs that hold a
-// delivery, compared as the replay check compares messages (words, not
-// spacing).
-func deliveredGroup(saved []ConversationMessage, text string) []ConversationMessage {
-	want := strings.Join(strings.Fields(text), " ")
-	for i := 0; i < len(saved); {
-		if saved[i].Role != "you" && saved[i].Role != deliveredRole {
-			i++
-			continue
-		}
-		j := i
-		for j < len(saved) && (saved[j].Role == "you" || saved[j].Role == deliveredRole) {
-			j++
-		}
-		group := saved[i:j]
-		i = j
-		var parts []string
-		delivered := false
-		for _, m := range group {
-			if t, ok := promptPart(m); ok {
-				parts = append(parts, t)
-				delivered = delivered || m.Role == deliveredRole
-			}
-		}
-		if delivered && strings.Join(strings.Fields(strings.Join(parts, "\n\n")), " ") == want {
-			return group
-		}
-	}
-	return nil
-}
-
 // promptPart is what a saved message contributed to the text of the prompt
 // the agent was given: the person's words, or a delivery's prompt on its
 // first entry. The other entries of a delivery contributed nothing more.
@@ -244,6 +168,7 @@ func promptPart(m ConversationMessage) (string, bool) {
 }
 
 func (h *History) InitializeLocked(dir, id, provider, workspace string, replay bool) {
+	h.deliveryLookup = nil
 	h.retiredTools = nil
 	h.genericTools = nil
 	h.dirty = true
@@ -254,6 +179,7 @@ func (h *History) InitializeLocked(dir, id, provider, workspace string, replay b
 		tr.ParentSessionID, tr.PendingHandoff = old.ParentSessionID, old.PendingHandoff
 		tr.Handoff, tr.ParentHistory = old.Handoff, old.ParentHistory
 		tr.Summary = old.Summary
+		tr.HandoffResource = old.HandoffResource
 		tr.Unsupported = old.Unsupported
 		tr.CaptureError = old.CaptureError
 		tr.Deleted = old.Deleted
@@ -283,6 +209,7 @@ func (h *History) InitializeLocked(dir, id, provider, workspace string, replay b
 // consistent with is the new log's, which is 0
 // (docs/plans/session-resume.md).
 func (h *History) ResumeLocked(dir, id, provider, workspace string) string {
+	h.deliveryLookup = nil
 	h.retiredTools = nil
 	h.genericTools = nil
 	h.dirty = true
@@ -325,6 +252,17 @@ func (h *History) PrepareReplayLocked() (ConversationMessage, bool) {
 	return copyMessages([]ConversationMessage{m})[0], !represented
 }
 func (h *History) FinishReplayLocked(dir string, succeeded bool) {
+	h.finishReplayLocked(dir, succeeded, false, false)
+}
+
+// FinishPreparedReplayLocked consumes a comparison made by PrepareReplayLocked
+// under the same uninterrupted history lock. No result survives that lock hold.
+func (h *History) FinishPreparedReplayLocked(dir string, succeeded, replace bool) {
+	h.finishReplayLocked(dir, succeeded, true, replace)
+}
+
+func (h *History) finishReplayLocked(dir string, succeeded, prepared, replace bool) {
+	defer func() { h.deliveryLookup = nil }()
 	defer h.retireFinishedTools()
 	h.dirty = true
 	// Rebuild only from retained rows after replay. Partial raw accumulators and
@@ -351,7 +289,7 @@ func (h *History) FinishReplayLocked(dir string, succeeded bool) {
 	if h.saved.CaptureError == OutsideHistory {
 		h.saved.CaptureError = ""
 	}
-	if h.replay != nil && h.replay != h.saved && !ReplayRepresented(h.saved.Messages, h.replay.Messages) {
+	if h.replay != nil && h.replay != h.saved && ((!prepared && !ReplayRepresented(h.saved.Messages, h.replay.Messages)) || (prepared && replace)) {
 		// The replay becomes the saved copy, so the chat reopens from it next
 		// time and a handoff leaves out nothing the agent has. Turns the agent
 		// compacted away, which the old copy still held, go with the old copy.
@@ -429,15 +367,16 @@ type toolRow struct {
 	outputBytes   int
 	contentParts  int
 	// shared says content[0] may point into a row text (shareContent).
-	shared   bool
-	finished bool
+	shared        bool
+	finished      bool
+	visibleStream *VisibleTextStream
 }
 
 // RecordSnapshotToolLocked keeps one row per call. The local Codex adapter
 // emits raw output deltas and replaces them with an authoritative item result
 // at completion or replay (codexagent/events.go). Partial output is bounded
 // while its byte count preserves the usual truncation disclosure.
-func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snapshot bool, title, status string, content []string, unsupported bool, visible func(string) string) {
+func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snapshot bool, title, status string, content []string, unsupported bool, visible func(string) string, newVisible ...func() *VisibleTextStream) {
 	h.dirty = true
 	tr := h.saved
 	if replay && h.replay != nil {
@@ -473,6 +412,10 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 	}
 	if snapshot {
 		r.content[0], r.outputBytes = "", 0
+		r.visibleStream = nil
+	}
+	if r.visibleStream == nil && len(newVisible) > 0 && newVisible[0] != nil {
+		r.visibleStream = newVisible[0]()
 	}
 	output := strings.Join(content, "\n")
 	if snapshot {
@@ -484,16 +427,27 @@ func (h *History) RecordSnapshotToolLocked(replay bool, id, callID string, snaps
 		room = len(output)
 	}
 	r.content[0] += strings.Clone(output[:room])
-	text := r.text()
-	if r.outputBytes == 0 {
-		view := *r
-		view.content = nil
-		text = view.text()
+	var text string
+	if r.visibleStream != nil {
+		header := *r
+		header.content = nil
+		text = visible(header.text())
+		if r.outputBytes != 0 {
+			if text != "" {
+				text += "\n"
+			}
+			text += r.visibleStream.Apply(r.content[0])
+		}
+	} else {
+		// Hosts without a streaming filter retain the complete-filter contract.
+		text = r.text()
+		if r.outputBytes == 0 {
+			view := *r
+			view.content = nil
+			text = view.text()
+		}
+		text = visible(text)
 	}
-	// Deltas can split a private token anywhere. Keep only a bounded raw
-	// prefix in memory, and redact the reconstructed row before saving it.
-	// Redacting fragments separately cannot protect an interrupted call.
-	text = visible(text)
 	// text includes the title and status; account for those bytes when
 	// computing the same cut that RecordMessageLocked applies to replay.
 	total := len(text) + r.outputBytes - len(r.content[0])
@@ -728,7 +682,7 @@ func (h *History) RestoreDeliveryLocked(id string, held []json.RawMessage, start
 	saved, replay := h.saved, h.replay
 	if saved != nil && replay != nil && saved != replay && start <= len(replay.Messages) {
 		if text, ok := heldText(held); ok {
-			if group := deliveredGroup(saved.Messages, text); group != nil {
+			if group := h.replayDeliveredGroup(text); group != nil {
 				kept := make([]ConversationMessage, len(group))
 				out = make([]json.RawMessage, 0, len(group))
 				for i, m := range group {
@@ -749,8 +703,16 @@ func (h *History) RestoreDeliveryLocked(id string, held []json.RawMessage, start
 					data, _ := json.Marshal(u)
 					out = append(out, data)
 				}
-				replay.Messages = append(replay.Messages[:start:start], kept...)
-				delete(h.messages, replay)
+				// Only this held suffix is replaced. Prefix row identities and
+				// their cache entries keep their positions.
+				rows := h.messages[replay]
+				for _, old := range replay.Messages[start:] {
+					if old.Role == "agent" && old.TurnID != "" && old.ItemID != "" {
+						delete(rows, messageKey{old.TurnID, old.ItemID})
+					}
+				}
+				clear(replay.Messages[start:])
+				replay.Messages = append(replay.Messages[:start], kept...)
 			}
 		}
 	}
@@ -761,6 +723,7 @@ func copyTranscript(in *Transcript) *Transcript {
 		return nil
 	}
 	out := *in
+	out.HandoffResource = copyHistoryResource(in.HandoffResource)
 	out.Messages = copyMessages(in.Messages)
 	out.ParentHistory = copyMessages(in.ParentHistory)
 	return &out
@@ -774,6 +737,7 @@ func (h *History) ReplayLengthLocked() int {
 	return len(h.replay.Messages)
 }
 func (h *History) RestoreSavedLocked(tr *Transcript) {
+	h.deliveryLookup = nil
 	h.retiredTools = nil
 	h.genericTools = nil
 	h.dirty = true
@@ -781,6 +745,7 @@ func (h *History) RestoreSavedLocked(tr *Transcript) {
 	h.messages = nil
 }
 func (h *History) ReplaceDeletedLocked(tr *Transcript) {
+	h.deliveryLookup = nil
 	h.retiredTools = nil
 	h.genericTools = nil
 	h.dirty = true
@@ -863,7 +828,8 @@ func (h *History) RecordDeliveredLocked(id, prompt string, entries []Conversatio
 	}
 }
 
-func (h *History) BeginHandoffLocked(dir, parent, parentWorkspace, context, summary string, history []ConversationMessage) error {
+func (h *History) BeginHandoffLocked(dir, parent, parentWorkspace, context, summary string, history []ConversationMessage, resource ...*HistoryResource) error {
+	h.deliveryLookup = nil
 	h.dirty = true
 	if h.saved == nil || h.err != nil {
 		return errors.New("the new chat history could not be saved")
@@ -874,6 +840,18 @@ func (h *History) BeginHandoffLocked(dir, parent, parentWorkspace, context, summ
 		h.saved.ParentWorkspace = parentWorkspace
 	}
 	h.saved.Handoff, h.saved.Summary = context, summary
+	if len(resource) != 0 {
+		h.saved.HandoffResource = copyHistoryResource(resource[0])
+	}
 	h.saved.ParentHistory = copyMessages(history)
+	return h.write(dir, h.saved)
+}
+
+func (h *History) setHandoffResourceLocked(dir, brief string, resource *HistoryResource) error {
+	if h.saved == nil || h.err != nil {
+		return errors.New("the saved provider handoff is unavailable")
+	}
+	h.saved.Handoff, h.saved.HandoffResource = brief, copyHistoryResource(resource)
+	h.dirty = true
 	return h.write(dir, h.saved)
 }

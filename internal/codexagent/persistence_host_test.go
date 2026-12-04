@@ -73,7 +73,7 @@ func TestPersistenceReceiptPreservesHostContinuationAndRecoveryTransactions(t *t
 						return persistenceChannel{&bound}, nil, nil
 					},
 					ManagedServers: func() ([]any, error) { return nil, nil },
-					AdoptBusServer: func(id, _ string, servers []any) ([]any, error) {
+					AdoptBusServer: func(_ sessionhost.ChannelCapability, id, _ string, servers []any) ([]any, error) {
 						if id != "team-member-window" {
 							t.Fatal("lost adopted identity")
 						}

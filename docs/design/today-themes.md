@@ -8,7 +8,7 @@ The suite captures text and then the same geometry with text fill hidden. It ide
 
 The pilot exposed the translucent focus glow on today's controls. The new styles add a two-pixel solid accent outline with an offset; outlines reserve no layout space. The styles use PUDL's accent, danger and spacing tokens. Existing status lines gain an information mask, and failed status lines gain the warning mask and danger token. Decisions' structured rejection state selects that warning treatment, and a failed read-only lookup does the same. The rendered words and operations stay with their existing owners.
 
-The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+The architectural principles remain at Architectural Principles.md.
 
 ## Running the checks
 

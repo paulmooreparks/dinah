@@ -17,10 +17,11 @@ const antigravityID = "antigravity"
 
 func init() {
 	registerProviderModule(antigravityID, providerModule{
-		Info:       antigravityInfoOf,
-		Adapter:    antigravityAdapter,
-		Judge:      acpJudgeModule(),
-		SignInHelp: "Antigravity signs in through its own command line. Run agy in a terminal and sign in there. This notice goes away when Antigravity next answers.",
+		HandoffReadUnattended: func(s Settings) bool { return s.Approvals == ApprovalsAll },
+		Info:                  antigravityInfoOf,
+		Adapter:               antigravityAdapter,
+		Judge:                 acpJudgeModule(),
+		SignInHelp:            "Antigravity signs in through its own command line. Run agy in a terminal and sign in there. This notice goes away when Antigravity next answers.",
 		SignIn: func(*App) error {
 			return errors.New(product.Name + " does not sign you in to Antigravity itself. Run agy in a terminal and sign in there")
 		},

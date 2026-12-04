@@ -186,9 +186,23 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 		if chat == "" {
 			continue
 		}
-		paths[chat] = w.WorkspacePath
+		if a.host.DeliveryHeld != nil && a.host.DeliveryHeld(chat, w.Session) {
+			continue
+		}
+		if a.host.WakeAttempts != nil && a.host.WakeAttempts.DeliveryHeld(chat, w.Session) {
+			continue
+		}
 		a.mu.Lock()
-		decision, connect := a.runtime.ConsiderWakeLocked(chat, w.WorkspacePath, w.Newest, a.host.HiddenLocked(chat), now)
+		hidden := a.host.HiddenLocked(chat)
+		open := false
+		if current := a.runtime.ConversationLocked(chat); current != nil {
+			state := current.State()
+			open = state.Open && !state.Parked
+		}
+		if !hidden && !open {
+			paths[chat] = w.WorkspacePath
+		}
+		decision, connect := a.runtime.ConsiderWakeLocked(chat, w.WorkspacePath, w.Newest, hidden, now)
 		if connect {
 			reconnect = append(reconnect, bus.Wake{Session: decision.Chat, WorkspacePath: decision.Path})
 		}

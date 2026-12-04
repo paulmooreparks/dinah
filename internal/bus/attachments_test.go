@@ -32,7 +32,7 @@ func TestThePersonsFilesAreKeptAndReachTheGroup(t *testing.T) {
 	notes := []byte("the notes")
 	m, err := b.SendFiles(ctx, "#"+g.Title, "Have a look.", []PersonFile{
 		{Name: "shot.png", Mime: "image/png", Data: png},
-		{Name: `C:\Users\paul\notes:draft?.md`, Data: notes},
+		{Name: `C:\Users\example\notes:draft?.md`, Data: notes},
 		{Name: "shot.png", Data: png},
 	}, 0, []string{"Docs Pass"})
 	if err != nil {

@@ -233,7 +233,7 @@ func TestRooms(t *testing.T) {
 	}
 }
 
-func TestDoorbellStopsAfterThreeHops(t *testing.T) {
+func TestDoorbellKeepsExplicitActionsBeyondLegacyHops(t *testing.T) {
 	ctx := context.Background()
 	b, root := open(t)
 	a, _ := b.RegisterSession(ctx, "s-a", workspace(t, root, "alpha"), "")
@@ -247,7 +247,7 @@ func TestDoorbellStopsAfterThreeHops(t *testing.T) {
 	// Each side reads what it was sent and answers, without Paul.
 	turn := []Session{a, c}
 	to := []string{"gamma", "alpha"}
-	for hop := 1; hop <= MaxHops+1; hop++ {
+	for hop := 1; hop <= 3+1; hop++ {
 		me := turn[(hop-1)%2]
 		if _, _, err := b.Deliver(ctx, me.ID, "PostToolUse"); err != nil {
 			t.Fatal(err)
@@ -256,18 +256,18 @@ func TestDoorbellStopsAfterThreeHops(t *testing.T) {
 			t.Fatal(err)
 		}
 		n, _, _ := b.Doorbell(ctx, turn[hop%2].ID)
-		if want := hop <= MaxHops; (n == 1) != want {
-			t.Fatalf("hop %d: doorbell rang for %d, want ringing %v", hop, n, want)
+		if n != 1 {
+			t.Fatalf("explicit action at hop %d rang for %d", hop, n)
 		}
 	}
-	// An independently running turn can read held traffic without resetting hops.
-	last := turn[(MaxHops+1)%2]
+	// An independent turn does not make later explicit actions ineligible.
+	last := turn[(3+1)%2]
 	b.Deliver(ctx, last.ID, "PostToolUse")
 	if _, err := b.Send(ctx, Sender{Session: &last}, "gamma", "still talking", nil, 0); err != nil {
 		t.Fatal(err)
 	}
-	if n, _, _ := b.Doorbell(ctx, c.ID); n != 0 {
-		t.Fatalf("a doorbell turn reset the hop count: rang for %d", n)
+	if n, _, _ := b.Doorbell(ctx, c.ID); n != 1 {
+		t.Fatalf("an explicit action was suppressed after an independent turn: %d", n)
 	}
 	b.Deliver(ctx, c.ID, "PostToolUse")
 	// Paul speaking in the window starts the count again.

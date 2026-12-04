@@ -91,3 +91,35 @@ func TestSamplingRequiresOptIn(t *testing.T) {
 		t.Fatalf("disabled collection changed sampling: %+v", got)
 	}
 }
+
+func TestHeapSampleIndexChangesRanking(t *testing.T) {
+	p := &profile.Profile{
+		SampleType: []*profile.ValueType{{Type: "alloc_space", Unit: "bytes"}, {Type: "inuse_space", Unit: "bytes"}},
+		Sample: []*profile.Sample{
+			{Value: []int64{1000, 1}, Location: []*profile.Location{{Line: []profile.Line{{Function: &profile.Function{Name: "fixture.alloc"}}}}}},
+			{Value: []int64{10, 100}, Location: []*profile.Location{{Line: []profile.Line{{Function: &profile.Function{Name: "fixture.live"}}}}}},
+		},
+	}
+	for _, tc := range []struct{ input, want string }{{"", "fixture.live"}, {"inuse", "fixture.live"}, {"alloc", "fixture.alloc"}} {
+		rank, ok := heapRank(tc.input)
+		if !ok {
+			t.Fatal(tc.input)
+		}
+		got := summarize(context.Background(), p, 1, rank)
+		if got.State != "measured" || len(got.Top) != 1 || got.Top[0].Stack[0].Function != tc.want || !got.Truncated {
+			t.Fatalf("%q: %+v", tc.input, got)
+		}
+		if got.Totals[0].Value != 1010 || got.Totals[1].Value != 101 {
+			t.Fatalf("ranking changed totals: %+v", got.Totals)
+		}
+	}
+	if got := summarize(context.Background(), p, 1, "missing"); got.Reason != "sample_index_unavailable" {
+		t.Fatal(got)
+	}
+	if got := ReadWithSampleIndex(context.Background(), 1, "invalid"); got.Heap.Reason != "invalid_sample_index" {
+		t.Fatal(got)
+	}
+	if got := CaptureWithSampleIndex(context.Background(), 1, 10, "invalid"); got.Heap.Reason != "invalid_sample_index" {
+		t.Fatal(got)
+	}
+}

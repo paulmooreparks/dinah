@@ -1,6 +1,6 @@
 # Typed task questions
 
-Team Lead approved this generic extension in messages 9665 and 9745. Engine owns the host branch from a3826b6b. Existing single-option questions and their trusted Answer(key, optionID) path retain their representations and results. This contract adds text and multiple-selection questions for registered task consumers, including Flow. The Architectural Principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+Team Lead approved this generic extension in messages 9665 and 9745. Engine owns the host branch from a3826b6b. Existing single-option questions and their trusted Answer(key, optionID) path retain their representations and results. This contract adds text and multiple-selection questions for registered task consumers, including Flow. The Architectural Principles remain at Architectural Principles.md.
 
 ## Question and answer contract
 

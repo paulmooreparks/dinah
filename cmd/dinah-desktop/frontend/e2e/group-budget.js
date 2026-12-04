@@ -44,7 +44,7 @@ const { launch } = require('./lib/page');
     const counted = await open('counted-group');
     ok('a group with a budget shows the turns left', (await counted.locator('[data-group-budget]').innerText()) === '3 turns left before the group waits for you', await counted.locator('[data-group-budget]').innerText());
     const spent = await open('spent-group');
-    ok('a spent budget says so and what starts it again', /spent/i.test(await spent.locator('[data-group-budget]').innerText()) && /next message starts it again/.test(await spent.locator('[data-group-budget]').innerText()));
+    ok('a spent budget says so and what starts it again', /spent/i.test(await spent.locator('[data-group-budget]').innerText()) && /next explicit request starts it again/.test(await spent.locator('[data-group-budget]').innerText()));
     ok('and is marked as a warning, not by colour alone', await spent.locator('[data-group-budget="spent"].warn').count() === 1);
 
     // The control: Unlimited first, then a count.

@@ -58,6 +58,9 @@ func (a *App) cleanupRowFor(id string) (ChatCleanupListing, error) {
 // when stages is set (savedChatsWithStages). The page's listing never does.
 // With only set, the one row built is that of the chat the session is in.
 func (a *App) listChatCleanupWithStages(afterInventory func(), stages bool, only string) (ChatCleanupListing, error) {
+	if a.foundation != nil {
+		return a.foundationCleanupListing(only)
+	}
 	inventory, err := a.savedChatsWithStages(nil, stages)
 	if err != nil {
 		return ChatCleanupListing{}, err

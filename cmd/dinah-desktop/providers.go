@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"path/filepath"
@@ -154,8 +156,16 @@ func providerForSession(id string) string {
 }
 
 func (a *App) savedSessionProvider(id string) (string, error) {
+	if a.foundation != nil {
+		c, err := a.foundation.Chat(context.Background(), id)
+		if err != nil {
+			return "", err
+		}
+		p, err := a.foundation.Session(context.Background(), c.ActiveSessionID)
+		return p.Provider, err
+	}
 	a.mu.Lock()
-	provider := a.settings.SessionProviders[id]
+	provider := a.chatProviderLocked(id)
 	a.mu.Unlock()
 	if provider == "" {
 		return providerForSession(id), nil
@@ -203,9 +213,21 @@ func (a *App) providerSessionParams(provider, id, cwd string, servers []any) any
 	return p
 }
 
+func (a *App) configuredProviderSessionParams(provider, cwd string, servers []any, options map[string]json.RawMessage) any {
+	if m, ok := a.providerModuleTable()[provider]; ok && m.ConfiguredSessionParams != nil {
+		return m.ConfiguredSessionParams(a, acp.LoadSessionParams{Cwd: cwd, McpServers: servers}, options)
+	}
+	return a.providerSessionParams(provider, "", cwd, servers)
+}
+
 func (a *App) sessionConn(s *Session) agentConnection {
 	if s == nil {
 		return nil
+	}
+	if a.foundation != nil {
+		if conn := s.NativeConnection(); conn != nil {
+			return conn
+		}
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -370,7 +392,20 @@ func (a *App) prepareProviderApplets(provider, workspace string) error {
 	return nil
 }
 
-func managedAppletServers() ([]any, error) {
+// managedAppletServers is the applet server a chat's session starts with. When
+// the product has a relay program beside its window program, the applet tools
+// are served by this window and the helper is the relay, given the window's
+// descriptor file; otherwise the helper is the window program, as before. A
+// window that cannot start its relay fails the opening with that error, and does
+// not start the window program in the relay's place.
+func (a *App) managedAppletServers() ([]any, error) {
+	if relay := relayProgramPath(); relay != "" {
+		descriptor, err := a.relayHostOwner().Descriptor()
+		if err != nil {
+			return nil, fmt.Errorf("start the window's relay: %w", err)
+		}
+		return []any{map[string]any{"name": product.AppletServer, "command": relay, "args": []string{"--host-file", descriptor, "--service", "applets"}, "env": []any{}}}, nil
+	}
 	executable, err := appletHelperExecutable()
 	if err != nil {
 		return nil, err

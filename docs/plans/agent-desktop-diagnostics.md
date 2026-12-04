@@ -1,6 +1,6 @@
 # Agent-accessible desktop diagnostics
 
-Dinah exposes live diagnostics through the existing authenticated applet MCP service. The same page request bridge used by window commands will carry diagnostic requests. This follows `C:/Users/paul/OneDrive/Documents/Architectural Principles.md`; no second HTTP server, remote-debugging port or arbitrary JavaScript evaluator is introduced.
+Dinah exposes live diagnostics through the existing authenticated applet MCP service. The same page request bridge used by window commands will carry diagnostic requests. This follows `Architectural Principles.md`; no second HTTP server, remote-debugging port or arbitrary JavaScript evaluator is introduced.
 
 ## Contract
 

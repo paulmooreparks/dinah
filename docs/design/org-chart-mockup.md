@@ -1,6 +1,6 @@
 # Org chart mockup
 
-The mockup implements the visual proposal in `docs/plans/org-chart-view.md`, with invented chats only. It adds no live chart or management command. The architectural source remains `C:/Users/paul/OneDrive/Documents/Architectural Principles.md`.
+The mockup implements the visual proposal in `docs/plans/org-chart-view.md`, with invented chats only. It adds no live chart or management command. The architectural source remains `Architectural Principles.md`.
 
 The page uses the shipped PUDL light and dark palettes, type, controls and menu treatment. The canvas uses the bundled Diagrams JSON Canvas renderer, including its actual box and connector drawing. The palette comes from PUDL's surface, text, border, accent and status tokens. There is no separate mockup colour system. PUDL's font and normal control scale keep the chrome consistent with the application.
 

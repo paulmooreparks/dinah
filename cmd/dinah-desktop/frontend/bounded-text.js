@@ -12,6 +12,7 @@
      incrementally knows to start again. keepPlace lets the owning transcript
      finish a page change and its scroll correction in the same render. */
   function draw(el, text, small, keepPlace) {
+    sources.delete(el);
     if (text.length <= limit) { small(text, views.delete(el)); return; }
     var view = views.get(el);
     if (!view) {
@@ -49,7 +50,43 @@
     }
     paint();
   }
-  window.dinahBoundedText = { draw: draw,
+  var sources = new WeakMap();
+  function drawSource(el, prefix, source, read, keepPlace, failed) {
+    var view = sources.get(el);
+    if (view && view.token === source.token) return;
+    view = { token: source.token, offsets: ['0', source.offset], index: 0, busy: false, done: false };
+    sources.set(el, view); el.replaceChildren();
+    var bar = document.createElement('span'), label = document.createElement('span'), body = document.createElement('span');
+    bar.className = 'bounded-text-controls';
+    bar.style.cssText = 'display:flex;flex-wrap:wrap;gap:.4rem;align-items:center';
+    body.style.cssText = 'display:block;white-space:pre-wrap;overflow-wrap:anywhere';
+    bar.appendChild(label);
+    function button(words, move) {
+      var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm'; b.textContent = words;
+      b.addEventListener('click', async function () {
+        if (view.busy) return;
+        var index = move(); view.busy = true; view.error = null; state();
+        try {
+          var page = await read(view.offsets[index]);
+          if (sources.get(el) !== view || !el.isConnected) return;
+          if (!page || page.error || !page.done && page.next === view.offsets[index]) throw new Error(page && page.error || 'The message could not be read.');
+          var paint = function () { view.index = index; view.done = !!page.done; if (!page.done) view.offsets[index + 1] = page.next; body.textContent = page.text || ''; };
+          if (keepPlace) keepPlace(paint); else paint();
+        } catch (error) { view.error = String(error.message || error); failed(error); }
+        finally { view.busy = false; state(); }
+      }); bar.appendChild(b); return b;
+    }
+    var first = button('First', function () { return 0; });
+    var prev = button('Previous', function () { return view.index - 1; });
+    var next = button('Next', function () { return view.index + 1; });
+    function state() {
+      label.textContent = view.error || 'Large message, plain text page ' + (view.index + 1) + '.';
+      first.disabled = prev.disabled = view.busy || view.index === 0;
+      next.disabled = view.busy || view.done;
+    }
+    body.textContent = prefix; el.append(bar, body); state();
+  }
+  window.dinahBoundedText = { draw: draw, drawSource: drawSource,
     state: function (el) { var view = views.get(el); return view ? { page: view.page, tail: view.tail } : null; },
     restore: function (el, position) { if (position) { views.delete(el); positions.set(el, { page: position.page, tail: position.tail }); } }
   };

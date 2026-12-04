@@ -12,7 +12,7 @@ import (
 	"studio/internal/applet"
 )
 
-//go:embed applet_diagnostics.go diagnostics_profile.go diagnostics.schema.json diagnostics-profile.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js frontend/app.js frontend/chat-applet.js
+//go:embed applet_diagnostics.go diagnostics_profile.go diagnostics.schema.json diagnostics-profile.schema.json frontend/agent-diagnostics.js frontend/render-scheduler.js frontend/workbench.js frontend/app.js frontend/chat-applet.js frontend/session-lifecycle.js
 var diagnosticsSources embed.FS
 
 const diagnosticsPageLimit = 1024 * 1024
@@ -27,8 +27,8 @@ func (a *App) diagnosticsAppletBundle() (applet.Bundle, error) {
 			Description: "Bounded process-wide desktop telemetry. Counts and timing attribution omit document contents, identities, commands and workspace paths. Pair captures with the Windows applet's scoped commands to reproduce operations.",
 			Actions: []applet.Action{
 				{Ref: "dinah.diagnostics/snapshot@1", Title: "Read Desktop Diagnostics", Replay: "pure", Capabilities: []string{"diagnostics.read"},
-					Description: "Read Go runtime counters and a live page snapshot including DOM counts, render queue and retained capture events. Page busy or unavailable is explicit. Go memory excludes WebView memory; renderer heap requires a profiler. Do not poll faster than once per second.",
-					InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false}`), OutputSchema: output},
+					Description: "Read Go counters, page timing and bounded active restore awaits. Optional chatId filters restore progress only; exported chat identifiers remain process-salted. A read never advances restoration. Page busy or unavailable is explicit. Go memory excludes WebView memory. Do not poll faster than once per second.",
+					InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"chatId":{"type":"string","minLength":1,"maxLength":256}}}`), OutputSchema: output},
 				{Ref: "dinah.diagnostics/start@1", Title: "Start Desktop Capture", Replay: "once", Capabilities: []string{"diagnostics.control"},
 					Description: "Start a bounded process-wide timing capture for 1 to 300 seconds. Refuses overlapping captures. Clears previous capture evidence but does not change the person's responsiveness preference. Retains at most 200 events with overflow counts. Save the returned capture ID for Stop.",
 					InputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"required":["seconds"],"properties":{"seconds":{"type":"integer","minimum":1,"maximum":300}}}`), OutputSchema: output},
@@ -118,6 +118,9 @@ func (a *App) executeDiagnostics(ctx context.Context, ref, input string) (applet
 	page := map[string]any{"state": "busy", "roundTripMs": float64(0), "data": nil}
 	result := func() (applet.Result, error) {
 		out, err := json.Marshal(map[string]any{"schemaVersion": 1, "utc": time.Now().UTC().Format(time.RFC3339Nano), "build": appVersion, "scope": "process_wide", "backend": diagnosticsRuntime(), "page": page})
+		if len(out) > diagnosticsPageLimit {
+			return applet.Result{}, errors.New("diagnostic response exceeded its size limit")
+		}
 		return applet.Result{OutputJSON: string(out)}, err
 	}
 	if a.diagnosticsMu.TryLock() {
@@ -148,7 +151,27 @@ func (a *App) executeDiagnostics(ctx context.Context, ref, input string) (applet
 			if err := applet.Validate(schema, data); err != nil {
 				return applet.Result{}, errors.New("invalid diagnostic page response")
 			}
-			page["state"], page["data"] = "measured", json.RawMessage(data)
+			var received map[string]any
+			if json.Unmarshal([]byte(data), &received) != nil {
+				return applet.Result{}, errors.New("invalid diagnostic page response")
+			}
+			progress := received["restoreProgress"].(map[string]any)
+			entries := progress["entries"].([]any)
+			if len(entries) > 0 && !diagnosticSaltOK {
+				return applet.Result{}, errors.New("restore identifier privacy is unavailable")
+			}
+			for _, entry := range entries {
+				row := entry.(map[string]any)
+				if _, err := time.Parse(time.RFC3339Nano, row["enteredUtc"].(string)); err != nil {
+					return applet.Result{}, errors.New("invalid restore phase entry time")
+				}
+				row["sessionId"] = privateDiagnosticID(row["sessionId"].(string))
+			}
+			encoded, err := json.Marshal(received)
+			if err != nil {
+				return applet.Result{}, err
+			}
+			page["state"], page["data"] = "measured", json.RawMessage(encoded)
 		} else if requestCtx.Err() == nil {
 			// Only our fixed page diagnostic handlers can produce this error.
 			return applet.Result{}, err
@@ -163,9 +186,15 @@ func diagnosticsPageSchema() (json.RawMessage, error) {
 	if err != nil {
 		return nil, err
 	}
-	var document map[string]json.RawMessage
+	var document map[string]any
 	if err = json.Unmarshal(data, &document); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]any{"$defs": document["$defs"], "$ref": "#/$defs/page"})
+	// The authenticated page supplies raw IDs only inside this bridge. The
+	// external result uses the same salted identifiers as residency reports.
+	defs := document["$defs"].(map[string]any)
+	entry := defs["restoreEntry"].(map[string]any)
+	properties := entry["properties"].(map[string]any)
+	properties["sessionId"] = map[string]any{"type": "string", "minLength": 1, "maxLength": 256}
+	return json.Marshal(map[string]any{"$defs": defs, "$ref": "#/$defs/page"})
 }

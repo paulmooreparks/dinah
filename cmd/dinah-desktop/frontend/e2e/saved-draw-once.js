@@ -4,8 +4,10 @@
 // the first's, and whoever waited on the first draw goes on only once the
 // second has drawn the chat's copy: the restore path then starts its
 // journal catch-up or reconnect against a finished copy.
-const { launch } = require('./lib/page');
+const { launch, OUT } = require('./lib/page');
+const fs = require('fs'), path = require('path');
 (async () => {
+  fs.mkdirSync(OUT, { recursive: true });
   const t = await launch({
     viewport: { width: 1440, height: 900 },
     state: { workspace: 'C:/Test', recent: ['C:/Test'] },
@@ -35,6 +37,7 @@ const { launch } = require('./lib/page');
       const life = window.__lifecycle, s = life.store.get('claude:a'), seen = {};
       const many = (word, n) => Array.from({ length: n }, (_, i) => ({ role: 'you', text: word + ' ' + i + '.' }));
       const rows = word => [...s.log.querySelectorAll('.msg-you')].filter(r => r.textContent.includes(word)).length;
+      const snapshot = () => ({ texts: [...s.log.querySelectorAll('.msg-row .msg-text')].map(r => r.textContent), first: rows('First') });
       // Observe the first saved-history batch and expire only its test budget.
       // The second draw then starts at a known unfinished rendering boundary.
       const enqueue=dinahRender.enqueue;let stepped,intercepted=false;
@@ -44,15 +47,17 @@ const { launch } = require('./lib/page');
         return enqueue(key,root,draw,after,label);
       };
       try {
-        const first = life.drawSaved(s, many('First', 60)).then(() => { seen.first = { second: rows('Second'), first: rows('First') }; });
+        const first = life.drawSaved(s, many('First', 60)).then(() => { seen.first = snapshot(); });
         seen.firstHadMore=await firstStep;
-        const second = life.drawSaved(s, many('Second', 3)).then(() => { seen.second = { second: rows('Second'), first: rows('First') }; });
+        const second = life.drawSaved(s, many('Second', 3)).then(() => { seen.second = snapshot(); });
         await Promise.all([first, second]);
         return seen;
       } finally {dinahRender.enqueue=enqueue;}
     }));
+    fs.writeFileSync(path.join(OUT, 'saved-draw-once.json'), JSON.stringify(result, null, 2));
+    const expected = JSON.stringify(['Second 0.', 'Second 1.', 'Second 2.']);
     ok('the first draw was unfinished when replaced',result.firstHadMore===true,JSON.stringify(result));
-    ok('a second draw stops the first: the log holds the second draw\'s rows once and none of the first\'s', result.second.second === 1 && result.second.first === 0, JSON.stringify(result));
-    ok('whoever waited on the stopped draw goes on only once the second has drawn the copy', result.first && result.first.second === 1 && result.first.first === 0, JSON.stringify(result));
+    ok('a second draw stops the first and preserves each replacement message once in order', JSON.stringify(result.second.texts) === expected && result.second.first === 0, JSON.stringify(result));
+    ok('whoever waited on the stopped draw sees the complete replacement copy', result.first && JSON.stringify(result.first.texts) === expected && result.first.first === 0, JSON.stringify(result));
   } finally { await t.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

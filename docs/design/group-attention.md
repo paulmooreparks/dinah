@@ -1,5 +1,7 @@
 # Whom an agent's group post wakes
 
+The current foundation delivery contract is [Addressed delivery and passive notices](foundation-addressed-wake.md). It supersedes implicit engagement, lead and everyone wake rules below. Unaddressed group posts and automatic team copies remain passive; explicit action recipients, direct messages and targeted asks request work. Automatic copies reach only the lead as next-turn context. Explicit human-bound relay requests retain their existing route. The remaining text records the earlier design.
+
 Paul ruled on 10 November 2026 that a chat should be woken by a group post and decide for itself whether the post concerns it, as a person reading a chat notification does, and that agents talking to each other in a group is fine when they address each other directly rather than the whole group. This note records how the bus does that. It replaces the rule in `docs/plans/bus-attention.md` that an agent's post naming nobody stays passive.
 
 The rule came from two posts by yavc.app Development in a group of two agents and Paul. Neither post named anyone, so under the old rule each waited for the other agent's next turn, and both reached it only when a message from Paul woke it nine minutes later.

@@ -62,9 +62,16 @@ func (a *App) liveThreadConnection(provider string) agentConnection {
 // gave the chat, or else the title a judge wrote for it. A chat with neither
 // is shown by the agent's own title, so there is nothing to give it.
 func (a *App) chatThreadTitle(id string) string {
+	if a.foundation != nil {
+		chat, err := a.foundation.Chat(context.Background(), id)
+		if err != nil {
+			return ""
+		}
+		return chat.Title
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if title := a.settings.SessionTitles[id]; title != "" {
+	if title := a.chatTitleLocked(id); title != "" {
 		return title
 	}
 	return a.settings.JudgedTitles[id].Title
@@ -79,13 +86,17 @@ func (a *App) nameAgentThread(id string) {
 	if title == "" {
 		return
 	}
-	namer, ok := a.liveThreadConnection(providerForSession(id)).(threadNamer)
+	namer, ok := a.liveThreadConnection(a.chatProviderOf(id)).(threadNamer)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentThreadPatience)
 	defer cancel()
-	if err := namer.SetSessionTitle(ctx, id, title); err != nil {
+	native := a.nativeSessionAddress(id)
+	if native == "" {
+		return
+	}
+	if err := namer.SetSessionTitle(ctx, native, title); err != nil {
 		logf("chat", "warning", "the thread of chat %s could not be given the chat's title: %v", id, err)
 	}
 }
@@ -95,6 +106,9 @@ func (a *App) nameAgentThread(id string) {
 // which ...". With the agent not running, the chat is recorded as waiting for
 // it, and archivePendingThreads does the work once the agent runs.
 func (a *App) archiveAgentThread(provider, id, why string) {
+	if a.foundation != nil {
+		return
+	}
 	provider = normalizedProvider(provider)
 	if id == "" || !a.providerModuleTable()[provider].ArchivesThreads {
 		return
@@ -119,7 +133,11 @@ func (a *App) archiveAgentThread(provider, id, why string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentThreadPatience)
 	defer cancel()
-	if err := archiver.ArchiveSession(ctx, id); err != nil {
+	native := a.nativeSessionAddress(id)
+	if native == "" {
+		return
+	}
+	if err := archiver.ArchiveSession(ctx, native); err != nil {
 		// A request that was not answered in time may still be carried out,
 		// so the thread is recorded as archived and is taken out of the
 		// archive before its chat is loaded. A request the agent refused
@@ -164,6 +182,9 @@ func (a *App) recordThreadArchive(id string, archived, waiting bool) {
 // taken out stays recorded, so the next load asks again; that includes a
 // call with no connection, when the agent is not running.
 func (a *App) unarchiveAgentThread(conn agentConnection, id string) {
+	if a.foundation != nil {
+		return
+	}
 	a.agentThreadMu.Lock()
 	defer a.agentThreadMu.Unlock()
 	a.mu.Lock()
@@ -181,7 +202,11 @@ func (a *App) unarchiveAgentThread(conn agentConnection, id string) {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), agentThreadPatience)
 	defer cancel()
-	if err := archiver.UnarchiveSession(ctx, id); err != nil {
+	native := a.nativeSessionAddress(id)
+	if native == "" {
+		return
+	}
+	if err := archiver.UnarchiveSession(ctx, native); err != nil {
 		logf("chat", "warning", "the thread of chat %s could not be taken out of the archive, and the chat is loaded all the same: %v", id, err)
 		return
 	}
@@ -211,16 +236,20 @@ func chatUnused(s *Settings, id string) string {
 // archivePendingThreads archives the threads that waited for the provider to
 // run. A chat that is in use again meanwhile is dropped from the wait.
 func (a *App) archivePendingThreads(provider string) {
+	if a.foundation != nil {
+		return
+	}
 	provider = normalizedProvider(provider)
 	a.mu.Lock()
 	waiting := map[string]string{}
 	for id := range a.settings.ThreadsToArchive {
-		if providerForSession(id) == provider {
-			waiting[id] = chatUnused(&a.settings, id)
-		}
+		waiting[id] = chatUnused(&a.settings, id)
 	}
 	a.mu.Unlock()
 	for id, why := range waiting {
+		if a.chatProviderOf(id) != provider {
+			continue
+		}
 		if why == "" {
 			a.recordThreadArchive(id, false, false)
 			continue

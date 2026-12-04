@@ -28,6 +28,7 @@ type Steerer interface {
 }
 
 // SteeringCapability reports support for the session's selected model.
+// The session ID is the provider's native session address.
 // The host treats an absent capability as unsupported for automatic sends.
 type SteeringCapability interface {
 	CanSteer(string) bool
@@ -35,6 +36,7 @@ type SteeringCapability interface {
 
 // SteeringContentCapability checks content types without reading attachments
 // or changing the conversation. Unknown attachment support must queue.
+// The session ID is the provider's native session address.
 type SteeringContentCapability interface {
 	CanSteerContent(sessionID string, contentTypes []string) bool
 }

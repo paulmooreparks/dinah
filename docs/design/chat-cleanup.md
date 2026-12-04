@@ -1,6 +1,6 @@
 # Bulk chat cleanup
 
-Paul decided on 15 November 2026 that removal is local and restorable for thirty days. Staging never deletes an agent program's own copy. Paul's later decision enables documented provider deletion at final deletion only. The host-owned switch is on. This contract applies to the new cleanup page and the shared `RemoveChat` host operation. The architectural principles in `C:/Users/paul/OneDrive/Documents/Architectural Principles.md` apply.
+Paul decided on 15 November 2026 that removal is local and restorable for thirty days. Staging never deletes an agent program's own copy. Paul's later decision enables documented provider deletion at final deletion only. The host-owned switch is on. This contract applies to the new cleanup page and the shared `RemoveChat` host operation. The architectural principles in `Architectural Principles.md` apply.
 
 ## Page calls
 

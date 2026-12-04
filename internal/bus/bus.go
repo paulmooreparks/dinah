@@ -23,16 +23,9 @@ import (
 const Human = "paul"
 
 // MaxStopContinues is how many times in a row the Stop hook may keep a turn
-// going to deliver messages. It matches the three-hop limit on automatic
-// handoffs between agents.
+// going to deliver messages within one hook turn. Explicit doorbell delivery
+// starts a fresh continuation count.
 const MaxStopContinues = 3
-
-// MaxHops is the three-hop limit on automatic handoffs between agents. A
-// message Paul sends is hop 0, and an agent's message is one hop past the
-// furthest message that agent had read. The doorbell wakes a session only
-// for messages within the limit; the rest wait until Paul speaks to that
-// session or posts again.
-const MaxHops = 3
 
 // DoorbellTurn is the event Deliver is given in place of UserPromptSubmit
 // when the prompt may have come from the doorbell rather than from Paul. It
@@ -121,9 +114,6 @@ type Message struct {
 	Attachments []Attachment
 	Unread      bool // for the person's inbox
 	Dismissed   bool // for the person's inbox; independent of read state
-	// Trusted is set on a message delivered to a session across a trusted
-	// link, so the agent may act on it as on Paul's request (links.go).
-	Trusted bool
 	// Asked is set on a message delivered to a session that is asked to
 	// answer it: one that is not a group's, or a group's that mentions the
 	// session (rooms.go).
@@ -506,6 +496,15 @@ func (b *Bus) SendOnlyToRecipients(ctx context.Context, from Sender, to, text st
 	return b.sendPresentedOnly(ctx, from, to, text, nil, 0, recipients, true, nil, true)
 }
 
+// SendPassiveToRecipients retains group history and delivers notices only to
+// the validated chat audience. Audience membership never becomes action routing.
+func (b *Bus) SendPassiveToRecipients(ctx context.Context, from Sender, to, text string, recipients []string) (Message, error) {
+	if len(recipients) == 0 {
+		return Message{}, errors.New("a passive audience needs at least one chat")
+	}
+	return b.sendAudience(ctx, from, to, text, nil, 0, recipients, true, nil, true, true)
+}
+
 // send records a message with its attachments already checked and hashed.
 // A message needs words or at least one attachment.
 func (b *Bus) send(ctx context.Context, from Sender, to, text string, atts []Attachment, replyTo int64, mentions []string) (Message, error) {
@@ -523,6 +522,10 @@ func (b *Bus) sendPresented(ctx context.Context, from Sender, to, text string, a
 // sendPresentedOnly is sendPresented; with only set, a group's member chats
 // that the message does not mention get no delivery of it.
 func (b *Bus) sendPresentedOnly(ctx context.Context, from Sender, to, text string, atts []Attachment, replyTo int64, mentions []string, groupRouting bool, presentation *MessagePresentation, only bool) (Message, error) {
+	return b.sendAudience(ctx, from, to, text, atts, replyTo, mentions, groupRouting, presentation, only, false)
+}
+
+func (b *Bus) sendAudience(ctx context.Context, from Sender, to, text string, atts []Attachment, replyTo int64, mentions []string, groupRouting bool, presentation *MessagePresentation, only, passive bool) (Message, error) {
 	if strings.TrimSpace(text) == "" && len(atts) == 0 {
 		return Message{}, errors.New("the message is empty")
 	}
@@ -556,6 +559,17 @@ func (b *Bus) sendPresentedOnly(ctx context.Context, from Sender, to, text strin
 				}
 			}
 			r.recipients = kept
+		}
+		if passive {
+			if r.relay != "" || hasMention(r.mentions, Human) || hasMention(r.mentions, Everyone) || hasMention(r.mentions, WakesAll) {
+				return errors.New("a passive audience must name individual member chats")
+			}
+			for _, recipient := range r.recipients {
+				if recipient.kind != "session" {
+					return errors.New("a passive audience accepts only member chats")
+				}
+			}
+			r.mentions = ""
 		}
 		id, err = b.insertMessage(t, from, "text", r, replyTo, text, "", "", atts)
 		if err == nil && presentation != nil {
@@ -717,8 +731,9 @@ func (b *Bus) insertMessage(t *sql.Tx, from Sender, kind string, r resolved, rep
 			return 0, err
 		}
 	}
-	// The person speaking in a group refills its turn budget.
-	if from.Session == nil && r.room != "" {
+	// An explicit request from the person refills the group budget. Passive
+	// notices and automatic copies cannot release held actions indirectly.
+	if from.Session == nil && r.room != "" && r.mentions != "" {
 		if _, err := t.Exec(`UPDATE rooms SET turns_used = 0 WHERE name = ? AND turns_used <> 0`, r.room); err != nil {
 			return 0, err
 		}
@@ -955,7 +970,7 @@ func (b *Bus) attach(ctx context.Context, ms []Message) error {
 // further messages wait for the person's next prompt.
 func (b *Bus) Deliver(ctx context.Context, sessionID, event string) (msgs []Message, block bool, err error) {
 	var ids []int64
-	trusted, asked, held := map[int64]bool{}, map[int64]bool{}, map[int64]bool{}
+	asked, held := map[int64]bool{}, map[int64]bool{}
 	err = b.tx(ctx, func(t *sql.Tx) error {
 		if taken(t, `SELECT 1 FROM sessions WHERE id=? AND removed_at IS NOT NULL`, sessionID) || taken(t, `SELECT 1 FROM recipient_recycle WHERE recipient=?`, sessionID) {
 			return nil
@@ -1002,10 +1017,10 @@ func (b *Bus) Deliver(ctx context.Context, sessionID, event string) (msgs []Mess
 		// A question is taken by the invocation that asked it, never handed
 		// over here (questions.go).
 		// A group's message does not advance the hop count (rooms.go).
-		rows, err := t.Query(`SELECT d.id, d.message_id, CASE WHEN m.room = '' THEN m.hops ELSE 0 END, m.from_session = '' AND m.from_name = 'paul', `+trustedSQL("m.from_workspace", "?")+`, `+askedSQL+`, `+wakesSQL+`, m.room, m.from_session <> '' AND m.kind = 'text' FROM deliveries d
+		rows, err := t.Query(`SELECT d.id, d.message_id, CASE WHEN m.room = '' THEN m.hops ELSE 0 END, m.from_session = '' AND m.from_name = 'paul', `+askedSQL+`, `+wakesSQL+`, m.room, m.from_session <> '' AND m.kind = 'text' FROM deliveries d
 			JOIN messages m ON m.id = d.message_id JOIN sessions s ON s.id = ? WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recipient_recycle rr WHERE rr.recipient=s.id) AND m.kind <> '`+QuestionKind+`' AND
 			((d.recipient_kind = 'session' AND d.recipient = s.id) OR (d.recipient_kind = 'workspace' AND d.recipient = ? AND m.from_session <> s.id))`+quiet+`
-			ORDER BY d.message_id`, ws, ws, sessionID, ws)
+			ORDER BY d.message_id`, sessionID, ws)
 		if err != nil {
 			return err
 		}
@@ -1018,15 +1033,14 @@ func (b *Bus) Deliver(ctx context.Context, sessionID, event string) (msgs []Mess
 		for rows.Next() {
 			var d, m int64
 			var h int
-			var human, trust, ask, wakes, fromAgent bool
+			var human, ask, wakes, fromAgent bool
 			var room string
-			if err := rows.Scan(&d, &m, &h, &human, &trust, &ask, &wakes, &room, &fromAgent); err != nil {
+			if err := rows.Scan(&d, &m, &h, &human, &ask, &wakes, &room, &fromAgent); err != nil {
 				rows.Close()
 				return err
 			}
 			deliveryIDs = append(deliveryIDs, d)
 			ids = append(ids, m)
-			trusted[m] = trust
 			asked[m] = ask
 			if room != "" && wakes && fromAgent {
 				if _, seen := requests[room]; !seen {
@@ -1098,7 +1112,6 @@ func (b *Bus) Deliver(ctx context.Context, sessionID, event string) (msgs []Mess
 		if err != nil {
 			return nil, false, err
 		}
-		m.Trusted = trusted[id]
 		m.Relay = m.RelayLead == sessionID
 		m.Held = held[id] && asked[id]
 		m.Asked = m.Kind != ResultKind && (m.Room == "" || asked[id]) && !m.Held
@@ -1405,14 +1418,9 @@ type Pending struct {
 	Count int
 }
 
-// Doorbell returns how many undelivered messages within the hop limit are
-// waiting for a session, directly or through its workspace, and the newest
-// one's number. It changes nothing. The limit is MaxHops, or the trusted
-// link's own between the sender's workspace and the session's (links.go).
-// A group's message has no hop limit and counts while its group's turn budget
-// is not used up (rooms.go). Informational group messages do not count.
-// A question is not counted, since Deliver does not hand it over
-// (questions.go).
+// Doorbell counts pending actionable deliveries without inherited hop limits.
+// Group turn budgets and recipient eligibility still apply. Passive notices
+// and targeted questions handled by their invocation do not ring this doorbell.
 func (b *Bus) Doorbell(ctx context.Context, sessionID string) (count int, newest int64, err error) {
 	err = b.db.QueryRowContext(ctx, `SELECT COUNT(*), COALESCE(MAX(d.message_id), 0) `+doorbellFrom, sessionID).Scan(&count, &newest)
 	return count, newest, err
@@ -1430,7 +1438,7 @@ func doorbellFor(wake string) string {
 	return `FROM deliveries d
 		JOIN messages m ON m.id = d.message_id
 		JOIN sessions s ON s.id = ?
-		WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recipient_recycle rr WHERE rr.recipient=s.id) AND m.kind <> '` + QuestionKind + `' AND (m.room <> '' OR ` + hopLimitSQL("m.from_workspace", "s.workspace") + ` = ` + fmt.Sprint(NoHopLimit) + ` OR m.hops <= ` + hopLimitSQL("m.from_workspace", "s.workspace") + `) AND ` + budgetOpenSQL + ` AND ` + wake + ` AND
+		WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recipient_recycle rr WHERE rr.recipient=s.id) AND m.kind <> '` + QuestionKind + `' AND ` + budgetOpenSQL + ` AND ` + wake + ` AND
 			((d.recipient_kind = 'session' AND d.recipient = s.id) OR (d.recipient_kind = 'workspace' AND d.recipient = s.workspace AND m.from_session <> s.id))`
 }
 
@@ -1491,6 +1499,7 @@ func (b *Bus) GroupChats(ctx context.Context, since time.Time) ([]GroupChat, err
 		JOIN sessions s ON s.id = m.member JOIN workspaces w ON w.key = s.workspace
 		JOIN messages x ON x.room = m.room AND x.kind = 'text' AND x.created_at >= ?
 		WHERE m.member_kind = 'session' AND s.removed_at IS NULL
+		AND NOT EXISTS (SELECT 1 FROM recipient_recycle r WHERE r.recipient=s.id)
 		GROUP BY m.member, w.path ORDER BY MAX(x.created_at) DESC, MIN(m.rowid)`, since.UTC().Format(time.RFC3339Nano))
 	if err != nil {
 		return nil, err
@@ -1515,7 +1524,7 @@ type Wake struct {
 	Newest        int64
 }
 
-// Waking returns every chat with undelivered messages within the hop limit
+// Waking returns every chat with undelivered actionable messages
 // that ask it to answer: a message sent to the chat itself, and a group's
 // message that mentions it by name. It changes nothing. Unlike Doorbell it
 // leaves out a message for the chat's workspace, which no single chat is
@@ -1543,13 +1552,11 @@ func (b *Bus) Waking(ctx context.Context) ([]Wake, error) {
 }
 
 func wakingQuery() string {
-	limit := hopLimitSQL("m.from_workspace", "s.workspace")
 	return `SELECT s.id, w.path, MAX(d.message_id) FROM deliveries d
 		JOIN messages m ON m.id = d.message_id
 		JOIN sessions s ON d.recipient_kind = 'session' AND s.id = d.recipient
 		JOIN workspaces w ON w.key = s.workspace
-		WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recipient_recycle rr WHERE rr.recipient=s.id) AND m.kind <> '` + MemberKind + `' AND (m.kind = '` + QuestionKind + `' OR (` + budgetOpenSQL + ` AND (m.room <> '' OR ` + limit + ` = ` + fmt.Sprint(NoHopLimit) + ` OR m.hops <= ` + limit + `))) AND
-			(m.room = '' OR m.mentions LIKE '%,' || s.id || ',%' OR m.mentions LIKE '%,*,%')
+		WHERE d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.removed_at IS NULL AND NOT EXISTS (SELECT 1 FROM recipient_recycle rr WHERE rr.recipient=s.id) AND m.kind <> '` + MemberKind + `' AND (m.kind = '` + QuestionKind + `' OR ` + budgetOpenSQL + `) AND ` + askedSQL + `
 		GROUP BY s.id, w.path ORDER BY MIN(d.message_id)`
 }
 

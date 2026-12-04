@@ -22,12 +22,17 @@ type State struct {
 func (c *Conversation) State() State {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	return c.stateLocked()
+}
+
+func (c *Conversation) stateLocked() State {
 	return State{Info: c.infoLocked(), Ready: c.activity.ReadyLocked(), Superseded: c.activity.SupersededLocked(), Switching: c.activity.SwitchingLocked(), Replaying: c.details.ReplayingLocked(), Restoring: c.details.RestoringLocked(), HoldingReplay: c.details.HoldingReplayLocked(), Asked: c.turns.AskedLocked(), Reserved: c.turns.ReservedLocked(), HasSteer: c.activity.HasSteerLocked(), BackgroundCount: c.details.BackgroundCountLocked(), RunningSubagents: c.details.RunningSubagentsLocked(), BusID: c.activity.BusIDLocked()}
 }
 func (c *Conversation) StartTurn(p *Prompt) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.turns.promptActive = true
+	c.turns.generation++
 	c.activity.StartWorkLocked()
 	c.details.ResetUpdateLocked()
 	c.turns.StartCaptureLocked(p, true)

@@ -1,0 +1,9 @@
+# Restore the scroll-place fixture preconditions
+
+The original `chat-scroll-place.js` suite fails before measuring the reader's place on `e632bb23`, `e5dec12a` and `53a15d02`. The three retained Integrator logs show that the long-transcript check, middle-target selection and initial visibility precondition fail. They do not show a reader-position regression.
+
+The bounded-storage integration `39deae62` reduced the retained row limit to 200 and the keep count to 160, including folded tool rows. The fixture still expects more than 400 rows after emitting 240 thought/tool/reply sequences and then chooses message 160. The unchanged `e5dec12a` probe records 191 retained activity rows, a 13,659-pixel scroll extent, a 221-pixel viewport and 531 omitted entries in its trim marker. Its retained reply range starts at message 161 and ends at message 239. The original target is no longer present. The three isolated geometry assertions pass before the failed preconditions.
+
+The revised fixture requires a genuinely long scrollable transcript within its existing row limit, an actual trim marker and a visible retained reader target near the middle of the retained reply range (message 200). The later trim leg chooses message 225 so it can retire old rows while retaining the reader's anchor. Its pixel tolerances, full sampled-frame assertions, completed-trim assertion and group redraw checks are unchanged. The corrected suite passes all 21 checks with no page errors on the frozen `e5dec12a` product source.
+
+The retained failing probe is under `<temp>/dinah-redraw-20261204/scroll-baseline-probe-02`, including `preconditions.json`. Corrected screenshots and navigation, stream and trim geometry are under `scroll-baseline-corrected` at the same evidence root. This is a test-only correction, separate from the redraw product branch. No release or installed profile is changed.

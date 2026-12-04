@@ -298,6 +298,23 @@ func (a *App) knownChatFolders() []string {
 		add(w.ExecutionPath)
 	}
 	a.mu.Unlock()
+	if a.foundation != nil {
+		for after := ""; ; {
+			chats, err := a.foundation.ListChats(context.Background(), after, 100)
+			if err != nil {
+				logf("core", "warning", "listing chat folders: %v", err)
+				break
+			}
+			for _, chat := range chats {
+				add(chat.Workspace)
+				after = chat.ID
+			}
+			if len(chats) < 100 {
+				break
+			}
+		}
+		return out
+	}
 	_, records := conversationLinks()
 	for _, r := range records {
 		add(r.Workspace)

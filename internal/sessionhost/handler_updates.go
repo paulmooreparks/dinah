@@ -30,10 +30,14 @@ func (h *Handler) toolCall(s *Conversation) {
 	}
 }
 
-func (h *Handler) agentMessage(s *Conversation, update json.RawMessage) {
+func (h *Handler) agentMessage(s *Conversation, update json.RawMessage, logged ...*LoggedEvent) {
 	// A chat waiting on this turn keeps the agent's words; the page gets
 	// them as always, below.
 	if s != nil {
+		if len(logged) > 0 && logged[0] != nil && logged[0].replyRef != nil {
+			s.appendReplyReference(logged[0].replyRef)
+			return
+		}
 		var c struct {
 			Content struct {
 				Type string `json:"type"`

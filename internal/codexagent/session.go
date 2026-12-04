@@ -497,6 +497,10 @@ func (c *Conn) options(s *session) []acp.ConfigOption {
 	return opts
 }
 
+// ConfigOptionRequiresIdle is the adapter contract enforced by configure's
+// completion guard. No configuration option is changed during a Codex turn.
+func (c *Conn) ConfigOptionRequiresIdle(acp.ConfigOption) bool { return true }
+
 func (c *Conn) configure(params, out any) error {
 	var p acp.SetConfigOptionParams
 	if err := acp.Decode(params, &p); err != nil {
@@ -592,6 +596,9 @@ func (c *Conn) promptWithDispatch(ctx context.Context, params, out any, dispatch
 	s.requestContext, s.cancelRequests = context.WithCancel(c.Context())
 	s.streamed = map[string]bool{}
 	q := map[string]any{"threadId": id, "input": inputs}
+	// Request the provider's supported summary stream for the Thinking display.
+	// TurnStartParams documents "auto" as a reasoning-summary override.
+	q["summary"] = "auto"
 	// TurnStartParams documents these overrides for this and subsequent turns:
 	// https://github.com/openai/codex/blob/main/codex-rs/app-server-protocol/schema/typescript/v2/TurnStartParams.ts
 	_, approval := sandboxFor(s.approvals)

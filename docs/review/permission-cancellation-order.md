@@ -1,0 +1,9 @@
+# Permission cancellation before attachment drain
+
+An incoming foundation permission request retains its native attachment read lease while the person decides. A switch or deletion can queue an attachment writer to drain those requests. The prior CancelConversation implementation acquired another reader before calling CancelQuestions. Go's RWMutex excludes new readers behind a waiting writer, so cancellation could wait behind the writer while that writer waited for the unanswered permission.
+
+CancelConversation now cancels pending prompt admission and settles the logical session's permission waiters before acquiring the attachment lease. It then pins the current connection/native ID pair for the existing session/cancel notification. No admission, switch/deletion gate, permission option or grant policy changes. A cancelled permission returns the existing ACP outcome cancelled through the original request handler, once for its original RPC ID.
+
+The regression uses an actual ACP connection over documented in-process pipes. Two reverse session/request_permission calls retain their leases, an attachment writer queues behind them, and cancellation must settle both requests before joining that writer. The provider receives one cancelled response per request, returns the cancelled prompt terminal, and TurnIO.Close joins the owned call. Cancelling an unrelated logical session leaves both requests pending. The prior implementation reproduces the cycle; fixture cleanup releases it without terminating a provider process.
+
+The earlier real-provider run retained no goroutine dump establishing a pending writer. This regression proves a product deadlock at the cancellation/permission boundary and removes it, but does not claim direct stack attribution for that earlier run. Actual provider cancellation and shutdown receiving remain required on the independently reviewed composition. The failed receiving profile is untouched.

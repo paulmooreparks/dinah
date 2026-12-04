@@ -55,7 +55,7 @@ func formatNotices(notices []Message, server string) string {
 	var b strings.Builder
 	for _, room := range order {
 		group := byGroup[room]
-		fmt.Fprintf(&b, "\nIn the group chat %q, these messages do not mention you, so each is shown as its first line. Read one whole with %s (message_id), and answer in the group only if you have something the group needs.\n", group[0].groupName(), busTool(server, "read_message"))
+		fmt.Fprintf(&b, "\nIn the group chat %q, these passive notices were retained for your next independently started turn. Each is shown as its first line. Read one whole with %s (message_id) when relevant. Notices request no answer or acknowledgement.\n", group[0].groupName(), busTool(server, "read_message"))
 		if len(group) > NoticeLimit {
 			cut := len(group) - NoticeLimit
 			fmt.Fprintf(&b, "%d earlier messages, from message %d to message %d, are not shown; read_message reads them.\n", cut, group[0].ID, group[cut-1].ID)
@@ -97,9 +97,6 @@ func (b *Bus) ReadMessage(ctx context.Context, sessionID string, id int64) (Mess
 		} else if err != nil {
 			return Message{}, err
 		}
-	}
-	if err := b.db.QueryRowContext(ctx, `SELECT `+trustedSQL("m.from_workspace", "?")+` FROM messages m WHERE m.id = ?`, s.Workspace, s.Workspace, id).Scan(&m.Trusted); err != nil {
-		return Message{}, err
 	}
 	return m, nil
 }

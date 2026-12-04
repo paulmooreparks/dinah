@@ -12,6 +12,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/sha256"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -32,6 +33,9 @@ import (
 	"studio/internal/layout"
 	"studio/internal/records"
 )
+
+//go:embed broker.go
+var InvocationContextSource []byte
 
 // ErrRecovery means a saved invocation cannot be recovered safely.
 var ErrRecovery = errors.New("applet invocation could not be recovered safely")
@@ -76,6 +80,7 @@ type Invocation struct {
 }
 
 type execution struct {
+	action string
 	notice *applet.DeadlineNotice
 	replay string
 	effect string
@@ -260,6 +265,15 @@ func (b *Broker) Start(workspace, ownerKind, ownerID, ref, inputJSON, expectedDi
 // another program is executing is left to it, and one a stopped program left
 // running is run again if it is pure and failed if it may have had effects.
 func (b *Broker) StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (Invocation, error) {
+	return b.StartIDContext(context.Background(), workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline)
+}
+
+// StartIDContext retains host authorization values and their revocation lifetime.
+// The parent must outlive the initiating HTTP request. No context is persisted.
+func (b *Broker) StartIDContext(parent context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (Invocation, error) {
+	if err := parent.Err(); err != nil {
+		return Invocation{}, err
+	}
 	if (workspace == "" && ownerKind != "applet") || (workspace != "" && !filepath.IsAbs(workspace)) || ownerID == "" || !recordID.MatchString(id) {
 		return Invocation{}, fmt.Errorf("%w: invalid invocation context", ErrRecovery)
 	}
@@ -311,13 +325,13 @@ func (b *Broker) StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expe
 		if action.Replay == "once" {
 			return b.interrupted(v)
 		}
-		if err := b.execute(v); err != nil {
+		if err := b.executeContext(parent, v); err != nil {
 			return Invocation{}, err
 		}
 		return PublicView(v), nil
 	}
 	v = Invocation{ID: id, Workspace: workspace, OwnerKind: ownerKind, OwnerID: ownerID, Action: ref, Digest: digest, InputJSON: inputJSON, Status: "running", Deadline: deadline, Created: time.Now().UTC()}
-	if err := b.execute(v); err != nil {
+	if err := b.executeContext(parent, v); err != nil {
 		return Invocation{}, err
 	}
 	return PublicView(v), nil
@@ -327,6 +341,10 @@ func (b *Broker) StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expe
 // record another program holds is left to it. The caller holds the record's
 // lock.
 func (b *Broker) execute(v Invocation) error {
+	return b.executeContext(context.Background(), v)
+}
+
+func (b *Broker) executeContext(parent context.Context, v Invocation) error {
 	key := b.key(v.Workspace, v.ID)
 	release, err := b.store(v.Workspace).Hold(v.ID)
 	if errors.Is(err, records.ErrHeld) {
@@ -350,9 +368,9 @@ func (b *Broker) execute(v Invocation) error {
 			return err
 		}
 	}
-	ctx, cancel := context.WithDeadline(context.Background(), v.Deadline)
+	ctx, cancel := context.WithDeadline(parent, v.Deadline)
 	ctx, notice := applet.WithDeadlineNotice(ctx)
-	ex := &execution{notice: notice, cancel: cancel, done: make(chan struct{}), ownerKind: v.OwnerKind, owner: v.OwnerID, workspace: v.Workspace}
+	ex := &execution{action: v.Action, notice: notice, cancel: cancel, done: make(chan struct{}), ownerKind: v.OwnerKind, owner: v.OwnerID, workspace: v.Workspace}
 	if action, err := b.Registry.Describe(v.Action); err == nil {
 		ex.replay, ex.effect = action.Replay, action.Effect
 	}
@@ -756,7 +774,7 @@ func (b *Broker) runUnrecorded(ctx context.Context, workspace, ownerKind, ownerI
 	runCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 	key := b.key(workspace, id)
-	ex := &execution{replay: action.Replay, effect: action.Effect, cancel: cancel, done: make(chan struct{}), unrecorded: true, ownerKind: ownerKind, owner: ownerID, workspace: workspace}
+	ex := &execution{action: ref, replay: action.Replay, effect: action.Effect, cancel: cancel, done: make(chan struct{}), unrecorded: true, ownerKind: ownerKind, owner: ownerID, workspace: workspace}
 	b.mu.Lock()
 	if b.active == nil {
 		b.active = map[string]*execution{}

@@ -8,7 +8,7 @@ Dismissal, opening the requested chat/group and an actual answer end the corresp
 
 Notifications retains its window and filter geometry. Cards append in stable arrival order, existing cards keep their places, and grouped attention reserves one fixed card height with internal scrolling. Arrival does not raise a window or focus a control. The status/taskbar count comes from the same grouped model. Existing broker-owned human-request cards keep their own answer lifecycle and are not replaced by a summary that could hide their response controls.
 
-The implementation uses the existing notification persistence and dismissal methods. It adds no page API or native desktop automation. Focused Go tests use fake notifiers and temporary state; browser checks run headless. The Architectural Principles remain at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The implementation uses the existing notification persistence and dismissal methods. It adds no page API or native desktop automation. Focused Go tests use fake notifiers and temporary state; browser checks run headless. The Architectural Principles remain at `Architectural Principles.md`.
 
 The mention capture cursor advances only over successfully stored requests. New capture includes already-read deliveries because a background view can read before the watcher. On upgrade from the old fixed cursor, only the unread backlog is imported; historical read requests cannot be distinguished from acknowledged requests once their old tombstones have expired. Existing active cards are preserved. The migration does not promise to reconstruct earlier lost cards.
 

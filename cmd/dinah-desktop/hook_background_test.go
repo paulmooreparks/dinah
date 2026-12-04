@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -69,5 +71,53 @@ func TestClaudeHookWorkSurvivesTurnEndAndStopClearsIt(t *testing.T) {
 	child, _ = s.Subagent("claude:native-child")
 	if child.State != subagentDisconnected {
 		t.Fatalf("unreported child outcome = %+v", child)
+	}
+}
+
+type nativeBackgroundObserver struct {
+	*testProviderConnection
+	observed, refreshed string
+	refreshErr          error
+}
+
+func (c *nativeBackgroundObserver) ObserveBackgroundWork(id string) { c.observed = id }
+func (c *nativeBackgroundObserver) RefreshBackgroundWork(_ context.Context, id string) error {
+	c.refreshed = id
+	return c.refreshErr
+}
+
+func TestBackgroundObservationUsesNativeSessionIdentity(t *testing.T) {
+	a, base := providerTestApp(t)
+	conn := &nativeBackgroundObserver{testProviderConnection: base}
+	setTestConnection(a, "codex", conn)
+	s := newSessionState(&sessionSeed{ID: "chat-stable", NativeID: "codex:current", Provider: "codex", Cwd: t.TempDir()}, sessionInitial{Open: true})
+	a.mu.Lock()
+	a.runtime.PutConversationLocked(s.ID(), s)
+	a.mu.Unlock()
+	if err := a.busHost().With(func(b *bus.Bus) error { a.observeHookWork(context.Background(), b); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	a.turnSubagentsEnded(s)
+	if conn.observed != s.NativeID() {
+		t.Errorf("background observation ID = %q, want %q", conn.observed, s.NativeID())
+	}
+	if conn.refreshed != s.NativeID() {
+		t.Errorf("turn-end refresh ID = %q, want %q", conn.refreshed, s.NativeID())
+	}
+}
+
+func TestBackgroundObservationErrorNamesAttachmentWithoutPayload(t *testing.T) {
+	a, base := providerTestApp(t)
+	setLogLevel(LogProblems)
+	conn := &nativeBackgroundObserver{testProviderConnection: base, refreshErr: errors.New("invented sensitive payload")}
+	setTestConnection(a, "codex", conn)
+	s := newSessionState(&sessionSeed{ID: "chat-stable", NativeID: "codex:current", Provider: "codex", Cwd: t.TempDir()}, sessionInitial{Open: true})
+	a.mu.Lock()
+	a.runtime.PutConversationLocked(s.ID(), s)
+	a.mu.Unlock()
+	a.turnSubagentsEnded(s)
+	got := readLog(t)
+	if !strings.Contains(got, `chat="chat-stable" native="codex:current"`) || strings.Contains(got, "invented sensitive payload") {
+		t.Fatal("background error attribution missing or provider payload leaked")
 	}
 }

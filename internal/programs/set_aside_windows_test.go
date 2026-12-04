@@ -108,6 +108,13 @@ func TestSetAsideRunningImageAndLateStart(t *testing.T) {
 	if err != nil || len(result.Items) != 1 || result.Items[0].ReasonCode != "in_use" {
 		t.Fatalf("late-start removal: %+v %v", result, err)
 	}
+	swept, sweepErr := service.Sweep()
+	if sweepErr != nil || swept.InUse != 1 || swept.Refused != 0 || swept.Removed != 0 {
+		t.Fatalf("sweep of running program-folder image: %+v %v", swept, sweepErr)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatalf("sweep removed running image: %v", err)
+	}
 	// Rename after startup, as an installer does. PSAPI must still identify
 	// the loaded image rather than following a replacement at its old name.
 	renamed := filepath.Join(dir, FileName("window")+".before-renamed-20261112-120000")

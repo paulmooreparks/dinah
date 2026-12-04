@@ -21,15 +21,17 @@ var HandlerSource []byte
 // registry or conversation locks while invoking host callbacks. Transcript
 // callbacks retain the host transcript mutex as their serialization authority.
 type Handler struct {
-	host         HandlerHost
-	connectionMu sync.RWMutex
-	connection   Connection
+	host              HandlerHost
+	connectionMu      sync.RWMutex
+	connection        Connection
+	connectionVersion uint64
 }
 
 func (h *Handler) BindConnection(c Connection) {
 	h.connectionMu.Lock()
 	defer h.connectionMu.Unlock()
 	h.connection = c
+	h.connectionVersion++
 }
 
 func NewHandler(host HandlerHost) *Handler {
@@ -45,6 +47,12 @@ func NewHandler(host HandlerHost) *Handler {
 var _ acp.Handler = (*Handler)(nil)
 
 type HandlerHost struct {
+	DiscardReplay bool
+
+	TranslateSession func(Connection, string) (string, bool)
+	// AcquireSession keeps an attachment fixed until this callback finishes.
+	AcquireSession func(Connection, string) (string, func(), bool)
+
 	ClaudeAccountReport     func(json.RawMessage)
 	RedactContexts          func(string) string
 	VisibleConversationText func(string) string
@@ -119,6 +127,25 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	if json.Unmarshal(params, &n) != nil || len(n.Update) == 0 {
 		return
 	}
+	h.notifySessionUpdate(n.SessionID, n.Update, params)
+}
+
+// NotifySessionUpdate implements acp.SessionUpdateHandler. Retained replay and
+// event-log data keep their existing owned copies.
+func (h *Handler) NotifySessionUpdate(sessionID string, update json.RawMessage) {
+	if len(update) == 0 || !json.Valid(update) {
+		return
+	}
+	h.notifySessionUpdate(sessionID, update, nil)
+}
+
+func (h *Handler) notifySessionUpdate(sessionID string, update, params json.RawMessage) {
+	a := h.host
+	permissionOwner := h.permissionOwner()
+	n := struct {
+		SessionID string          `json:"sessionId"`
+		Update    json.RawMessage `json:"update"`
+	}{sessionID, update}
 	if js := a.Judges.lookup(n.SessionID); js != nil {
 		js.update(n.Update)
 		return
@@ -132,7 +159,30 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	if a.LoadAbandoned != nil && a.LoadAbandoned(n.SessionID) {
 		return
 	}
-	n.Update = json.RawMessage(a.RedactContexts(string(n.Update)))
+	if a.AcquireSession != nil || a.TranslateSession != nil {
+		h.connectionMu.RLock()
+		conn := h.connection
+		h.connectionMu.RUnlock()
+		var id string
+		var ok bool
+		if a.AcquireSession != nil {
+			var release func()
+			id, release, ok = a.AcquireSession(conn, n.SessionID)
+			if ok && release != nil {
+				defer release()
+			}
+		} else {
+			id, ok = a.TranslateSession(conn, n.SessionID)
+		}
+		if !ok {
+			return
+		}
+		n.SessionID = id
+	}
+	text := string(n.Update)
+	if clean := a.RedactContexts(text); clean != text {
+		n.Update = json.RawMessage(clean)
+	}
 	var u struct {
 		SessionUpdate string             `json:"sessionUpdate"`
 		ConfigOptions []acp.ConfigOption `json:"configOptions"`
@@ -179,6 +229,9 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 		return
 	}
 	s := a.LookupConversation(n.SessionID)
+	if a.DiscardReplay && s != nil && s.Replaying() {
+		return
+	}
 	// Background work is the chat's state, not part of its conversation: the
 	// page learns of it through the chat's info (background_tasks.go).
 	if s != nil && s.BackgroundUpdate(n.Update) {
@@ -206,6 +259,9 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	// happened. The updates that only change the chat's state are not part of
 	// its transcript and are not logged.
 	replaying := s != nil && s.Replaying()
+	if s != nil && !replaying && (u.SessionUpdate == "tool_call" || u.SessionUpdate == "tool_call_update") {
+		s.observePermissionTool(permissionOwner, n.Update)
+	}
 	logIt := s != nil && !replaying
 	switch u.SessionUpdate {
 	case "config_option_update", "available_commands_update", "session_info_update":
@@ -231,11 +287,17 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 	case "tool_call":
 		h.toolCall(s)
 	case "agent_message_chunk":
-		h.agentMessage(s, n.Update)
+		h.agentMessage(s, n.Update, logged)
 	case "config_option_update":
 		h.configOptions(s, u.ConfigOptions)
 		return
 	case "available_commands_update":
+		if s == nil && params == nil {
+			params, _ = json.Marshal(struct {
+				SessionID string          `json:"sessionId"`
+				Update    json.RawMessage `json:"update"`
+			}{sessionID, update})
+		}
 		if s == nil && a.Judges.holdUpdate(n.SessionID, params) {
 			return
 		}
@@ -266,12 +328,32 @@ func (h *Handler) Notify(method string, params json.RawMessage) {
 // Request answers the agent's requests of the client.
 func (h *Handler) Request(ctx context.Context, method string, params json.RawMessage) (any, *acp.Error) {
 	a := h.host
+	permissionOwner := h.permissionOwner()
 	var base struct {
 		SessionID string `json:"sessionId"`
 	}
 	_ = json.Unmarshal(params, &base)
 	if js := a.Judges.lookup(base.SessionID); js != nil {
 		return js.refuse(method, params)
+	}
+	translated := base.SessionID
+	if (a.AcquireSession != nil || a.TranslateSession != nil) && base.SessionID != "" {
+		h.connectionMu.RLock()
+		conn := h.connection
+		h.connectionMu.RUnlock()
+		var ok bool
+		if a.AcquireSession != nil {
+			var release func()
+			translated, release, ok = a.AcquireSession(conn, base.SessionID)
+			if ok && release != nil {
+				defer release()
+			}
+		} else {
+			translated, ok = a.TranslateSession(conn, base.SessionID)
+		}
+		if !ok {
+			return nil, &acp.Error{Code: acp.CodeInternal, Message: "session does not belong to this connection"}
+		}
 	}
 	switch method {
 	case "session/request_permission":
@@ -282,6 +364,7 @@ func (h *Handler) Request(ctx context.Context, method string, params json.RawMes
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
 		}
+		p.SessionID = translated
 		p.ToolCall = json.RawMessage(a.RedactContexts(string(p.ToolCall)))
 		// A subagent's question is put in its chat, saying which subagent
 		// asks (subagents.go).
@@ -290,6 +373,11 @@ func (h *Handler) Request(ctx context.Context, method string, params json.RawMes
 		if chat, sub := a.ResolveRequestChat(p.SessionID); sub != nil {
 			id, ok = a.AskAsSubagent(ctx, chat, sub, p.ToolCall, p.Options)
 		} else {
+			if a.LookupConversation != nil {
+				if s := a.LookupConversation(p.SessionID); s != nil {
+					p.ToolCall = s.enrichPermissionTool(permissionOwner, p.ToolCall)
+				}
+			}
 			id, ok = a.AskPermission(ctx, p.SessionID, p.ToolCall, p.Options)
 		}
 		if !ok {
@@ -301,6 +389,7 @@ func (h *Handler) Request(ctx context.Context, method string, params json.RawMes
 		if err := json.Unmarshal(params, &p); err != nil {
 			return nil, &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
 		}
+		p.SessionID = translated
 		if err := agents.ValidateLineRange(p.Line, p.Limit); err != nil {
 			return nil, &acp.Error{Code: acp.CodeInternal, Message: err.Error()}
 		}
@@ -330,6 +419,7 @@ func (h *Handler) Request(ctx context.Context, method string, params json.RawMes
 		// which live among Dinah's settings, may be written.
 		// A subagent writes in its chat's workspace, and the chat shows the
 		// write (subagents.go).
+		p.SessionID = translated
 		ws, chatID := "", p.SessionID
 		chat, sub := a.ResolveRequestChat(p.SessionID)
 		if chat != nil {

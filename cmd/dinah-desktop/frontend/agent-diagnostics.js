@@ -75,7 +75,7 @@
     expiry = setTimeout(function () { finish('complete'); }, args.seconds * 1000);
     status(); return snapshot();
   }
-  function snapshot() {
+  function snapshot(chatId) {
     active();
     var before = performance.now();
     var result = {
@@ -85,6 +85,7 @@
       coverage: { retained: events.length, overwritten: overwritten, rateOmissions: omitted, scriptOmissions: scriptsOmitted },
       counts: { elements: document.getElementsByTagName('*').length, windows: document.querySelectorAll('.win').length, transcriptRows: document.querySelectorAll('.activity-row').length, toolRows: document.querySelectorAll('.tool-row').length },
       scheduler: window.dinahRender.diagnostics(),
+      restoreProgress: window.dinahRestoreProgress ? window.dinahRestoreProgress.snapshot(chatId) : { state: 'unavailable', truncated: false, omittedAttempts: 0, entries: [] },
       rendererHeap: 'requires_profiler', events: events.slice(), collectionMs: 0
     };
     result.collectionMs = performance.now() - before;
@@ -105,7 +106,10 @@
       if (state === 'running') finish('stopped');
       return snapshot();
     }
-    if (args.operation === 'snapshot') return snapshot();
+    if (args.operation === 'snapshot') {
+      if (args.chatId !== undefined && (typeof args.chatId !== 'string' || !args.chatId.length || args.chatId.length > 256)) throw new Error('Invalid restore chat filter.');
+      return snapshot(args.chatId);
+    }
     throw new Error('Unknown diagnostic operation.');
   }
   var stop = document.getElementById('agent-diagnostics-stop');

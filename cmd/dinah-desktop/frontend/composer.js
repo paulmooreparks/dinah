@@ -103,6 +103,69 @@
     return h;
   }
 
+  // Remote history retains references, one selected body and the current draft.
+  function remoteHistory(o) {
+	function position(ref) { return BigInt(ref.order || ref.seq); }
+    var h = { entries: [], at: -1, typing: null }, refs = [], selected = null, generation = 0, chat = null;
+    function reset() { generation++; refs = []; selected = null; h.at = -1; h.typing = null; chat = o.chat(); }
+    function same(id, token, text) { return chat === id && o.chat() === id && generation === token && o.read() === text; }
+    h.draft = function (now) { return h.at >= 0 ? h.typing : now; };
+    h.set = function () {};
+    h.clear = reset;
+    h.push = function () { reset(); };
+    h.input = function () { generation++; selected = null; h.at = -1; h.typing = null; };
+    h.load = async function () {
+      if (chat !== o.chat()) reset();
+      var id = chat, token = generation;
+      var page = await o.references(id, '', false);
+      if (chat === id && o.chat() === id && generation === token && !selected) refs = page;
+      return [];
+    };
+    async function move(newer, box) {
+      if (chat !== o.chat()) reset();
+      var id = chat, text = o.read(), token = ++generation, draft;
+      if (h.at < 0) h.typing = text;
+      var current = selected;
+      var candidates = refs.filter(function (ref) { return !current || (newer ? position(ref) > position(current) : position(ref) < position(current)); });
+      candidates.sort(function (a, b) { return position(a) < position(b) ? (newer ? -1 : 1) : (newer ? 1 : -1); });
+      try {
+        if (!candidates.length) {
+          var page = await o.references(id, current && current.seq || '', newer);
+          if (!same(id, token, text)) return;
+          if (page.length) refs = page;
+          candidates = page;
+        }
+        if (!same(id, token, text)) return;
+        var ref = candidates[0];
+        if (!ref) {
+          if (newer) { draft = h.typing; selected = null; h.at = -1; h.typing = null; o.write(draft || ''); }
+          return;
+        }
+        selected = ref; h.at = 0;
+        var body = '', offset = '0';
+        for (;;) {
+          var part = await o.range(id, ref.seq, offset);
+          if (!same(id, token, text) || selected !== ref) return;
+          if (!part || typeof part.text !== 'string' || !part.done && (!part.next || part.next === offset)) throw new Error('The saved prompt could not be read completely.');
+          body += part.text;
+          if (part.done) break;
+          offset = part.next;
+        }
+        if (same(id, token, text) && selected === ref) { o.write(body); box.setSelectionRange(0, 0); }
+      } catch (error) {
+        if (same(id, token, text)) { draft = h.typing; selected = null; h.at = -1; h.typing = null; o.write(draft || ''); o.error(error); }
+      }
+    }
+    h.key = function (e, box) {
+      var newer = e.key === 'ArrowDown';
+      if (e.key === 'ArrowUp' && caretRows(box).first || newer && h.at >= 0 && caretRows(box).last) {
+        e.preventDefault(); move(newer, box); return true;
+      }
+      return false;
+    };
+    return h;
+  }
+
   /* The box's keys: the send key, and Up and Down through o.history.
      o.send(event) sends. A list the box opens over itself, such as a
      chat's skills or a group's members, takes its keys first, in the
@@ -519,5 +582,5 @@
   }
 
   window.dinahComposer = { addItems: addItems, setSendKey: setSendKey, sendKey: function () { return sendKey; }, sendKeyName: sendKeyName, fit: fit, caretRows: caretRows,
-    history: history, bind: bind, box: box, layout: layout, keeper: keeper, forget: forget, attachments: attachments, editMenu: editMenu, sizeWords: sizeWords, maxFile: MAX_FILE };
+    history: history, remoteHistory: remoteHistory, bind: bind, box: box, layout: layout, keeper: keeper, forget: forget, attachments: attachments, editMenu: editMenu, sizeWords: sizeWords, maxFile: MAX_FILE };
 })();

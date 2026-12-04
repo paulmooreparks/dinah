@@ -82,6 +82,9 @@ func isCutOf(title, line string) bool {
 
 // judgedTitle is the judged title kept for a chat.
 func (a *App) judgedTitle(id string) (JudgedTitle, bool) {
+	if a.foundation != nil {
+		return JudgedTitle{}, false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	jt, ok := a.settings.JudgedTitles[id]
@@ -103,12 +106,15 @@ func (a *App) withJudgedTitle(id, title string) string {
 // chat the person has not named, and does nothing otherwise, which includes a
 // first message of files only and a chat that was titled before this run.
 func (a *App) noteFirstPrompt(s *Session, p *prompt) {
+	if a.foundation != nil {
+		return
+	}
 	if len(p.Delivered()) > 0 || p.Label() != "" {
 		return
 	}
 	id := s.ID()
 	a.mu.Lock()
-	named := a.settings.SessionTitles[id] != ""
+	named := a.chatTitleLocked(id) != ""
 	_, judged := a.settings.JudgedTitles[id]
 	a.mu.Unlock()
 	if named || judged {

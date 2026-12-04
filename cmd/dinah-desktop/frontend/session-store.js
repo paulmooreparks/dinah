@@ -23,17 +23,18 @@
     // Others that need to know of every Info applied, such as the chat sequencer.
     var infoListeners = [];
     function onInfo(fn) { infoListeners.push(fn); }
-    function applyInfo(session, info) {
+    function applyInfo(session, info, again) {
       // A snapshot older than the one already applied is ignored (state-order.js).
-      if (!window.dinahStateOrder.accept('agent:session', session.id, info)) return;
+      // Saved-only catalog entries cannot supersede a live versioned owner.
+      if (again && info.stateVer === undefined && window.dinahStateOrder.held('agent:session', session.id)) return false;
+      if (!window.dinahStateOrder.accept('agent:session', session.id, info, again)) return false;
       session.info = Object.assign({}, session.info, info);
       if (Object.prototype.hasOwnProperty.call(info, 'title')) session.titleKnown = true;
       // A versioned snapshot is the whole of the chat's information, so what it leaves out is gone: a hold that
       // has ended, a choice that was forgotten.
       if (info.stateVer !== undefined) { if (!info.hold) session.info.hold = null; if (!info.choice) session.info.choice = ''; if (!info.switch) delete session.info.switch; if (!info.lead) session.info.lead = null; }
       if (info.stateVer !== undefined) { if (!info.chatState) delete session.info.chatState; if (!info.team) delete session.info.team; if (!info.model) delete session.info.model; }
-      infoListeners.forEach(fn => fn(session.id, info));
-      document.dispatchEvent(new CustomEvent('dinah:session-info', { detail: { id: session.id } }));
+      if (again && !info.model) delete session.info.model;
       if (typeof info.working === 'boolean') session.working = info.working;
       if (session.working === false) session.stopping = false;
       if (Array.isArray(info.queued)) session.queued = info.queued;
@@ -43,6 +44,9 @@
         session.subagents = info.subagents;
         adapter.subagentsChanged(session.subagents.filter(sub => !sub.thisRun).length !== earlier);
       }
+      infoListeners.forEach(fn => fn(session.id, info));
+      document.dispatchEvent(new CustomEvent('dinah:session-info', { detail: { id: session.id } }));
+      return true;
     }
     return { records, get, applyInfo, onInfo, provider };
   }

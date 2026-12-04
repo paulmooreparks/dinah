@@ -69,3 +69,27 @@ func TestInstallRefusesWrongCompilerBeforeReplacingEitherProgram(t *testing.T) {
 		t.Fatalf("correct compiler refused: %v", err)
 	}
 }
+
+func TestInstallRefusesMissingRelayBeforeReplacingPrograms(t *testing.T) {
+	self, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := buildinfo.ReadFile(self)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	cli, window, relay := filepath.Join(dir, "command"), filepath.Join(dir, "window"), filepath.Join(dir, "relay")
+	writeProgram(t, cli, "existing command")
+	writeProgram(t, window, "existing window")
+	writeProgram(t, relay, "existing relay")
+	checked := false
+	err = installProgramsChecked([]installProgram{{self, cli}, {self, window}, {filepath.Join(dir, "missing"), relay}}, info.GoVersion, func() error { checked = true; return nil })
+	if err == nil || checked {
+		t.Fatalf("invalid relay reached startup or placement: %v, checked=%t", err, checked)
+	}
+	if readProgram(t, cli) != "existing command" || readProgram(t, window) != "existing window" || readProgram(t, relay) != "existing relay" {
+		t.Fatal("invalid relay changed installed programs")
+	}
+}

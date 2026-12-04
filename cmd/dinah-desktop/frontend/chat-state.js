@@ -30,7 +30,9 @@
   var chats = new Map(), buses = new Map(), groups = new Map();
   function read(value) {
     value = value || {};
-    return chats.get(value.sessionId || value.chat || value.id) || buses.get(value.bus || value.id) || value.chatState || value;
+    // Session snapshots already carry the host's projection for their prompt
+    // observation. A delayed aggregate must not hide that current snapshot.
+    return value.chatState || (value.life ? value : null) || chats.get(value.sessionId || value.chat || value.id) || buses.get(value.bus || value.id) || value;
   }
   function counts(value) {
     return value && (groups.get(value.name) || value.counts || value.team || value);

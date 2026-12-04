@@ -161,14 +161,33 @@ func (q *QueueStore) Arm(id string) {
 // Forget takes a chat's file away, for a chat whose messages were discarded or
 // moved, and drops anything not yet written for it.
 func (q *QueueStore) Forget(id string) {
+	if err := q.erase(id, false); err != nil {
+		q.logf("the queue file of chat %s could not be removed: %v", id, err)
+	}
+}
+
+// Erase discards the selected queue and reports local deletion failure.
+// The caller must stop all producers for this chat before final erasure.
+func (q *QueueStore) Erase(id string) error {
+	return q.erase(id, true)
+}
+
+func (q *QueueStore) erase(id string, final bool) error {
 	q.mu.Lock()
 	delete(q.pending, id)
 	q.armed[id] = true
 	q.mu.Unlock()
 	q.Flush()
-	if err := os.Remove(q.path(id)); err != nil && !errors.Is(err, os.ErrNotExist) {
-		q.logf("the queue file of chat %s could not be removed: %v", id, err)
+	names := []string{q.path(id)}
+	if final {
+		names = append(names, q.path(id)+".pending", q.path(id)+".bad")
 	}
+	for _, name := range names {
+		if err := os.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
 }
 
 func (q *QueueStore) kickLocked() {

@@ -18,14 +18,15 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // Other test runs may be using the machine, so a wait is given far longer than the program needs when it is alone.
 const WAIT = 180000;
 
-async function hiddenDesktop({ desktop, agent, out, setupShown = false, profiling = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
+async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = false, profiling = false, nativeStartupProbe = false, initTrace = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
   if (!desktop || !agent || !out || fs.existsSync(out)) throw Error('Supply the desktop program, the stand-in agent and a fresh output folder.');
+  if (preparedHome && (!path.isAbsolute(preparedHome) || !fs.statSync(preparedHome).isDirectory())) throw Error('Supply an absolute prepared test home directory.');
   fs.mkdirSync(out, { recursive: true });
   for (const name of ['home', 'profile', 'appdata', 'local', 'tmp']) fs.mkdirSync(path.join(out, name));
   // A copy of the program that is not the installed one registers its helper only for a workspace in its temporary folder.
   const workspace = path.join(out, 'tmp', 'workspace');
   fs.mkdirSync(workspace);
-  const home = path.join(out, 'home'), exe = path.join(out, windowName), entry = path.join(out, 'entry.txt');
+  const home = preparedHome || path.join(out, 'home'), exe = path.join(out, windowName), entry = path.join(out, 'entry.txt');
   fs.copyFileSync(desktop, exe);
   // A Devin chat is started only when the command program is beside the window program or on PATH (devin_steering.go).
   // The program is given no PATH of the person's, so the command program built from the same source is put beside it.
@@ -52,6 +53,8 @@ async function hiddenDesktop({ desktop, agent, out, setupShown = false, profilin
   }
   env[homeVar] = home; env[entryVar] = entry;
   if (profiling) env[homeVar.replace(/HOME$/, 'DESKTOP_PROFILE')] = '1';
+  if (nativeStartupProbe) env[homeVar.replace(/HOME$/, 'NATIVE_STARTUP_PROBE')] = '1';
+  if (initTrace) env.GODEBUG = 'inittrace=1';
   const t = { out, home, exe, workspace, agent: path.resolve(agent), page: null, browser: null, pid: 0, errors: [], evidence: [], checks: [], failures: [] };
   let child = null, exited = null, releaseLock = null;
 
@@ -114,14 +117,25 @@ async function hiddenDesktop({ desktop, agent, out, setupShown = false, profilin
 
   t.start = async () => {
     if (!releaseLock) releaseLock = await acquire(process.platform === 'win32' ? {} : { lockPath: path.join(require('os').tmpdir(), 'Dinah', 'browser-tests.lock') });
-    if (!t.browser) t.browser = await chromium.launch({ ...(process.platform === 'win32' ? { executablePath: EDGE } : {}), headless: true });
+    if (!nativeStartupProbe && !t.browser) t.browser = await chromium.launch({ ...(process.platform === 'win32' ? { executablePath: EDGE } : {}), headless: true });
     fs.rmSync(entry, { force: true });
     const log = fs.openSync(path.join(out, 'desktop.log'), 'a');
+    const spawnedAt=performance.now();
     child = spawn(exe, [], { env, cwd: out, windowsHide: true, detached: process.platform !== 'win32', stdio: ['ignore', log, log] });
     fs.closeSync(log);
     const started = child;
     exited = new Promise(resolve => started.once('exit', resolve));
     t.pid = child.pid;
+    if (nativeStartupProbe) {
+      const receipt = await t.until(() => {
+        if (started.exitCode !== null) throw Error('The native probe ended before readiness.');
+        let value; try { value = JSON.parse(read('entry.txt')); } catch { return false; }
+        return value.pid === child.pid && value.ready ? value : false;
+      }, 'the actual hidden native shell to settle');
+      t.nativeStartup = receipt;
+      t.keep({nativeStartup:receipt,spawnToReadyObservedMs:performance.now()-spawnedAt,pollResolutionMs:100,externalBrowser:false});
+      return child.pid;
+    }
     const url = await t.until(() => { if (started.exitCode !== null) throw Error('The program ended before it wrote its page address.'); return read('entry.txt').trim(); }, 'the page address of the hidden program');
     t.page = await t.browser.newPage({ viewport: { width: 1440, height: 1000 } });
     t.page.setDefaultTimeout(WAIT);

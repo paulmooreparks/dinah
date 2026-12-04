@@ -40,6 +40,13 @@ type Handler interface {
 	Request(ctx context.Context, method string, params json.RawMessage) (any, *Error)
 }
 
+// SessionUpdateHandler optionally receives an in-process session update without
+// serializing and then decoding its envelope. Update must be valid JSON and is
+// borrowed only for the call; a receiver retaining it must copy it.
+type SessionUpdateHandler interface {
+	NotifySessionUpdate(sessionID string, update json.RawMessage)
+}
+
 // Error is a JSON-RPC error object.
 type Error struct {
 	Code    int    `json:"code"`
@@ -476,6 +483,11 @@ func (c *Conn) RegisterTraceRedactor(redact func(string) string) {
 // traceMessage traces a message sent or received: the whole line, or its
 // method and ID alone when only headers are traced.
 func (c *Conn) traceMessage(direction string, m message, line []byte) {
+	// The writer is fixed when the connection is created. Skip preparation
+	// before constructing prefixes or header text when no trace was requested.
+	if c.trace == nil {
+		return
+	}
 	if !c.headersOnly {
 		c.traceLine(direction+" ", line)
 		return

@@ -20,7 +20,7 @@ The bus database has the times, in UTC.
 
 Both messages have the member's bus session in their `mentions` column, so the bus knew whom they asked. Both deliveries have the same `delivered_at`, to the fraction of a second, which is also the session's `last_seen`. That is one delivery of everything waiting when the chat connected, 72 seconds after the first message, and it matches Paul opening the window. The other three members of the team, which the messages did not ask, have deliveries that are still waiting, as they should.
 
-The member is a Codex chat, session `codex:01a1a469-e6d0-7502-9b05-a09bdece6701`, bus session `window-WNRUZSO24CLIY366OTPRJSUYBP`. `dinah.team/list@1` reported it as closed, with the reason "its chat is not open", a few minutes before the assignment. The window's log has no line about a wake for it in that minute, neither an attempt nor a refusal.
+The member is a Codex chat, session `codex:01a1a469-e6d0-7502-9b05-a09bdece6701`, bus session `window-SESSIONID`. `dinah.team/list@1` reported it as closed, with the reason "its chat is not open", a few minutes before the assignment. The window's log has no line about a wake for it in that minute, neither an attempt nor a refusal.
 
 ## Where to Look
 

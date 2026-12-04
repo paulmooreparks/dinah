@@ -4,6 +4,17 @@ import "slices"
 
 // Binning suppresses chat-owned cards without altering their retained content.
 func (a *App) cleanupVisibleNotification(item Notification) (Notification, bool) {
+	if a.foundation != nil {
+		if item.SessionID != "" && a.removedChat(item.SessionID) || item.Lead != "" && a.removedChat(item.Lead) {
+			return item, false
+		}
+		if len(item.Chats) != 0 {
+			item.Chats = slices.Clone(item.Chats)
+			item.Chats = slices.DeleteFunc(item.Chats, func(c BusChatRef) bool { return a.removedChat(c.ID) })
+			return item, len(item.Chats) != 0
+		}
+		return item, true
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if _, removed := a.settings.RemovedChats[item.SessionID]; item.SessionID != "" && removed {

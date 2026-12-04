@@ -109,7 +109,7 @@ func (a *App) orgChartActionSnapshot() (orgChartActionSnapshot, error) {
 		return x, err
 	}
 	a.mu.Lock()
-	x.saved, err = a.settings.clone()
+	x.saved, err = a.metadataSettingsLocked()
 	a.mu.Unlock()
 	if err != nil {
 		return x, err
@@ -333,6 +333,10 @@ func (a *App) orgChartActions(x orgChartActionSnapshot, chatID string) (OrgChart
 		}
 	}
 	if chatID != "" {
+		if a.foundation != nil {
+			out.Unavailable = append(out.Unavailable, OrgChartUnavailable{"delete_chat", foundationRecycleUnavailable})
+			return out, nil
+		}
 		listing, err := a.ListChatCleanup()
 		if err != nil {
 			return out, err

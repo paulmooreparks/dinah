@@ -177,3 +177,27 @@ func TestEveryUsageUpdateSaysWhetherItsWindowIsKnown(t *testing.T) {
 		t.Errorf("an update with no size was given a window: %s", seen)
 	}
 }
+
+func TestDirectSessionUpdateMatchesEnvelopeEffects(t *testing.T) {
+	for _, update := range []string{
+		`{"sessionUpdate":"agent_message_chunk","content":{"type":"text","text":"secret"}}`,
+		`{"sessionUpdate":"user_message_chunk","content":{"type":"text","text":"ordinary text"}}`,
+	} {
+		wire, _, wireOrder := handlerFixture(t)
+		direct, _, directOrder := handlerFixture(t)
+		var wireRaw, directRaw json.RawMessage
+		wire.host.RecordConversationUpdate = func(_ *Conversation, raw json.RawMessage, _ bool) *LoggedEvent {
+			wireRaw = append(json.RawMessage(nil), raw...)
+			return nil
+		}
+		direct.host.RecordConversationUpdate = func(_ *Conversation, raw json.RawMessage, _ bool) *LoggedEvent {
+			directRaw = append(json.RawMessage(nil), raw...)
+			return nil
+		}
+		notifyHandler(wire, update)
+		direct.NotifySessionUpdate("chat", json.RawMessage(update))
+		if !reflect.DeepEqual(*wireOrder, *directOrder) || string(wireRaw) != string(directRaw) {
+			t.Fatalf("effects differ: %v / %v; %s / %s", *wireOrder, *directOrder, wireRaw, directRaw)
+		}
+	}
+}

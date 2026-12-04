@@ -13,6 +13,9 @@ func journalPath(id string) string {
 }
 
 func (a *App) journal(id, kind string) {
+	if a.foundation != nil {
+		return
+	}
 	if folderClosed() {
 		return
 	}
@@ -25,11 +28,19 @@ func (a *App) journal(id, kind string) {
 }
 
 // SessionTimes returns message times in journal order, or an empty list.
-func (a *App) SessionTimes(id string) []JournalEntry { return a.journals.Times(id, journalPath) }
+func (a *App) SessionTimes(id string) []JournalEntry {
+	if a.foundation != nil {
+		return []JournalEntry{}
+	}
+	return a.journals.Times(id, journalPath)
+}
 
 func (a *App) forgetJournal(id string) { a.journals.Forget(id, journalPath) }
 
 func (a *App) recordedActivity(id string) string {
+	if a.foundation != nil {
+		return ""
+	}
 	at := a.journals.Latest(id, journalPath)
 	if at.IsZero() {
 		return ""

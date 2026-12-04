@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -8,6 +9,7 @@ import (
 	"path/filepath"
 
 	"studio/internal/acp"
+	"studio/internal/foundation"
 	"studio/internal/programs"
 )
 
@@ -23,12 +25,21 @@ func checkInstallStartup(desktop, command, scratch string, run func(*exec.Cmd) e
 		return err
 	}
 	out := filepath.Join(scratch, "startup")
+	home, err := filepath.Abs(filepath.Join(scratch, "startup-home"))
+	if err != nil {
+		return err
+	}
+	// Use the same empty-profile initialization API as the foundation fixture.
+	if err := foundation.InitFresh(context.Background(), home); err != nil {
+		return fmt.Errorf("hidden startup home: %w", err)
+	}
 	options, err := json.Marshal(map[string]string{
-		"command":     command,
-		"commandName": programs.FileName(product.CommandProgram),
-		"windowName":  programs.FileName(product.WindowProgram),
-		"homeVar":     product.HomeVar(),
-		"entryVar":    product.ShellEntryVar(),
+		"preparedHome": home,
+		"command":      command,
+		"commandName":  programs.FileName(product.CommandProgram),
+		"windowName":   programs.FileName(product.WindowProgram),
+		"homeVar":      product.HomeVar(),
+		"entryVar":     product.ShellEntryVar(),
 	})
 	if err != nil {
 		return err

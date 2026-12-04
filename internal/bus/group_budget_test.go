@@ -97,7 +97,7 @@ func TestAGroupHasNoHopLimit(t *testing.T) {
 		t.Fatal(err)
 	}
 	pair := []Session{g.a, g.c}
-	for turn := 1; turn <= 3*MaxHops; turn++ {
+	for turn := 1; turn <= 3*3; turn++ {
 		from, to := pair[turn%2], pair[(turn+1)%2]
 		g.say(&from, "your turn", to.ID)
 		if g.rings(to) != 1 || !g.wakes(to) {
@@ -110,19 +110,19 @@ func TestAGroupHasNoHopLimit(t *testing.T) {
 	}
 }
 
-// A message outside a group is still stopped by the hop limit.
-func TestDirectMessagesStillMeetTheHopLimit(t *testing.T) {
+// Direct actions remain eligible beyond legacy hop counts.
+func TestDirectActionsRemainEligibleBeyondLegacyHopLimit(t *testing.T) {
 	g := newBudgetGroup(t)
 	ctx := context.Background()
 	pair := []Session{g.a, g.c}
-	for hop := 1; hop <= MaxHops+1; hop++ {
+	for hop := 1; hop <= 3+1; hop++ {
 		from, to := pair[hop%2], pair[(hop+1)%2]
 		if _, err := g.b.Send(ctx, Sender{Session: &from}, to.Title, "direct", nil, 0); err != nil {
 			t.Fatal(err)
 		}
 		n := g.rings(to)
-		if want := hop <= MaxHops; (n == 1) != want {
-			t.Fatalf("hop %d rang %d, want ringing %v", hop, n, want)
+		if n != 1 {
+			t.Fatalf("explicit action at hop %d rang %d", hop, n)
 		}
 		g.take(to, "PostToolUse")
 	}
@@ -166,8 +166,8 @@ func TestASpentBudgetDeliversMentionsWithoutWaking(t *testing.T) {
 	}
 }
 
-// The person's post refills the budget, whoever it mentions or whether it
-// mentions anyone, and the mention that was waiting then wakes its chat.
+// The person's explicit post refills the budget, and the request that was
+// waiting then wakes its chat.
 func TestThePersonsPostRefillsTheBudget(t *testing.T) {
 	for _, everyone := range []bool{false, true} {
 		g := newBudgetGroup(t)
@@ -293,7 +293,7 @@ func TestGroupMessagesDoNotAdvanceAChatsHopCount(t *testing.T) {
 	ctx := context.Background()
 	other, _ := g.b.RegisterSession(ctx, "window-z", workspace(t, g.root, "pudl"), "Docs")
 	pair := []Session{g.a, g.c}
-	for turn := 1; turn <= 4*MaxHops; turn++ {
+	for turn := 1; turn <= 4*3; turn++ {
 		from, to := pair[turn%2], pair[(turn+1)%2]
 		g.say(&from, "your turn", to.ID)
 		g.take(to, DoorbellTurn)

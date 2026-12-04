@@ -8,6 +8,14 @@ import (
 
 // These interim pure bodies can be replaced by the durable logical model.
 func logicalChatReferencesFromSettings(s Settings) []string {
+	if s.foundationChats != nil {
+		ids := make([]string, 0, len(s.foundationChats))
+		for id := range s.foundationChats {
+			ids = append(ids, id)
+		}
+		sort.Strings(ids)
+		return ids
+	}
 	known := map[string]bool{}
 	for id, row := range s.ListedChats {
 		if !providerRegistry[row.Provider].NativeSessionsRequireImport || row.LocalObservation {
@@ -59,6 +67,13 @@ func logicalChatReferencesFromSettings(s Settings) []string {
 type LogicalChatMetadata struct{ Title, Workspace, Lifecycle string }
 
 func logicalChatMetadataFromSettings(s Settings, reference string) (LogicalChatMetadata, error) {
+	if s.foundationChats != nil {
+		c, ok := s.foundationChats[reference]
+		if !ok {
+			return LogicalChatMetadata{}, fmt.Errorf("the foundation chat is unavailable")
+		}
+		return LogicalChatMetadata{Title: c.Chat.Title, Workspace: c.Chat.Workspace, Lifecycle: "active"}, nil
+	}
 	members, err := logicalChatMembersFromSettings(s, reference)
 	out := LogicalChatMetadata{Lifecycle: "active"}
 	for _, member := range members.Members {

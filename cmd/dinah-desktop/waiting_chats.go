@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -98,6 +99,25 @@ func heldRecipientsAt(stateDir string) func() map[string]bool {
 }
 
 func (a *App) waitingRoute(origin, cwd string) (sessionhost.WakeRoute, error) {
+	if a.foundation != nil {
+		_, current, err := a.foundation.ContinuationIdentity(context.Background(), origin)
+		if err != nil {
+			return sessionhost.WakeRoute{}, err
+		}
+		c, err := a.foundation.Chat(context.Background(), current)
+		if err != nil {
+			return sessionhost.WakeRoute{}, err
+		}
+		provider, err := a.savedSessionProvider(current)
+		if err != nil {
+			return sessionhost.WakeRoute{}, err
+		}
+		recipient := a.knownBusID(current)
+		if recipient == "" {
+			return sessionhost.WakeRoute{}, errors.New("the waiting chat is not known on the bus")
+		}
+		return sessionhost.WakeRoute{Origin: origin, Target: current, Recipient: recipient, TargetRecipient: recipient, Cwd: c.Workspace, Provider: provider, Title: c.Title}, nil
+	}
 	if a.removedChat(origin) {
 		return sessionhost.WakeRoute{}, errors.New("this chat was removed")
 	}
@@ -115,8 +135,8 @@ func (a *App) waitingRoute(origin, cwd string) (sessionhost.WakeRoute, error) {
 	}
 	if live := a.session(target); live != nil && live.Open() && !live.Parked() && live.Cwd() != "" {
 		cwd = live.Cwd()
-	} else if tr, err := sessionhost.ReadTranscript(configDir(), target); err == nil && tr.Workspace != "" {
-		cwd = tr.Workspace
+	} else if workspace, err := sessionhost.ReadTranscriptWorkspace(configDir(), target); err == nil && workspace != "" {
+		cwd = workspace
 	}
 	if cwd == "" {
 		return sessionhost.WakeRoute{}, errors.New("the waiting chat's workspace is unavailable; review its saved history")
@@ -127,14 +147,14 @@ func (a *App) waitingRoute(origin, cwd string) (sessionhost.WakeRoute, error) {
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	recipient := a.settings.BusSessions[origin]
+	recipient := a.chatRecipientLocked(origin)
 	if recipient == "" {
 		tr := a.settings.ChatTransfers[origin]
 		if destination, _, ok := committedDestination(&a.settings, origin, tr.Recipient); ok && destination == target {
 			recipient = tr.Recipient
 		}
 	}
-	return sessionhost.WakeRoute{Origin: origin, Target: target, Recipient: recipient, TargetRecipient: a.settings.BusSessions[target], Cwd: cwd, Provider: provider, Title: a.settings.SessionTitles[target], RoutingError: resolutionError}, nil
+	return sessionhost.WakeRoute{Origin: origin, Target: target, Recipient: recipient, TargetRecipient: a.chatRecipientLocked(target), Cwd: cwd, Provider: provider, Title: a.chatTitleLocked(target), RoutingError: resolutionError}, nil
 }
 
 // OpenWaitingSession joins only the generation issued by the wake owner. It is
@@ -153,10 +173,13 @@ func (a *App) OpenWaitingSession(origin, attempt string) (SessionInfo, error) {
 	var missing *missingNativeError
 	if errors.As(err, &missing) && missing.detail.Recoverable {
 		id := missing.detail.SessionID
-		r := a.nativeRecord(id)
+		r, recordErr := a.nativeRecord(id)
+		if recordErr != nil {
+			return SessionInfo{}, errors.Join(err, recordErr)
+		}
 		if !r.LastFailed && (r.Refused || !r.Prompted) {
-			if tr, readErr := readTranscript(id); readErr == nil && tr != nil {
-				info, err = a.recoverNativeSession(tr.Workspace, id, missing.detail.Provider)
+			if workspace, readErr := sessionhost.ReadTranscriptWorkspace(configDir(), id); readErr == nil {
+				info, err = a.recoverNativeSession(workspace, id, missing.detail.Provider)
 				if err == nil {
 					if s := a.session(info.ID); s != nil {
 						a.mu.Lock()

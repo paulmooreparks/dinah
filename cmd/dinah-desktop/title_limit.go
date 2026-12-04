@@ -12,6 +12,9 @@ import (
 // the names the person gave. The pass changes nothing when every title is
 // already clean.
 func (a *App) shortenTitles() {
+	if a.foundation != nil {
+		return
+	}
 	err := a.busHost().With(func(b *bus.Bus) error {
 		n, err := b.ShortenTitles(context.Background())
 		if err == nil && n > 0 {

@@ -206,6 +206,13 @@ func (a *App) chatProviderOf(chat string) string {
 	if s := a.session(chat); s != nil {
 		return normalizedProvider(s.Provider())
 	}
+	if a.foundation != nil {
+		provider, err := a.savedSessionProvider(chat)
+		if err == nil {
+			return provider
+		}
+		return ""
+	}
 	return providerForSession(chat)
 }
 

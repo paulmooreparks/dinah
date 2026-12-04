@@ -125,7 +125,7 @@ func (b *Bus) SetGroupBudget(ctx context.Context, group string, budget int) erro
 // message that is not a group's, and a group's that mentions the session.
 // Messages sent before groups were made of chats may also mention everyone
 // or the session's workspace.
-const askedSQL = `(m.room = '' OR m.mentions LIKE '%,' || s.id || ',%' OR m.mentions LIKE '%,everyone,%' OR m.mentions LIKE '%,*,%' OR m.mentions LIKE '%,' || s.workspace || ',%')`
+const askedSQL = `(m.room = '' OR (m.attention_reason NOT IN ('engaged','lead','everyone') AND (m.mentions LIKE '%,' || s.id || ',%' OR m.mentions LIKE '%,everyone,%' OR m.mentions LIKE '%,*,%' OR m.mentions LIKE '%,' || s.workspace || ',%')))`
 
 // wakesSQL admits action requests only. Informational group deliveries remain
 // unread until the recipient takes a turn for another reason.
@@ -873,7 +873,7 @@ func (b *Bus) MarkRoomRead(ctx context.Context, room string) error {
 
 // RemoveWorkspace takes a workspace off the bus: one with no session open,
 // such as one a session started in a folder by mistake. Its chats leave
-// their groups, and its links, subscriptions and waiting deliveries go with
+// their groups, and its subscriptions and waiting deliveries go with
 // it; its messages stay.
 func (b *Bus) RemoveWorkspace(ctx context.Context, name string) error {
 	name = strings.ToLower(strings.TrimSpace(name))
@@ -887,7 +887,6 @@ func (b *Bus) RemoveWorkspace(ctx context.Context, name string) error {
 		}
 		for _, q := range []string{
 			`DELETE FROM room_members WHERE member_kind = 'session' AND member IN (SELECT id FROM sessions WHERE workspace = ?)`,
-			`DELETE FROM links WHERE workspace_a = ?1 OR workspace_b = ?1`,
 			`DELETE FROM subscriptions WHERE consumer = ?1 OR library = ?1`,
 			`DELETE FROM deliveries WHERE recipient_kind = 'workspace' AND recipient = ? AND delivered_at IS NULL`,
 			`DELETE FROM agent_sessions WHERE session IN (SELECT id FROM sessions WHERE workspace = ?)`,

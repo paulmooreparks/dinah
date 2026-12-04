@@ -4,7 +4,7 @@ Paul asked on 28 October 2026 how to sign a release of the Git extension, believ
 
 ## Your Signing Key Already Exists
 
-A signing key was made on 25 October 2026, when the Git extension was first packaged, and it is at `C:\Users\paul\.dinah\extension-keys\paul-parks.private-key`. It is an Ed25519 private key written as one line of base64 by the SDK's `keygen` command. On 28 October I checked that its public half is the key Dinah pinned when it installed the Git extension (`JSsXyoyWDux66kUFFLVdLRtGs0cRqZ/emP0n8sHaDKY=`), so a package signed with this file installs as an update of the one you have.
+A signing key was made on 25 October 2026, when the Git extension was first packaged, and it is at `C:\Users\example\.dinah\extension-keys\paul-parks.private-key`. It is an Ed25519 private key written as one line of base64 by the SDK's `keygen` command. On 28 October I checked that its public half is the key Dinah pinned when it installed the Git extension (`JSsXyoyWDux66kUFFLVdLRtGs0cRqZ/emP0n8sHaDKY=`), so a package signed with this file installs as an update of the one you have.
 
 Dinah pins the first key that signs an extension and refuses any later version signed with another key, so that nobody else can push an update to an extension you trust. That rule makes this file irreplaceable. If it is lost, no update to the Git extension can be installed over the current one; every installation would have to remove the extension and install it again, accepting a new key.
 
@@ -34,7 +34,7 @@ It refuses to overwrite an existing file.
 
 ## Releasing the Git Extension
 
-The Git extension's repository is `C:\Users\paul\source\repos\dinah-git`, and it is public on GitHub. The release prepared on 28 October is on its local branch `pudl-0.93`, which moves it to PUDL 0.93.0's glyphs and category colours. Dinah must already be on PUDL 0.93.0 before you install it, and it is from 28 October.
+The Git extension's repository is `C:\Users\example\source\repos\dinah-git`, and it is public on GitHub. The release prepared on 28 October is on its local branch `pudl-0.93`, which moves it to PUDL 0.93.0's glyphs and category colours. Dinah must already be on PUDL 0.93.0 before you install it, and it is from 28 October.
 
 1. **Merge the work.** In `dinah-git`, merge `pudl-0.93` into `main`, or ask Dinah Development to.
 2. **Set the version.** The version is the constant `Version` in `contract.go` (0.2.0 now), and one test (`git_test.go`) checks it. Raise both, to 0.3.0 for this release.

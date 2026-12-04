@@ -48,6 +48,7 @@ var pageMethods = func() map[string]pageMethodClass {
  SetResponsivenessRecording GetResponsivenessTimingSnapshot BackgroundChatLimit
  FileAccessPolicy CheckFileAccessPath FileAccessLog
  AckUIStateFlush AnswerExitConfirmation BeginExitWork EndExitWork ExitStatus
+ ShellState CompleteShellStartup ReportNativeStartup ReadChatDirectory ReadChatDisplay ReadChatDisplayBefore ReadChatDisplayText ReadChatDisplayPrompts FoundationChat FoundationChats ListDeletingChats SaveChatHistory
  NativeWindowState NativeWindowAction State Sessions SessionsAt SavedChats StartupChatWork DeclaredProviders RefreshProviderSessions History SavedConversation
  AgentProviders ProviderAccounts ProviderModelPreferences ProviderUsage CanSteer SessionOptionNeedsReopen
  AppletArtifactAt AppletAttention AppletCatalog AppletGrants AppletInvocationAt AppletInvocationsAt
@@ -59,7 +60,7 @@ var pageMethods = func() map[string]pageMethodClass {
  PreviewSessionRecovery PreviewSessionRecoveryModel PreviewWorkspaceResource ReadAppearance ReadFile ReadSkill ReadUIState
  ReadWorkspaceMount ReadWorkspaceMountExpected ReadWorkspaceMountText ReadWorkspaceResource RecentDocuments
  ReadLinkedImage RenderD2 ReportWindowFocus ResolveDocumentLink ResolveDocumentLinks
- ResolveSessionContinuation ChatRemoved ResolveWorkspaceResourceMount DocumentFilesMount SessionContinuation SessionOptions
+ ResolveSessionContinuation ChatRemoved ResolveWorkspaceResourceMount DocumentFilesMount SessionContinuation SessionOptions SessionOptionState SessionPendingOptions
  SessionTimes SkillCatalog ChatSkillCatalog SkillFields Skills SkillsAt SkillsForProviderAt StatWorkspaceMount
  SubagentUpdates StatWorkspaceMountExpected Templates TerminalProfiles TerminalResize
  TerminalShells UpdateState UploadConflicts UploadNameConflicts WatchFolders RefreshWorkspaceResource
@@ -82,7 +83,7 @@ var pageMethods = func() map[string]pageMethodClass {
  AgentSignIn AgentStop Answer AnswerTaskQuestion AnswerAppletRequest AnswerExtensionCommand AnswerPage
  AttachLocalWorkspaceSource AttachWorkspaceSource CallService SetConnection RemoveConnection OpenDraftThread ReplyDraftThread ResolveDraftThread BringInDocumentComments RetitleDraft RedrawDraftPictures BusAddToGroup BusDeleteGroup BusMarkGroupRead BusRemoveFromGroup
  BusMarkInboxRead BusDismissInbox BusMarkInboxReadThrough BusDismissInboxThrough
- BusGroupBudget BusRenameGroup BusReplyInThread BusSend BusSendToGroup BusStartGroup BusTrust BusUntrust SetBusGroupAttentionSettings Cancel
+ BusGroupBudget BusRenameGroup BusReplyInThread BusSend BusSendToGroup BusStartGroup SetBusGroupAttentionSettings Cancel
  CancelAppletInvocationAt CancelExtensionCall CancelRestart CancelSubagent 
  ChooseAgentExecutable ChooseComputerSavePath ChooseDocumentFile
  ChooseExtensionSource ChooseImportFolder ChoosePackageBundle ChooseUploadFiles
@@ -100,7 +101,7 @@ var pageMethods = func() map[string]pageMethodClass {
  OpenSession OpenSessionAt OpenSessionWith OpenWaitingSession RetryWaitingSession ReloadWaitingChatState OpenSkillDraft OpenUsage OpenWorkspaceMount
  OpenWorkspaceResource ShowWorkspaceResource PickAttachments PickDraftFiles PinWorkspaceItem
  PrepareSkill PrepareChatSkill Queue RecoverSession RecoverSessionModel
- RecoverSteering RejectSuggestion RelocateWorkspaceSource RemoveChat RemoveExtension RemoveOldAttachments
+ RecoverSteering RejectSuggestion RelocateWorkspaceSource RemoveChat RetryDeletingChat RemoveExtension RemoveOldAttachments
  RemoveOptionSubstitution RemovePackages RemoveTerminalProfile RemoveWorkspace
  RemoveWorkspaceMount RenameDocumentFile RenameSession RenameSkill RenameWorkspace
  RenameWorkspaceSource ResetProviderFileLimit Restart ReviseSuggestion
@@ -129,6 +130,20 @@ func newPageBridge(target any, table map[string]pageMethodClass) (*bridge.Bridge
 			policy[name] = false
 		default:
 			return nil, fmt.Errorf("page method %q has invalid class %d", name, class)
+		}
+	}
+	if app, ok := target.(*App); ok && app.startupProbe() == nil {
+		policy["ReportNativeStartup"] = false
+	}
+	if app, ok := target.(*App); ok && app.foundation == nil {
+		policy["ShellState"] = false
+		policy["CompleteShellStartup"] = false
+	}
+	if app, ok := target.(*App); ok && app.foundation != nil {
+		for _, name := range strings.Fields("PreviewSessionContinuationModel ContinueSessionInWorkspace RecoverSession RecoverSessionModel PreviewSessionRecovery PreviewSessionRecoveryModel LoadFullHistory SavedConversation ShowSavedChatHistory ClearHistory") {
+			if _, exists := policy[name]; exists {
+				policy[name] = false
+			}
 		}
 	}
 	return bridge.NewRestricted(target, policy)

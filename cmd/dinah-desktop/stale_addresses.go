@@ -39,6 +39,9 @@ type staleAddress struct {
 }
 
 func (a *App) staleAddresses() ([]staleAddress, error) {
+	if a.foundation != nil {
+		return nil, nil
+	}
 	inventory, err := a.savedChatsReadAgain(nil)
 	if err != nil {
 		return nil, err
@@ -154,6 +157,9 @@ func (a *App) staleAddresses() ([]staleAddress, error) {
 // is in no list, its queue is kept, and bus.RestoreRecipient brings it back.
 // An address that still leads a team with members is left, and said so.
 func (a *App) retireStaleAddresses() error {
+	if a.foundation != nil {
+		return nil
+	}
 	// A session from outside the window that left its team's group in an
 	// older build is still on the team's rows, and the chart then shows a
 	// member it has no card for. Only a session that no chat of the window

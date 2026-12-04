@@ -11,6 +11,9 @@ package main
 // nameContinuations runs at start, and is safe to run again: a continuation
 // that has a name is left as it is.
 func (a *App) nameContinuations() {
+	if a.foundation != nil {
+		return
+	}
 	// Each saved chat says its own parent. The map of links from a parent to
 	// its child holds one child, which is not enough when a chat was continued
 	// more than once.

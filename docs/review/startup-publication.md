@@ -1,0 +1,11 @@
+# Startup receipt publication
+
+A frozen shell-first run reached full view readiness in memory while its observer retained an earlier shell-only receipt. The original writer returned errors to the page without retaining them, so that run does not identify the failed operating-system call or its owner.
+
+A deterministic Windows regression demonstrates a concrete failure in the old publisher. A read handle opened with read/write sharing but without delete sharing permits reading the current file while preventing its replacement. The temporary-file rename then fails with access denied and leaves the earlier receipt. This is documented Windows sharing behavior, and the regression failed against the original source. It does not establish an antivirus cause for the preserved receiving failure. The API reference is https://learn.microsoft.com/en-us/windows/win32/api/fileapi/nf-fileapi-createfilew.
+
+The corrected publisher exclusively creates its selected receipt name once and retains that read/write handle until process shutdown. Each stage writes its current JSON through that same handle and truncates obsolete trailing bytes. It performs no destination replacement or publication retry. Existing readers already treat an incomplete JSON read as unavailable; the next observation reads the completed document. The receipt is transient diagnostics, without a new framing or payload format. A fresh name is required, as the existing receiving runner already supplies. Existing files and hard links are refused without alteration, and the selected parent must resolve outside the selected profile.
+
+Full and shell-only readiness remain distinct. Once full readiness is recorded, a late shell-only report cannot regress it. The watchdog never publishes or repairs the receipt; it records in-memory state, the last publication error and the file actually observed at its deadline. Normal startup monitoring and mandatory logging remain enabled without probe flags. The private receipt is still opt-in.
+
+Verification retains the original read-handle failure. Correction coverage includes the same held handle, shorter JSON updates, publisher closure, existing-file and hard-link refusal, and the established readiness/marker tests. Independent receiving must use a newly frozen pin before resuming warm sampling.

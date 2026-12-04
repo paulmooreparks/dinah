@@ -17,9 +17,10 @@ import (
 )
 
 type chatCleanupAcceptanceHooks struct {
-	Now            func() time.Time
-	DeleteProvider func(context.Context, string, string) (bool, error)
-	UnloadProvider func(context.Context, string, string) (bool, error)
+	Now                 func() time.Time
+	DeleteProvider      func(context.Context, string, string) (bool, error)
+	UnloadProvider      func(context.Context, string, string) (bool, error)
+	RefreshDisplayOwner func(context.Context, string) error
 }
 
 type chatCleanupRefusal struct{ reason string }
@@ -34,6 +35,9 @@ func (a *App) cleanupNow() time.Time {
 }
 
 func (a *App) cleanupRecord(id string) (chatRemoval, bool) {
+	if a.foundation != nil {
+		return chatRemoval{}, false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	r, ok := a.settings.RemovedChats[id]
@@ -48,7 +52,12 @@ func (a *App) RemoveChat(id string) error {
 	return a.stageChatCleanup(id)
 }
 
+const foundationRecycleUnavailable = "Delete Chat is unavailable until the Recycle Bin is restored."
+
 func (a *App) stageChatCleanup(id string) error {
+	if a.foundation != nil {
+		return refuseChatCleanup(foundationRecycleUnavailable)
+	}
 	if r, ok := a.cleanupRecord(id); ok {
 		switch r.Stage {
 		case "retained":
@@ -533,6 +542,9 @@ func removeChatCleanupArchive(id string) error {
 }
 
 func (a *App) sweepChatCleanup() error {
+	if a.foundation != nil {
+		return nil
+	}
 	a.mu.Lock()
 	records := map[string]chatRemoval{}
 	for id, r := range a.settings.RemovedChats {

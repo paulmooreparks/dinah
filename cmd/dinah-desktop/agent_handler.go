@@ -14,6 +14,9 @@ import (
 // connection receives its own handler; callbacks acquire their own host locks.
 func (a *App) newAgentHandler() *sessionhost.Handler {
 	return sessionhost.NewHandler(sessionhost.HandlerHost{
+		DiscardReplay:       a.foundation != nil,
+		TranslateSession:    a.foundationIncoming,
+		AcquireSession:      a.foundationAcquireIncoming,
 		ClaudeAccountReport: a.claudeAccountReport, RedactContexts: redactAppletContexts,
 		VisibleConversationText: visibleConversationText, LookupConversation: a.session,
 		LoadAbandoned: func(id string) bool { return a.sessionsLifecycle().LoadOutstanding(id) },
@@ -32,6 +35,13 @@ func (a *App) newAgentHandler() *sessionhost.Handler {
 			// Dinah's to answer (applet_tool_permission.go).
 			if id, ok := ownToolPermission(toolCall, options); ok {
 				return id, true
+			}
+			// An Antigravity chat is answered here when the person chose Approve
+			// Everything (antigravity_approvals.go); anything it cannot answer is asked.
+			if a.approvesEverythingFor(session) {
+				if id, ok := approveEverythingChoice(options); ok {
+					return id, true
+				}
 			}
 			return a.permissions().Ask(ctx, session, nil, toolCall, options)
 		},

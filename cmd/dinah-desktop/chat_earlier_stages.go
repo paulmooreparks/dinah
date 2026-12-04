@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -191,6 +192,9 @@ func chatWithEarlierStages(s Settings, headers map[string]*sessionhost.Transcrip
 }
 
 func (a *App) chatRemovalMembers(reference string) (LogicalChatMembers, error) {
+	if a.foundation != nil {
+		return LogicalChatMembers{}, errors.New("foundation profiles use permanent chat deletion")
+	}
 	a.mu.Lock()
 	snapshot, err := a.settings.clone()
 	a.mu.Unlock()

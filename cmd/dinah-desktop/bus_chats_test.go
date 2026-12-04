@@ -350,7 +350,7 @@ func TestAChatsTitleReachesTheBus(t *testing.T) {
 // carries the same one, it is left out, and a new one goes again.
 func TestAnUnchangedSelectionIsLeftOut(t *testing.T) {
 	a, c, s, _, turns := busChat(t)
-	doc := &DocRef{DraftID: "0123456789abcdef0123456789abcdef", Title: "Untitled", Selection: "C:\\Users\\paul\\left\\selected"}
+	doc := &DocRef{DraftID: "0123456789abcdef0123456789abcdef", Title: "Untitled", Selection: "C:\\Users\\example\\left\\selected"}
 	send := func(text string, d *DocRef) string {
 		t.Helper()
 		if err := a.Send(s.ID(), text, d, nil); err != nil {

@@ -110,6 +110,7 @@ func (c *Conversation) Close() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.activity.CloseLocked()
+	c.pendingOptions = nil
 }
 
 func (c *Conversation) StartWork() {
@@ -157,12 +158,20 @@ func (c *Conversation) RemoveQuestion(p Prompt) []string {
 func (c *Conversation) ProviderStopped() []Prompt {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.pendingOptions = nil
 	return c.activity.ProviderStoppedLocked()
 }
 
 func (c *Conversation) NextTurn(messages *Prompt, late []Prompt, advance bool) (next *Prompt, steered bool, queued []string, completion Completion) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.foundationCapture != nil && c.activity.SwitchingLocked() {
+		advance = false
+		if c.activity.steer != nil {
+			late = append([]Prompt{*c.activity.steer}, late...)
+			c.activity.steer = nil
+		}
+	}
 	return c.activity.NextTurnLocked(messages, late, advance)
 }
 
@@ -364,14 +373,18 @@ func (c *Conversation) HistoryFinishReplayLocked(dir string, succeeded bool) {
 	c.history.FinishReplayLocked(dir, succeeded)
 }
 
+func (c *Conversation) HistoryFinishPreparedReplayLocked(dir string, succeeded, replace bool) {
+	c.history.FinishPreparedReplayLocked(dir, succeeded, replace)
+}
+
 // HistoryRecordToolLocked records a tool call or an update of one as the
 // history does for the Claude adapter (history.go, RecordToolLocked).
 func (c *Conversation) HistoryRecordToolLocked(replay bool, id, callID string, isCall bool, title, status string, content []string, unsupported bool) {
 	c.history.RecordToolLocked(replay, id, callID, isCall, title, status, content, unsupported)
 }
 
-func (c *Conversation) HistoryRecordSnapshotToolLocked(replay bool, id, callID string, snapshot bool, title, status string, content []string, unsupported bool, visible func(string) string) {
-	c.history.RecordSnapshotToolLocked(replay, id, callID, snapshot, title, status, content, unsupported, visible)
+func (c *Conversation) HistoryRecordSnapshotToolLocked(replay bool, id, callID string, snapshot bool, title, status string, content []string, unsupported bool, visible func(string) string, newVisible ...func() *VisibleTextStream) {
+	c.history.RecordSnapshotToolLocked(replay, id, callID, snapshot, title, status, content, unsupported, visible, newVisible...)
 }
 
 func (c *Conversation) HistoryRecordMessageLocked(replay bool, id, role, text string, unsupported, merge bool) {
@@ -443,8 +456,8 @@ func (c *Conversation) HistoryRecordDeliveredLocked(id, prompt string, entries [
 	c.history.RecordDeliveredLocked(id, prompt, entries)
 }
 
-func (c *Conversation) HistoryBeginHandoffLocked(dir, parent, parentWorkspace, context, summary string, history []ConversationMessage) error {
-	return c.history.BeginHandoffLocked(dir, parent, parentWorkspace, context, summary, history)
+func (c *Conversation) HistoryBeginHandoffLocked(dir, parent, parentWorkspace, context, summary string, history []ConversationMessage, resource ...*HistoryResource) error {
+	return c.history.BeginHandoffLocked(dir, parent, parentWorkspace, context, summary, history, resource...)
 }
 
 func (c *Conversation) SubagentFamily(id string) map[string]bool {

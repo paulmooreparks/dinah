@@ -31,13 +31,19 @@ func (a *App) appletHostService() *host.Service {
 	defer a.appletMu.Unlock()
 	if a.appletHost == nil {
 		a.appletHost = host.New(host.Options{
-			State: configDir(), Builtins: a.builtinAppletBundles,
-			Extensions: func() ([]applet.Bundle, error) { return a.extensionManager().Bundles() },
-			Revision:   func() string { return a.extensionService().LibraryRevision() },
-			Emit:       func(name string, data any) { logAppletEvent(name, data); a.emit(name, data) },
-			Consent:    a.appletConsent,
-			Log:        func(level, format string, args ...any) { logf("core", level, format, args...) },
-			Logf:       logf,
+			State: configDir(), Builtins: func() ([]applet.Bundle, error) {
+				defer a.timeFoundationService("AppletBuiltins")()
+				return a.builtinAppletBundles()
+			},
+			Extensions: func() ([]applet.Bundle, error) {
+				defer a.timeFoundationService("AppletExtensions")()
+				return a.extensionManager().Bundles()
+			},
+			Revision: func() string { return a.extensionService().LibraryRevision() },
+			Emit:     func(name string, data any) { logAppletEvent(name, data); a.emit(name, data) },
+			Consent:  a.appletConsent,
+			Log:      func(level, format string, args ...any) { logf("core", level, format, args...) },
+			Logf:     logf,
 		})
 	}
 	return a.appletHost
@@ -74,11 +80,15 @@ func (a *App) startAppletInvocation(workspace, ownerKind, ownerID, ref, inputJSO
 }
 
 func (a *App) startAppletInvocationID(workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (AppletInvocation, error) {
+	return a.startAppletInvocationContext(context.Background(), workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline)
+}
+
+func (a *App) startAppletInvocationContext(ctx context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (AppletInvocation, error) {
 	b, err := a.appletHostService().Broker()
 	if err != nil {
 		return AppletInvocation{}, err
 	}
-	return b.StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline)
+	return b.StartIDContext(ctx, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline)
 }
 
 func (a *App) appletInvocation(workspace, ownerKind, ownerID, id string) (AppletInvocation, error) {

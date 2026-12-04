@@ -2,7 +2,7 @@
 
 ## Authority and scope
 
-Paul's answers recorded in Desktop Team message 9835 authorize dismissal of every open Decisions entry, including an answerable request, and withdrawal by the chat that posted its own request. This contract extends the existing request stores and the typed task-question host. It does not implement the redesigned page. The architectural source of truth remains C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+Paul's answers recorded in Desktop Team message 9835 authorize dismissal of every open Decisions entry, including an answerable request, and withdrawal by the chat that posted its own request. This contract extends the existing request stores and the typed task-question host. It does not implement the redesigned page. The architectural source of truth remains Architectural Principles.md.
 
 Dismiss is a person action. It closes the open request as dismissed without supplying an answer. Withdraw is an owner action. It closes the owner's open request as withdrawn without supplying an answer. Neither means approval, rejection, successful completion of the underlying work, or permission to repeat an operation with an unknown outcome.
 

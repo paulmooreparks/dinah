@@ -177,31 +177,14 @@ type BusWorkspace struct {
 	Chats []BusChat `json:"chats"`
 }
 
-// BusLink is a trusted link between two workspaces, by their names on the
-// bus, with their labels to show. HopLimit is bus.NoHopLimit when the link
-// has no limit on automatic handoffs.
-type BusLink struct {
-	A        string `json:"a"`
-	B        string `json:"b"`
-	ALabel   string `json:"aLabel"`
-	BLabel   string `json:"bLabel"`
-	HopLimit int    `json:"hopLimit"`
-}
-
 // BusOverview is what the Group Chats pane takes from the bus: Paul's inbox,
 // newest first, the group chats, the workspaces and the chats open in them,
-// and the links Paul trusts. The pane lists every chat, closed ones too,
-// from the window's own list of chats. DefaultHops is the limit a new link
-// is offered with, and NoHopLimit the value that turns a link's limit off.
+// including closed chats from the window's own list of chats.
 type BusOverview struct {
-	Inbox       []BusMessage   `json:"inbox"`
-	Unread      int            `json:"unread"`
-	Rooms       []BusRoom      `json:"rooms"`
-	Workspaces  []BusWorkspace `json:"workspaces"`
-	Links       []BusLink      `json:"links"`
-	DefaultHops int            `json:"defaultHops"`
-	DefaultMax  int            `json:"defaultMax"`
-	NoHopLimit  int            `json:"noHopLimit"`
+	Inbox      []BusMessage   `json:"inbox"`
+	Unread     int            `json:"unread"`
+	Rooms      []BusRoom      `json:"rooms"`
+	Workspaces []BusWorkspace `json:"workspaces"`
 	// NoTurnBudget is the budget value of a group with no limit.
 	NoTurnBudget int `json:"noTurnBudget"`
 }
@@ -284,27 +267,16 @@ func (a *App) BusOverview() (BusOverview, error) {
 		for _, s := range ss {
 			live[s.Workspace] = append(live[s.Workspace], BusChat{ID: s.ID, Chat: a.chatOfBus(s.ID), Title: s.Display(), Address: s.Address()})
 		}
-		labels := map[string]string{}
 		out.Workspaces = make([]BusWorkspace, 0, len(ws))
 		for _, w := range ws {
-			labels[w.Name] = w.Display()
 			chats := append([]BusChat{}, live[w.Key]...)
 			out.Workspaces = append(out.Workspaces, BusWorkspace{Name: w.Name, Label: w.Display(), Path: w.Path, Chats: chats})
 		}
 		sort.SliceStable(out.Workspaces, func(i, j int) bool {
 			return strings.ToLower(out.Workspaces[i].Label) < strings.ToLower(out.Workspaces[j].Label)
 		})
-		links, err := b.Links(ctx)
-		if err != nil {
-			return err
-		}
-		out.Links = make([]BusLink, 0, len(links))
-		for _, l := range links {
-			out.Links = append(out.Links, BusLink{A: l.A, B: l.B, ALabel: labelOr(labels, l.A), BLabel: labelOr(labels, l.B), HopLimit: l.HopLimit})
-		}
 		return nil
 	})
-	out.DefaultHops, out.DefaultMax, out.NoHopLimit = bus.DefaultLinkHops, bus.MaxHops, bus.NoHopLimit
 	out.NoTurnBudget = bus.NoTurnBudget
 	return out, err
 }
@@ -319,18 +291,6 @@ func (a *App) BusGroupBudget(group string, budget int) error {
 		return err
 	}
 	return a.busHost().With(func(b *bus.Bus) error { return b.SetGroupBudget(context.Background(), group, budget) })
-}
-
-// BusTrust makes or changes the trusted link between two workspaces, with
-// its limit on automatic handoffs, or bus.NoHopLimit for none. The page
-// warns the person before it asks for no limit.
-func (a *App) BusTrust(first, second string, hopLimit int) error {
-	return a.busHost().With(func(b *bus.Bus) error { return b.Trust(context.Background(), first, second, hopLimit) })
-}
-
-// BusUntrust removes the trusted link between two workspaces.
-func (a *App) BusUntrust(first, second string) error {
-	return a.busHost().With(func(b *bus.Bus) error { return b.Untrust(context.Background(), first, second) })
 }
 
 // MarkBusInboxRead marks every message to Paul read.
@@ -357,10 +317,19 @@ func (a *App) busRoom(b *bus.Bus, r bus.Room) BusRoom {
 		}
 		chat := a.chatOfBus(m.Key)
 		_, retired, _ := b.LeadOf(ctx, m.Key)
-		st := a.chatState(ctx, b, m.Key, chat, retired, m.Open)
+		st, observed := a.chatStateObserved(ctx, b, m.Key, chat, retired, m.Open)
+		legacy := "closed"
+		if st.Life == lifeOpen {
+			legacy = "open"
+			if observed.State.InBackground {
+				legacy = "background"
+			} else if observed.State.Working {
+				legacy = "working"
+			}
+		}
 		states = append(states, st)
 		out.Members = append(out.Members, BusGroupMember{ID: m.Key, Chat: chat, Title: m.Title, Workspace: m.Workspace,
-			Address: m.Address, State: a.busChatState(chat, m.Open), ChatState: st})
+			Address: m.Address, State: legacy, ChatState: st})
 	}
 	counts := countStates(states)
 	out.Counts = &counts

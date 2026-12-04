@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"slices"
 	"studio/internal/acp"
 	"studio/internal/agents"
@@ -31,6 +32,8 @@ type providerModule struct {
 	AuthRequired func(a *App) error
 	// SessionParams are the parameters of a session, built from the protocol's.
 	SessionParams func(a *App, p acp.LoadSessionParams) any
+	// ConfiguredSessionParams uses the reviewed options of a new attachment.
+	ConfiguredSessionParams func(*App, acp.LoadSessionParams, map[string]json.RawMessage) any
 	// BilledByKey says the person uses the provider with their own API key,
 	// which is billed for each token; nil for a provider used on a sign-in.
 	BilledByKey func(a *App) bool
@@ -40,6 +43,9 @@ type providerModule struct {
 	// without being asked about applet actions. It is called with the
 	// settings locked.
 	Unattended func(s Settings) bool
+	// HandoffReadUnattended reports blanket native file-read approval. Ordinary
+	// applet or workspace grants do not cover the current immutable export.
+	HandoffReadUnattended func(s Settings) bool
 	// Picture is a picture as a chat of the provider is given it, in base64,
 	// with a note for the agent when there is one.
 	Picture func(name, mime string, data []byte, encoded string) (string, string)

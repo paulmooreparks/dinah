@@ -89,9 +89,9 @@ const { launch } = require('./lib/page');
     await box.type('against '); await box.type('@Sheet');
     await pickRow((await keys()).find(k => /Sheet_Helper/.test(k)));
     await box.type('numbers.');
-    await p.waitForFunction(() => /Reaches Docs Pass.*2 references ask no one/.test(document.querySelector('.group-reach').textContent), null, { timeout: 8000 }).catch(() => {});
+    await p.waitForFunction(() => /Requests action from Docs Pass.*2 references ask no one/.test(document.querySelector('.group-reach').textContent), null, { timeout: 8000 }).catch(() => {});
     const r1 = await reach();
-    ok('the line under the box says the member is reached and the references ask no one', r1.includes('Reaches Docs Pass') && r1.includes('2 references ask no one'), r1);
+    ok('the line under the box says the member is asked and the references ask no one', r1.includes('Requests action from Docs Pass') && r1.includes('2 references ask no one'), r1);
     await roomWin.locator('button[type="submit"], .composer-send, [data-view-id="send"]').first().click();
     await p.waitForFunction(() => __calls.some(c => c[0] === 'group-send'));
     const sent = await p.evaluate(() => __calls.filter(c => c[0] === 'group-send').pop());
@@ -115,19 +115,22 @@ const { launch } = require('./lib/page');
     const old = await roomWin.locator('[data-bus-message="7"]').evaluate(el => ({ asked: (el.querySelector('[data-asked]') || {}).textContent, referred: !!el.querySelector('[data-referred]'), text: el.querySelector('.msg-text').textContent }));
     ok('a message stored before references were kept shows its text and who was asked, with no references line', old.text.includes('An older message to') && old.asked.includes('Docs Pass') && !old.referred, JSON.stringify(old));
 
-    // A reference alone leaves the group's own rule in charge.
+    // A reference alone leaves the group post as a passive notice.
     await box.fill(''); await box.type('Context: '); await box.type('@Sheet');
     await pickRow((await keys()).find(k => /Sheet_Helper/.test(k)));
     await p.waitForFunction(() => /1 reference asks no one/.test(document.querySelector('.group-reach').textContent), null, { timeout: 8000 });
-    ok('with only a reference, the reach is the group’s own rule', (await reach()).startsWith('Reaches Docs Pass') && (await reach()).includes('1 reference asks no one'), await reach());
+    ok('with only a reference, the reach stays passive', (await reach()).startsWith('Notice only, wakes nobody. Use @ to ask.') && (await reach()).includes('1 reference asks no one'), await reach());
     await box.fill('');
 
-    // A team: the same list, and no mention goes to the lead.
+    // A team: the same list, and no mention stays a passive notice.
     await p.evaluate(() => dinahBus.openGroup('desktop-team'));
     const team = p.locator('.win[data-win-kind="bus-room"]').last();
     await team.locator('textarea').click(); await team.locator('textarea').type('Status, please.');
-    await p.waitForFunction(() => [...document.querySelectorAll('.group-reach')].some(l => /Reaches the lead, Team Lead/.test(l.textContent)), null, { timeout: 8000 });
-    ok('a team message with no member mentioned goes to the lead', /Reaches the lead, Team Lead/.test(await team.locator('.group-reach').textContent()));
+    await p.waitForFunction(() => {
+      const all = [...document.querySelectorAll('.group-reach')];
+      return all.length >= 2 && /Notice only, wakes nobody\. Use @ to ask\./.test(all[all.length - 1].textContent);
+    }, null, { timeout: 8000 });
+    ok('a team message with no member mentioned stays a passive notice', /Notice only, wakes nobody\. Use @ to ask\./.test(await team.locator('.group-reach').textContent()));
     await team.locator('textarea').fill(''); await team.locator('textarea').type('@');
     const th = await team.locator('.group-mention-pop').evaluate(el => [...el.querySelectorAll('.md-section-label')].map(h => h.textContent));
     ok('a team chat has the same @ list', th[0] === 'Members, asked to answer' && th.includes('Applets'), JSON.stringify(th));

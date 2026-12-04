@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"studio/internal/acp"
 
 	"studio/internal/bus"
 	"studio/internal/sessionhost"
@@ -10,9 +11,11 @@ import (
 func (a *App) turnIO() *sessionhost.TurnIO {
 	a.turnOnce.Do(func() {
 		a.turnService = sessionhost.NewTurnIO(sessionhost.TurnHost{
-			BeforeNativePrompt: a.beforeNativePrompt, AfterNativePrompt: a.afterNativePrompt,
+			Options:             a.optionService,
+			RegisterProviderRun: a.registerFoundationProviderRun,
+			BeforeNativePrompt:  a.beginNativePrompt, AfterNativePrompt: a.afterNativePrompt,
 			LookupConversation: a.session, SessionConnection: a.sessionConn, HoldingTurns: a.holdingTurns, ContextGate: a.contextGate,
-			ResolveContinuation: a.ResolveSessionContinuation, MakePrompt: a.makePrompt, PromptFrom: a.promptFrom,
+			ResolveContinuation: a.ResolveSessionContinuation, MakePrompt: a.makePrompt, RebindPrompt: a.rebindFoundationPrompt, PromptFrom: a.promptFrom,
 			DraftDocRef: a.draftDocRef, WithDoc: withDoc, Remember: a.remember, Unpark: func(s *Session) { a.busCoordinator().Unpark(s) }, Journal: a.journal,
 			RecordPrompt: func(s *Session, p *prompt) {
 				a.noteFirstPrompt(s, p)
@@ -30,7 +33,12 @@ func (a *App) turnIO() *sessionhost.TurnIO {
 				return a.transcriptCapture().CommitTurn(s, turn)
 			}, DisconnectSubagents: a.turnSubagentsEnded,
 			CancelQuestions: func(session string) { a.permissions().CancelSession(session) }, Emit: a.emit, PrepareProviderApplets: a.prepareProviderApplets,
-			AppletPromptContext: a.appletPromptContext, PendingContinuationContext: func(s *Session) (string, error) { return a.continuations().PendingContext(s) },
+			AppletPromptContext: a.appletPromptContext, PendingContinuationBlocks: func(s *Session) ([]acp.ContentBlock, error) {
+				if a.foundation != nil {
+					return nil, nil
+				}
+				return a.continuations().PendingBlocks(s)
+			},
 			ConsumeContinuationContext: func(s *Session) { a.transcriptCapture().ConsumeHandoff(s) }, Call: a.call, BusWaiting: func(s *Session) (string, []ConversationMessage) { return a.busCoordinator().Waiting(s) }, BusAfterTurn: func(s *Session) *prompt { return a.busCoordinator().AfterTurn(s) },
 			HooksReach: func(id string) (bool, error) {
 				var value bool

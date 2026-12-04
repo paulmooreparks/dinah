@@ -37,6 +37,14 @@ func (a *App) call(conn agentConnection, method string, params, out any) error {
 // quickly, such as a list, so that an agent that hangs is reported rather
 // than waited on; 0 is no limit.
 func (a *App) callWithin(conn agentConnection, limit time.Duration, method string, params, out any) error {
+	if a.foundation != nil {
+		switch p := params.(type) {
+		case acp.SetConfigOptionParams:
+			p.SessionID = a.nativeSessionAddress(p.SessionID)
+			params = p
+		}
+	}
+
 	if method == "session/load" || method == "session/resume" {
 		if err := a.resetHookWorkForRequest(conn, params); err != nil {
 			return err

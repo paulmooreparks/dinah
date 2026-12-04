@@ -1,0 +1,9 @@
+# Explicit offline upgrade helper
+
+The CLI now exposes `foundation-upgrade --profile ABSOLUTE-PATH --confirmed-offline`, implementing the boundary ratified in lead message 516. It never chooses the person's default profile implicitly. It rejects missing confirmation, relative or redirected paths, known remaining writers, failed/empty process inspection and oversized inspection output before marker publication.
+
+The operator's confirmation excludes other profile users and concurrent launch. The Windows process inspection uses known application names and explicit profile references only to find counterexamples. It cannot prove global exclusion and is not treated as doing so. Command lines are filtered inside the inspection subprocess; only blocked names and PIDs are returned. Inspection is hidden, bounded in time/output, and never stops an existing writer. The helper invokes the existing marker-first metadata transaction and never launches the application.
+
+The focused helper tests passed in 1.566 seconds through the shared wrapper. They use an invented v4 profile and synthetic process facts. They prove refusal before mutation for missing confirmation, known writers and inspection failure; successful isolated upgrade; named-writer and profile-reference matching; and empty/failed census refusal. No test inspected the person's live profile or process census. Frozen v4 downgrade controls remain in the schema phase.
+
+The utility is prepared for review, not authorized for rollout. Final composition must use Front End's real schema initializer and the reviewed bin schema/lifecycle. It must not be executed against the person's profile until the candidate and utility are reviewed and the person authorizes the close/offline-upgrade/relaunch procedure. No installation, reset, live-profile upgrade or restart occurred.

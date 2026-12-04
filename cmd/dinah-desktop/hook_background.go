@@ -19,7 +19,7 @@ func (a *App) resetChatHookWork(provider, id string) error {
 		return nil
 	}
 	a.mu.Lock()
-	busID := a.settings.BusSessions[id]
+	busID := a.chatRecipientLocked(id)
 	s := a.runtime.ConversationLocked(id)
 	a.mu.Unlock()
 	if s != nil && s.BusID() != "" {
@@ -106,7 +106,7 @@ func (a *App) observeHookWork(ctx context.Context, b *bus.Bus) {
 		st := s.State()
 		if st.Ready && !st.Parked {
 			if observer, ok := a.sessionConn(s).(interface{ ObserveBackgroundWork(string) }); ok {
-				observer.ObserveBackgroundWork(s.ID())
+				observer.ObserveBackgroundWork(s.NativeID())
 			}
 		}
 	}
@@ -117,8 +117,9 @@ func (a *App) turnSubagentsEnded(s *Session) {
 		RefreshBackgroundWork(context.Context, string) error
 	}); ok {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-		if err := observer.RefreshBackgroundWork(ctx, s.ID()); err != nil {
-			logf("agent", "error", "reading background work at turn end: %v", err)
+		nativeID := s.NativeID()
+		if err := observer.RefreshBackgroundWork(ctx, nativeID); err != nil {
+			logf("agent", "error", "reading background work at turn end: chat=%q native=%q errorType=%T", s.ID(), nativeID, err)
 		}
 		cancel()
 	}

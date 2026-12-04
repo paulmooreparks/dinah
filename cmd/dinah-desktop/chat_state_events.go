@@ -23,6 +23,7 @@ type ChatStateEntry struct {
 	SessionID string `json:"sessionId"`
 	Bus       string `json:"bus"`
 	ChatState
+	observation sessionhost.StatusObservation
 }
 
 // GroupStateEntry is a group's counts, and the state it shows as a whole.
@@ -113,8 +114,8 @@ func (a *App) computeChatStates() (ChatStatesView, []*Session) {
 			if b != nil && busID != "" {
 				_, retired, _ = b.LeadOf(ctx, busID)
 			}
-			st := a.chatState(ctx, b, busID, s.ID(), retired, false)
-			add(ChatStateEntry{SessionID: s.ID(), Bus: busID, ChatState: st})
+			st, observed := a.chatStateObserved(ctx, b, busID, s.ID(), retired, false)
+			add(ChatStateEntry{SessionID: s.ID(), Bus: busID, ChatState: st, observation: observed})
 		}
 		if b == nil {
 			return
@@ -131,9 +132,12 @@ func (a *App) computeChatStates() (ChatStatesView, []*Session) {
 				}
 				chat := a.chatOfBus(m.Key)
 				_, retired, _ := b.LeadOf(ctx, m.Key)
-				st := a.chatState(ctx, b, m.Key, chat, retired, m.Open)
+				st, observed := a.chatStateObserved(ctx, b, m.Key, chat, retired, m.Open)
+				if i, ok := byChat[chat]; ok && chat != "" {
+					st, observed = view.Chats[i].ChatState, view.Chats[i].observation
+				}
 				states = append(states, st)
-				add(ChatStateEntry{SessionID: chat, Bus: m.Key, ChatState: st})
+				add(ChatStateEntry{SessionID: chat, Bus: m.Key, ChatState: st, observation: observed})
 			}
 			view.Groups = append(view.Groups, GroupStateEntry{Name: r.Name, Counts: countStates(states)})
 		}
@@ -161,6 +165,15 @@ func (a *App) computeChatStates() (ChatStatesView, []*Session) {
 // chats whose information changed.
 func (a *App) recordChatStates(view ChatStatesView) []*Session {
 	var changed []*Session
+	if !a.chatStatesCurrent(view) {
+		return changed
+	}
+	states := map[string]ChatState{}
+	for _, e := range view.Chats {
+		if e.SessionID != "" {
+			states[e.SessionID] = e.ChatState
+		}
+	}
 	teams := map[string]*StateCounts{}
 	_, _ = a.busHost().IfOpen(func(b *bus.Bus) error {
 		leads, err := b.Leads(context.Background())
@@ -168,7 +181,7 @@ func (a *App) recordChatStates(view ChatStatesView) []*Session {
 			return err
 		}
 		for _, lead := range leads {
-			c := a.teamCounts(b, context.Background(), lead, map[string]bool{lead: true})
+			c := a.teamCountsProjected(b, context.Background(), lead, map[string]bool{lead: true}, states)
 			c.Finish()
 			teams[lead] = &c
 		}
@@ -180,7 +193,7 @@ func (a *App) recordChatStates(view ChatStatesView) []*Session {
 			continue
 		}
 		st := e.ChatState
-		if s.SetState(&st, teams[e.Bus]) {
+		if changedNow, _ := s.RecordStatus(e.observation, &st, teams[e.Bus]); changedNow {
 			changed = append(changed, s)
 		}
 	}
@@ -189,6 +202,10 @@ func (a *App) recordChatStates(view ChatStatesView) []*Session {
 
 // teamCounts counts the states of every member under a lead, nested ones included.
 func (a *App) teamCounts(b *bus.Bus, ctx context.Context, lead string, seen map[string]bool) StateCounts {
+	return a.teamCountsProjected(b, ctx, lead, seen, nil)
+}
+
+func (a *App) teamCountsProjected(b *bus.Bus, ctx context.Context, lead string, seen map[string]bool, states map[string]ChatState) StateCounts {
 	var c StateCounts
 	members, err := b.TeamMembers(ctx, lead)
 	if err != nil {
@@ -199,9 +216,14 @@ func (a *App) teamCounts(b *bus.Bus, ctx context.Context, lead string, seen map[
 			continue
 		}
 		seen[m.Session] = true
-		c.Add(a.chatState(ctx, b, m.Session, a.chatOfBus(m.Session), m.Retired, false))
+		chat := a.chatOfBus(m.Session)
+		st, ok := states[chat]
+		if !ok {
+			st = a.chatState(ctx, b, m.Session, chat, m.Retired, false)
+		}
+		c.Add(st)
 		if led, _ := b.IsLead(ctx, m.Session); led {
-			c.Merge(a.teamCounts(b, ctx, m.Session, seen))
+			c.Merge(a.teamCountsProjected(b, ctx, m.Session, seen, states))
 		}
 	}
 	return c
@@ -219,9 +241,19 @@ func (a *App) chatStateClock() *sessionhost.StateClock {
 
 // ChatStates is every chat's state, numbered, for a page that loads or has missed an event.
 func (a *App) ChatStates() ChatStatesView {
+	gen, ver := a.chatStateClock().Next()
 	view, _ := a.computeChatStates()
-	view.StateGen, view.StateVer = a.chatStateClock().Next()
+	view.StateGen, view.StateVer = gen, ver
 	return view
+}
+
+func (a *App) chatStatesCurrent(view ChatStatesView) bool {
+	for _, e := range view.Chats {
+		if e.SessionID != "" && !e.observation.CurrentFor(a.session(e.SessionID)) {
+			return false
+		}
+	}
+	return true
 }
 
 // sendChatStates is a pass: it works the states out and sends them as agent:chatstate when they differ from the last sent.
@@ -236,9 +268,18 @@ func (a *App) sendChatStates() {
 	if closed || folderClosed() {
 		return
 	}
+	gen, ver := a.chatStateClock().Next()
 	view, changed := a.computeChatStates()
+	if !a.chatStatesCurrent(view) {
+		a.chatStatesChanged()
+		return
+	}
 	for _, c := range changed {
 		sessionhost.EmitSession(a.emit, c)
+	}
+	if !a.chatStatesCurrent(view) {
+		a.chatStatesChanged()
+		return
 	}
 	data, _ := json.Marshal(view)
 	s.mu.Lock()
@@ -248,6 +289,6 @@ func (a *App) sendChatStates() {
 	if same {
 		return
 	}
-	view.StateGen, view.StateVer = a.chatStateClock().Next()
+	view.StateGen, view.StateVer = gen, ver
 	sessionhost.EmitChatStates(a.emit, view)
 }

@@ -1,11 +1,13 @@
 package main
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"path/filepath"
 
+	"studio/internal/sessionhost"
 	"studio/internal/statefile"
 )
 
@@ -39,9 +41,13 @@ func (a *App) restartChatOpened(chat, cwd string, openErr error) {
 			if cwd == "" {
 				cwd = c.Cwd
 			}
-			if cwd == "" {
-				if tr, e := readTranscript(chat); e == nil && tr != nil {
-					cwd = tr.Workspace
+			if a.foundation != nil {
+				if chat, e := a.foundation.Chat(context.Background(), c.Chat); e == nil {
+					cwd = chat.Workspace
+				}
+			} else if cwd == "" {
+				if workspace, e := sessionhost.ReadTranscriptWorkspace(configDir(), chat); e == nil {
+					cwd = workspace
 				}
 			}
 			if err = a.saveRestartLeft(r.Run, BusChatRef{ID: c.Chat, Cwd: cwd, Title: c.Title}); err != nil {

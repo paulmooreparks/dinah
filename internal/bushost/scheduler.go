@@ -33,7 +33,7 @@ type Scheduler struct {
 	backgroundLimit int
 	windows         map[string]bool
 	known           bool
-	queue           []string
+	queue           []queuedWake
 	connecting      map[string]request
 	tried           map[string]int64
 	failed          map[string]failure
@@ -55,6 +55,10 @@ type request struct {
 	at         time.Time
 	background bool
 	warm       bool
+}
+type queuedWake struct {
+	chat   string
+	newest int64
 }
 type failure struct {
 	at  time.Time
@@ -123,7 +127,7 @@ func (s *Scheduler) QueueWarm(chats []Decision) {
 		if len(s.warmQueue) >= WarmChats {
 			break
 		}
-		if _, asked := s.connecting[d.Chat]; asked || slices.Contains(s.queue, d.Chat) {
+		if _, asked := s.connecting[d.Chat]; asked || slices.ContainsFunc(s.queue, func(q queuedWake) bool { return q.chat == d.Chat }) {
 			continue
 		}
 		// A chat with a window is warmed too, since the layout restores the
@@ -164,22 +168,27 @@ func (s *Scheduler) Consider(chat, path string, newest int64, hidden, open bool,
 		return Decision{}, false
 	}
 	_, asked := s.connecting[chat]
-	skip := asked || hidden || s.tried[chat] >= newest
-	for _, id := range s.queue {
-		if id == chat {
-			skip = true
-			break
-		}
+	queued := slices.IndexFunc(s.queue, func(pending queuedWake) bool { return pending.chat == chat })
+	if queued >= 0 {
+		// Eligibility can fall back to an older message when a newer one is
+		// cancelled. The queue follows the current actionable snapshot.
+		s.queue[queued].newest = newest
 	}
-	if skip {
+	if asked || hidden || s.tried[chat] >= newest {
 		return Decision{}, false
 	}
-	s.tried[chat] = newest
 	if s.windows[chat] {
+		if queued >= 0 {
+			s.queue = slices.Delete(s.queue, queued, queued+1)
+		}
+		s.tried[chat] = newest
 		s.connecting[chat] = request{at: now}
 		return Decision{Chat: chat, Path: path}, true
 	}
-	s.queue = append(s.queue, chat)
+	if queued >= 0 {
+		return Decision{}, false
+	}
+	s.queue = append(s.queue, queuedWake{chat: chat, newest: newest})
 	return Decision{}, false
 }
 
@@ -187,22 +196,29 @@ func (s *Scheduler) Consider(chat, path string, newest int64, hidden, open bool,
 // the order they queued. They are the chats that open when places free.
 func (s *Scheduler) Waiting(paths map[string]string) []string {
 	var out []string
-	for _, chat := range s.queue {
-		if _, waiting := paths[chat]; waiting {
-			out = append(out, chat)
+	for _, pending := range s.queue {
+		if _, waiting := paths[pending.chat]; waiting {
+			out = append(out, pending.chat)
 		}
 	}
 	return out
 }
 func (s *Scheduler) Next(paths map[string]string, liveBackground int, now time.Time) (Decision, bool) {
 	for len(s.queue) > 0 && s.BackgroundPending()+liveBackground < s.BackgroundLimit() {
-		chat := s.queue[0]
+		pending := s.queue[0]
+		chat := pending.chat
 		s.queue = s.queue[1:]
 		path, waiting := paths[chat]
 		if !waiting {
 			continue
 		}
+		if s.tried[chat] >= pending.newest {
+			continue
+		}
 		background := !s.windows[chat]
+		// Waiting for capacity is not an attempted connection. Record the
+		// attempt only on admission so temporary ineligibility stays retryable.
+		s.tried[chat] = pending.newest
 		s.connecting[chat] = request{at: now, background: background}
 		return Decision{Chat: chat, Path: path, Background: background}, true
 	}
@@ -220,7 +236,7 @@ func (s *Scheduler) Complete(chat string, err error, now time.Time) Completion {
 	r, asked := s.connecting[chat]
 	delete(s.connecting, chat)
 	for i, c := range s.queue {
-		if c == chat && err == nil {
+		if c.chat == chat && err == nil {
 			s.queue = append(s.queue[:i:i], s.queue[i+1:]...)
 			break
 		}

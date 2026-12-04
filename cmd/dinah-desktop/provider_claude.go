@@ -20,13 +20,16 @@ import (
 
 func init() {
 	registerProviderModule("claude", providerModule{
-		Info:          func(a *App, p *AgentProviderInfo, workspaces []string, scope *agents.Scope) { a.claudeInfo(p, workspaces, scope) },
-		Adapter:       claudeAdapter,
-		Picture:       claudePicture,
-		SessionParams: claudeSessionParams,
-		BilledByKey:   func(*App) bool { key, _ := claudeKeys.get(); return key != "" },
-		Judge:         acpJudgeModule(),
-		SignInHelp:    "Claude signs in through your own Claude Code. Run claude in a terminal and sign in there with /login, or store an API key in Settings > Agents. This notice goes away when Claude next answers.",
+		Info: func(a *App, p *AgentProviderInfo, workspaces []string, scope *agents.Scope) {
+			a.claudeInfo(p, workspaces, scope)
+		},
+		Adapter:                 claudeAdapter,
+		Picture:                 claudePicture,
+		SessionParams:           claudeSessionParams,
+		ConfiguredSessionParams: claudeConfiguredSessionParams,
+		BilledByKey:             func(*App) bool { key, _ := claudeKeys.get(); return key != "" },
+		Judge:                   acpJudgeModule(),
+		SignInHelp:              "Claude signs in through your own Claude Code. Run claude in a terminal and sign in there with /login, or store an API key in Settings > Agents. This notice goes away when Claude next answers.",
 		SignIn: func(*App) error {
 			// Dinah never offers a Claude login of its own
 			// (docs/proposals/claude-agent-integration.md, Authentication).
@@ -434,7 +437,7 @@ var claudeAdapter = &providerAdapter{
 		}
 		return providerStart{
 			launch: func(handler acp.Handler) (agentConnection, error) {
-				return claudeagent.StartRelease(info.Path, state, version, neutral, key, handler, nil)
+				return claudeagent.StartRelease(info.Path, state, version, neutral, key, handler, a.claudeACPTrace())
 			},
 			ready: func(acp.InitializeResult) {
 				logf("core", "info", "Claude started on the adapter %s", version)
@@ -470,6 +473,19 @@ func claudeSessionParams(a *App, p acp.LoadSessionParams) any {
 	a.mu.Lock()
 	ask := a.settings.ShowThinking && !claudeagent.ExtendedThinkingOnly(claudeModelLocked(a, p.SessionID))
 	a.mu.Unlock()
+	return claudeSessionParamsWithThinking(p, ask)
+}
+
+func claudeConfiguredSessionParams(a *App, p acp.LoadSessionParams, options map[string]json.RawMessage) any {
+	var model string
+	_ = json.Unmarshal(options["model"], &model)
+	a.mu.Lock()
+	ask := a.settings.ShowThinking && !claudeagent.ExtendedThinkingOnly(model)
+	a.mu.Unlock()
+	return claudeSessionParamsWithThinking(p, ask)
+}
+
+func claudeSessionParamsWithThinking(p acp.LoadSessionParams, ask bool) any {
 	var meta map[string]any
 	if ask {
 		meta = claudeagent.SummariesMeta()
@@ -494,8 +510,23 @@ type claudeOpenSession struct {
 // saved for it, or the provider's default, or "" when the adapter chooses.
 func claudeModelLocked(a *App, id string) string {
 	var model string
+	if a.foundation != nil && id != "" {
+		for _, live := range a.runtime.ConversationsLocked() {
+			if live.Provider() == "claude" && live.NativeID() == id {
+				c, err := a.foundation.Chat(context.Background(), live.ID())
+				if err != nil {
+					return ""
+				}
+				p, err := a.foundation.Session(context.Background(), c.ActiveSessionID)
+				if err == nil && p.NativeID == id {
+					return p.Model
+				}
+				return ""
+			}
+		}
+	}
 	if id != "" {
-		_ = json.Unmarshal(a.settings.SessionOptions[id]["model"], &model)
+		_ = json.Unmarshal(a.chatOptionsLocked(id)["model"], &model)
 	}
 	if model == "" {
 		_ = json.Unmarshal(a.settings.ProviderDefaults["claude"]["model"], &model)
@@ -514,7 +545,7 @@ func (a *App) SessionOptionNeedsReopen(id, option string, value json.RawMessage)
 		return false
 	}
 	conn, ok := a.sessionConn(a.session(id)).(*claudeagent.Conn)
-	return ok && conn.NeedsReopen(id, model)
+	return ok && conn.NeedsReopen(a.nativeSessionAddress(id), model)
 }
 
 // ReopenSessionWith closes a chat's session and opens it again with value
@@ -525,6 +556,9 @@ func (a *App) SessionOptionNeedsReopen(id, option string, value json.RawMessage)
 func (a *App) ReopenSessionWith(ws, id, option string, value json.RawMessage) (SessionInfo, error) {
 	if !a.SessionOptionNeedsReopen(id, option, value) {
 		return SessionInfo{}, errors.New("this chat does not have to be opened again for that choice")
+	}
+	if a.foundation != nil {
+		return a.foundationReopenWith(ws, id, option, value)
 	}
 	var earlier json.RawMessage
 	save := func(v json.RawMessage) error {
@@ -543,7 +577,7 @@ func (a *App) ReopenSessionWith(ws, id, option string, value json.RawMessage) (S
 		})
 	}
 	a.mu.Lock()
-	if v, ok := a.settings.SessionOptions[id][option]; ok {
+	if v, ok := a.chatOptionsLocked(id)[option]; ok {
 		earlier = append(json.RawMessage(nil), v...)
 	}
 	a.mu.Unlock()

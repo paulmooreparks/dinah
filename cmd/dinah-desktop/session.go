@@ -119,11 +119,19 @@ func (a *App) Sessions() ([]SessionInfo, error) {
 }
 
 // SessionsAt lists one workspace without changing the current selection.
-func (a *App) SessionsAt(ws string) ([]SessionInfo, error) { return a.sessionsLifecycle().List(ws) }
+func (a *App) SessionsAt(ws string) ([]SessionInfo, error) {
+	if a.foundation != nil {
+		return a.foundationSessionList(ws)
+	}
+	return a.sessionsLifecycle().List(ws)
+}
 
 // RefreshProviderSessions is an explicit discovery trigger. Ordinary inventory
 // reads use SavedChats, which never prepares or contacts a program.
 func (a *App) RefreshProviderSessions(ws, provider string) (SavedChatInventory, error) {
+	if a.foundation != nil {
+		return SavedChatInventory{}, errors.New("native-history discovery is unavailable for foundation chats")
+	}
 	if !supportedPreferenceProvider(provider) {
 		return SavedChatInventory{}, errors.New("that program is not offered by this product")
 	}
@@ -182,6 +190,9 @@ func (a *App) UnhideSessions() error {
 }
 
 func (a *App) hidden(id string) bool {
+	if a.foundation != nil {
+		return false
+	}
 	if _, removed := a.settings.RemovedChats[id]; removed {
 		return true
 	}
@@ -218,7 +229,7 @@ func (a *App) RenameSession(id, title string) (map[string]string, error) {
 		// the agent's title, which only the open chat has, so the bus keeps
 		// the old one until the chat opens.
 		a.mu.Lock()
-		busID := a.settings.BusSessions[id]
+		busID := a.chatRecipientLocked(id)
 		a.mu.Unlock()
 		if busID != "" {
 			if e := a.busHost().With(func(b *bus.Bus) error { return b.SetTitle(context.Background(), busID, t) }); e != nil && !errors.Is(e, bus.ErrNotFound) {
@@ -231,6 +242,15 @@ func (a *App) RenameSession(id, title string) (map[string]string, error) {
 
 func (a *App) renameSession(id, title string) (map[string]string, error) {
 	title = bus.CleanTitle(title)
+	if a.foundation != nil {
+		if err := a.foundation.SetTitle(context.Background(), id, title); err != nil {
+			return nil, err
+		}
+		if live := a.session(id); live != nil {
+			live.UpdateDisplay(&title, nil)
+		}
+		return map[string]string{id: title}, nil
+	}
 	// A copy: the caller sends it to the page after the lock is released, and
 	// another chat may be renamed meanwhile, writing the map itself, which
 	// ends the program (15 October 2026).
@@ -272,6 +292,9 @@ func (a *App) makePrompt(s *Session, text string, doc *DocRef, atts []Attachment
 // makes, which has no selection and leaves the record of the person's last
 // one alone.
 func (a *App) promptFrom(s *Session, full string, atts []Attachment) (prompt, error) {
+	if a.foundation != nil && s.FoundationSwitching() {
+		return newPrompt(full, nil).WithDelivery("", nil, atts), nil
+	}
 	instructions, err := a.providerSkillPrompt(s, full)
 	if err != nil {
 		return prompt{}, err

@@ -4,6 +4,9 @@ package main
 // connection even while their views remain deferred. QueueStore owns queue
 // discovery; the restart owner owns the record of interrupted turns.
 func (a *App) StartupChatWork(openChats []string) []string {
+	if a.foundation != nil {
+		return nil
+	}
 	work := make(map[string]bool)
 	if a.queueStore != nil {
 		for _, id := range a.queueStore.Chats() {

@@ -1,5 +1,5 @@
 // The Group Chats pane lists Paul's inbox, the group chats, every chat by
-// workspace with its state and the trusted links; sends a new message from
+// workspace with its state; sends a new message from
 // its form; opens a group, a thread and the picker in windows of their own.
 // A group's window shows its members as chips with their states and menus,
 // its conversation under the senders' titles with the lines saying who
@@ -54,8 +54,6 @@ const { launch } = require('./lib/page');
         RenameSession: async (id, name) => { __calls.push(['rename', id, name]); titles[id] = name; return Object.assign({}, titles); },
         ReadUIState: async () => ({ version: 1, values: { 'dinah-workbench-layout': '?open=workspace' } }), SaveUIState: async () => {},
         BusOverview: async () => ({ inbox: bus.inbox, unread: bus.inbox.filter(m => m.unread).length, rooms: bus.rooms, workspaces: bus.workspaces, links: bus.links, defaultHops: 10, defaultMax: 3, noHopLimit: -1 }),
-        BusTrust: async (a, b, hops) => { __calls.push(['trust', a, b, hops]); const label = n => bus.workspaces.find(w => w.name === n).label; bus.links = bus.links.filter(l => !(l.a === a && l.b === b)).concat([{ a, b, aLabel: label(a), bLabel: label(b), hopLimit: hops }]); },
-        BusUntrust: async (a, b) => { __calls.push(['untrust', a, b]); bus.links = bus.links.filter(l => !(l.a === a && l.b === b)); },
         MarkBusInboxRead: async () => { __calls.push(['read']); bus.inbox.forEach(m => { m.unread = false; }); },
         BusThread: async id => bus.threads[id === 3 ? 1 : id] || [],
         BusSend: async (to, text, replyTo) => {
@@ -100,7 +98,7 @@ const { launch } = require('./lib/page');
     ok('the toolbar offers New Group Chat… and New Message…', await pane.locator('.browser-commands').getByRole('button', { name: 'New Group Chat…' }).count() === 1 &&
       await pane.locator('.browser-commands').getByRole('button', { name: 'New Message…' }).count() === 1);
     const sections = await pane.locator('[data-section]').evaluateAll(els => els.map(e => e.dataset.section));
-    ok('the pane has the inbox, the group chats, the chats and the trusted links, in that order', JSON.stringify(sections) === JSON.stringify(['bus-inbox', 'bus-groups', 'bus-chats', 'bus-links']), JSON.stringify(sections));
+    ok('the pane has the inbox, the group chats and the chats, in that order', JSON.stringify(sections) === JSON.stringify(['bus-inbox', 'bus-groups', 'bus-chats']), JSON.stringify(sections));
     // The Inbox shows unread messages by default, with All for the rest
     // (29b1e5e, c3d1b6d); each row leads with the sending chat, then the
     // message's first line, then where it was said (2d082fe, docs/design/inbox.md).
@@ -312,34 +310,6 @@ const { launch } = require('./lib/page');
       await adding.locator('[data-chat="chat-docs"]').getAttribute('aria-disabled') === 'true' && await adding.locator('.picker-name').count() === 0);
     await adding.getByRole('button', { name: 'Cancel' }).click();
 
-    // Trusted links: one made with the offered limit, its limit turned off
-    // only after a warning, then removed after a question.
-    await pane.locator('[data-section="bus-links"]').getByRole('button', { name: 'Trust a Link…' }).click();
-    const form = pane.locator('[data-bus-link-form]');
-    await form.locator('select').nth(1).selectOption('docs');
-    ok('a new link is offered the default limit', await form.locator('input[type=number]').inputValue() === '10');
-    ok('the link\'s workspaces are chosen by name', JSON.stringify(await form.locator('select').nth(1).locator('option').allInnerTexts()) === JSON.stringify(['Parser Library', 'Docs Site']));
-    await form.getByRole('button', { name: 'Trust Link' }).click();
-    await pane.locator('[data-bus-link="parser|docs"]').waitFor();
-    ok('a link is trusted with its limit and listed', await p.evaluate(() => JSON.stringify(__calls.find(c => c[0] === 'trust'))) === JSON.stringify(['trust', 'parser', 'docs', 10]) &&
-      (await pane.locator('[data-bus-link="parser|docs"]').innerText()).includes('Up to 10 automatic handoffs'));
-    ok('a link shows its workspaces by name', (await pane.locator('[data-bus-link="parser|docs"]').innerText()).includes('Parser Library and Docs Site'));
-    await pane.locator('[data-bus-link="parser|docs"]').click();
-    await form.getByRole('switch', { name: 'No Limit' }).click();
-    await form.getByRole('button', { name: 'Save' }).click();
-    await p.locator('#ask[open]').waitFor();
-    ok('turning the limit off warns first', (await p.locator('#ask-title').innerText()) === 'Turn Off the Limit?');
-    await p.locator('#ask-no').click();
-    ok('declining the warning keeps the limit', !(await p.evaluate(() => __calls.some(c => c[0] === 'trust' && c[3] === -1))));
-    await form.getByRole('button', { name: 'Save' }).click();
-    await p.locator('#ask-yes').click();
-    await pane.locator('[data-bus-link="parser|docs"]', { hasText: 'No Limit' }).waitFor();
-    ok('accepting it turns the limit off, and the link is marked', true);
-    await pane.locator('[data-bus-link="parser|docs"]').click();
-    await form.getByRole('button', { name: 'Remove Link…' }).click();
-    await p.locator('#ask-yes').click();
-    await pane.locator('[data-section="bus-links"]', { hasText: 'No Trusted Links' }).waitFor();
-    ok('a link is removed after a question', await p.evaluate(() => __calls.some(c => c[0] === 'untrust' && c[1] === 'parser' && c[2] === 'docs')));
     await t.shot('bus');
   } catch (err) {
     t.errors.push(String(err && err.stack || err));

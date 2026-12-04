@@ -502,6 +502,7 @@ func (a *App) startUpdateUsing(launch func(string, ...string) error) {
 	if !restarting {
 		return
 	}
+	logf("core", "info", "starting restart target %s after process %d", path, os.Getpid())
 	if err := launch(path, "--after", strconv.Itoa(os.Getpid())); err != nil {
 		logf("core", "error", "restarting %s: %v", product.Name, err)
 	}

@@ -52,7 +52,7 @@ func TestHostResultIsDurablePrivateAndIdempotent(t *testing.T) {
 	if err != nil || len(msgs) != 1 {
 		t.Fatalf("the reopened caller lost its result: %+v %v", msgs, err)
 	}
-	if msgs[0].FromName != "Dinah" || msgs[0].Kind != ResultKind || msgs[0].Asked || msgs[0].Trusted {
+	if msgs[0].FromName != "Dinah" || msgs[0].Kind != ResultKind || msgs[0].Asked {
 		t.Fatalf("the result acquired the wrong attribution or authority: %+v", msgs[0])
 	}
 	if _, err := reopened.Send(ctx, Sender{Session: &caller}, "", "Thanks", nil, first.ID); err == nil {

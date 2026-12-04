@@ -183,15 +183,22 @@
      The wait is bounded, so a font that never arrives does not keep the
      start screen up. */
   var FONT_LIMIT = 3000;
+  function fontsReady() {
+    if (!document.fonts || !document.fonts.ready) return Promise.resolve();
+    return new Promise(function (resolve) {
+      var timer = setTimeout(resolve, FONT_LIMIT);
+      function done() { clearTimeout(timer); resolve(); }
+      document.fonts.ready.then(done, done);
+    });
+  }
   function fontsLoaded() {
     if (!document.fonts || !document.fonts.ready) return Promise.resolve();
-    return frames(1).then(function () {
-      return new Promise(function (resolve) {
-        var timer = setTimeout(resolve, FONT_LIMIT);
-        function done() { clearTimeout(timer); resolve(); }
-        document.fonts.ready.then(done, done);
-      });
-    });
+    return frames(1).then(fontsReady);
+  }
+  // A geometry read requests layout before FontFaceSet.ready observes the used
+  // fonts. Its promise covers their loads and layout (CSS Font Loading Level 3).
+  function shellLayoutReady() {
+    return scriptsRun().then(function () { document.documentElement.getBoundingClientRect(); return fontsReady(); });
   }
   function drawnAndQuiet() { return fontsLoaded().then(function () { return frames(1); }).then(barQuiet); }
   function awaitArrangement() {
@@ -325,6 +332,7 @@
     ready: ready, initialize: initialize, get: get, set: set, flush: flush, restoreLayout: restoreLayout, layoutSettled: layoutSettled,
     startupLayout: function () { return originalSearch || get('dinah-workbench-layout', ''); },
     settleStartupViews: drawnAndQuiet,
+    shellLayoutReady: shellLayoutReady,
     initializationError: function () { return initializationError; },
     setNewWindowMode: function (value) { mode = value === 'maximized' ? value : 'floating'; },
     newWindowMode: function () { return mode; },

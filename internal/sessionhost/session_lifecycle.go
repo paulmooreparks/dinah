@@ -25,6 +25,15 @@ type ChannelCapability interface {
 }
 
 type SessionLifecycleHost struct {
+	CanReattach func(string) bool
+
+	// PrepareReopen binds the saved attachment before publication and native RPCs.
+	PrepareReopen func(*Conversation, Connection) error
+
+	NewIdentity   func(Identity, string) (Identity, error)
+	SavedIdentity func(Identity) (Identity, error)
+	NativeID      func(string) string
+
 	BeginAllocation func(AllocationIntent) (AllocationCallbacks, error)
 	Allocate        func(Connection, any, func(string) error) (acp.NewSessionResult, error)
 	// RecordListedSessions durably retains native identities before they are
@@ -46,11 +55,11 @@ type SessionLifecycleHost struct {
 	// The capability retains the authority and revokes it when opening fails.
 	ConfigureServers func(ChannelCapability, string, string, []any) ([]any, error)
 	BusSessionID     func(string) string
-	WithBusServer    func(string, string, string, []any) []any
+	WithBusServer    func(channel ChannelCapability, id, workspace, title string, servers []any) []any
 	// AdoptBusServer serves an identity the chat already has to the new
 	// session's agent, registering it on the bus, and reports a failure
 	// where WithBusServer opens the chat without the bus.
-	AdoptBusServer func(id, workspace string, servers []any) ([]any, error)
+	AdoptBusServer func(channel ChannelCapability, id, workspace string, servers []any) ([]any, error)
 	EndBusSession  func(string)
 	Call           func(Connection, string, any, any) error
 	CallWithin     func(Connection, time.Duration, string, any, any) error
@@ -318,8 +327,8 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 	}()
 	if adopt == "" {
 		busID = l.host.BusSessionID("")
-		servers = l.host.WithBusServer(busID, ws, "", servers)
-	} else if servers, err = l.host.AdoptBusServer(adopt, ws, servers); err != nil {
+		servers = l.host.WithBusServer(channel, busID, ws, "", servers)
+	} else if servers, err = l.host.AdoptBusServer(channel, adopt, ws, servers); err != nil {
 		return Info{}, fmt.Errorf("keep the chat's place on the bus: %w", err)
 	}
 	if callbacks.Dispatched != nil {
@@ -361,10 +370,18 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 		}
 		return Info{}, err
 	}
-	if err := channel.Bind(ns.SessionID); err != nil {
+	identity := Identity{ID: ns.SessionID, Provider: provider, Cwd: ws}
+	if l.host.NewIdentity != nil {
+		var identityErr error
+		identity, identityErr = l.host.NewIdentity(identity, busID)
+		if identityErr != nil {
+			return Info{}, identityErr
+		}
+	}
+	if err := channel.Bind(identity.ID); err != nil {
 		return Info{}, err
 	}
-	s := NewConversation(Identity{ID: ns.SessionID, Provider: provider, Cwd: ws}, InitialActivity{Open: true, Switching: continuing}, false, true)
+	s := NewConversation(identity, InitialActivity{Open: true, Switching: continuing}, false, true)
 	l.mu.Lock()
 	if l.providerConnectionLocked(provider) != conn {
 		l.mu.Unlock()
@@ -558,7 +575,7 @@ func (l *SessionLifecycle) reopen(ws, id string, override map[string]json.RawMes
 		// load is not made on a session it still holds active. A close it
 		// refuses leaves the chat as it is.
 		if conn, init, err := l.host.Live(l.host.NormalizeProvider(s.Provider())); err == nil && init.AgentCapabilities.SessionCapabilities.Close != nil {
-			if err := l.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: id}, nil); err != nil {
+			if err := l.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: l.nativeID(id)}, nil); err != nil {
 				s.SetSwitching(false)
 				return Info{}, fmt.Errorf("the agent did not close this chat's session: %w", err)
 			}
@@ -622,7 +639,8 @@ func (l *SessionLifecycle) openExact(ws, id string, override map[string]json.Raw
 		}
 	}
 	call.info, call.err = l.openOne(ws, id, override, full)
-	if call.err != nil && notFound(call.err) && l.host.MissingSession != nil {
+	var missing *nativeReopenMissingError
+	if errors.As(call.err, &missing) && l.host.MissingSession != nil {
 		call.info, call.err = l.host.MissingSession(ws, id, call.err)
 	}
 	return call.info, call.err
@@ -674,11 +692,14 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 		l.host.Unpark(s)
 		return s.InfoVersioned(), nil
 	}
+	if l.host.CanReattach != nil && !l.host.CanReattach(provider) {
+		return Info{}, errors.New("this provider needs a new session on the same chat; file handoff is unavailable in stage 1")
+	}
 	conn, init, err := l.host.Live(provider)
 	if err != nil {
 		return Info{}, err
 	}
-	if !init.AgentCapabilities.LoadSession {
+	if !init.AgentCapabilities.LoadSession && init.AgentCapabilities.SessionCapabilities.Resume == nil {
 		return Info{}, errors.New("this agent cannot reopen a past session")
 	}
 	// A load given up at the limit is still the agent's to answer. Until it
@@ -733,7 +754,20 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 	if l.host.RecordedActivity != nil {
 		updated = LatestActivity(updated, l.host.RecordedActivity(id))
 	}
-	s := NewConversation(Identity{ID: id, Provider: provider, Cwd: cwd, Title: title, UpdatedAt: updated}, InitialActivity{Open: true}, !tryResume, true)
+	identity := Identity{ID: id, Provider: provider, Cwd: cwd, Title: title, UpdatedAt: updated}
+	if l.host.SavedIdentity != nil {
+		var identityErr error
+		identity, identityErr = l.host.SavedIdentity(identity)
+		if identityErr != nil {
+			return Info{}, identityErr
+		}
+	}
+	s := NewConversation(identity, InitialActivity{Open: true}, !tryResume, true)
+	if l.host.PrepareReopen != nil {
+		if err := l.host.PrepareReopen(s, conn); err != nil {
+			return Info{}, err
+		}
+	}
 	// The replay announces the chat's subagents again (subagents.go).
 	l.host.DropSubagentIndex(id)
 	resumed := false
@@ -742,6 +776,9 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 		resumed = why == ""
 	}
 	if !resumed {
+		if !init.AgentCapabilities.LoadSession {
+			return Info{}, errors.New("this agent cannot replay a past session")
+		}
 		s.SetReplaying(true)
 		s.SetReplayToPage(full)
 		l.host.InitTranscript(s, true)
@@ -752,6 +789,7 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 	l.host.BeginLog(id, l.host.NormalizeProvider(provider), cwd, title)
 	EmitSession(l.host.Emit, s)
 	var res acp.LoadSessionResult
+	nativeMissing := false
 	channel, servers, channelErr := l.host.NewChannel(conn, cwd)
 	if channelErr == nil && providers.For(provider).ManagedServers {
 		servers, channelErr = l.host.ManagedServers()
@@ -761,7 +799,7 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 	}
 	busID := l.host.BusSessionID(id)
 	if channelErr == nil {
-		servers = l.host.WithBusServer(busID, cwd, title, servers)
+		servers = l.host.WithBusServer(channel, busID, cwd, title, servers)
 	}
 	if channelErr != nil {
 		channel.Revoke()
@@ -779,13 +817,13 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 			l.host.BeforeLoad(conn, provider, id)
 		}
 		stop := l.host.WatchReopen(id, method)
-		err = l.boundedLoad(conn, id, method, l.host.SessionParams(provider, id, cwd, servers), &res, closable)
+		err = l.boundedLoad(conn, id, method, l.host.SessionParams(provider, l.nativeID(id), cwd, servers), &res, closable)
 		stop()
 		// A resume the agent refuses falls back to a load once, unless the
 		// refusal is that it has no such session, which a load would meet too.
 		// A resume given up at the limit is no refusal, and its request is
 		// still the agent's to answer, so no load follows it.
-		if resumed && err != nil && !notFound(err) && !IsLoadTimeout(err) {
+		if resumed && err != nil && !notFound(err) && !IsLoadTimeout(err) && init.AgentCapabilities.LoadSession {
 			l.host.Log("warning", "session/resume of chat %s was refused (%v), so it is loaded instead", id, err)
 			why = "session/resume was refused: " + err.Error()
 			resumed = false
@@ -793,9 +831,10 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 			s.SetReplayToPage(full)
 			l.host.InitTranscript(s, true)
 			stop = l.host.WatchReopen(id, "session/load")
-			err = l.boundedLoad(conn, id, "session/load", l.host.SessionParams(provider, id, cwd, servers), &res, closable)
+			err = l.boundedLoad(conn, id, "session/load", l.host.SessionParams(provider, l.nativeID(id), cwd, servers), &res, closable)
 			stop()
 		}
+		nativeMissing = notFound(err)
 		if err == nil {
 			err = channel.Bind(id)
 		}
@@ -844,6 +883,9 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 		l.mu.Unlock()
 		s.Close()
 		EmitSession(l.host.Emit, s)
+		if nativeMissing {
+			return Info{}, &nativeReopenMissingError{err}
+		}
 		return Info{}, err
 	}
 	l.host.JoinBus(s, busID)
@@ -1008,7 +1050,7 @@ func (l *SessionLifecycle) boundedLoad(conn Connection, id, method string, param
 		} else {
 			l.host.Log("warning", "chat %s: the %s given up earlier was answered after %s, and the answer is discarded", id, method, waited)
 			if closable {
-				if err := l.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: id}, nil); err != nil {
+				if err := l.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: l.nativeID(id)}, nil); err != nil {
 					l.host.Log("warning", "chat %s: the session its late answer left loaded could not be closed: %v", id, err)
 				}
 			}
@@ -1021,6 +1063,12 @@ func (l *SessionLifecycle) boundedLoad(conn Connection, id, method string, param
 	}()
 	return &LoadTimeoutError{Method: method, Limit: limit}
 }
+
+// nativeReopenMissingError identifies a resource-not-found answer from the
+// reconnect RPC itself. An options or channel error cannot authorize recovery.
+type nativeReopenMissingError struct{ error }
+
+func (e *nativeReopenMissingError) Unwrap() error { return e.error }
 
 // notFound says the agent answered that the session does not exist.
 func notFound(err error) bool {
@@ -1052,7 +1100,7 @@ func (l *SessionLifecycle) Delete(id string) error {
 	if s := l.conversation(id); s != nil {
 		_ = l.host.Cancel(s)
 	}
-	if err := l.host.Call(conn, "session/delete", acp.DeleteSessionParams{SessionID: id}, nil); err != nil {
+	if err := l.host.Call(conn, "session/delete", acp.DeleteSessionParams{SessionID: l.nativeID(id)}, nil); err != nil {
 		return err
 	}
 	if err := l.host.Tombstone(id); err != nil {
@@ -1088,4 +1136,11 @@ func (l *SessionLifecycle) Forget(id string) {
 	l.mu.Unlock()
 	l.host.ForgetTitle(id)
 	l.host.CancelQuestions(id)
+}
+
+func (l *SessionLifecycle) nativeID(id string) string {
+	if l.host.NativeID != nil {
+		return l.host.NativeID(id)
+	}
+	return id
 }

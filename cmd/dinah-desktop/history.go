@@ -134,6 +134,9 @@ func (a *App) remember(ws, chat, kind, text string, doc *DocRef) {
 
 // History returns the prompts sent so far, newest last.
 func (a *App) History() ([]HistoryEntry, error) {
+	if a.foundation != nil {
+		return []HistoryEntry{}, nil
+	}
 	a.hmu.Lock()
 	defer a.hmu.Unlock()
 	f, err := os.Open(historyPath())
@@ -182,6 +185,9 @@ func (a *App) pathlessPromptHistory() ([]HistoryEntry, error) {
 // another provider or after recovery, includes the prompts of the chats it
 // was continued from.
 func (a *App) ChatHistory(id string) ([]string, error) {
+	if a.foundation != nil {
+		return nil, errors.New("use bounded message pages for fresh history")
+	}
 	if id == "" {
 		return []string{}, nil
 	}

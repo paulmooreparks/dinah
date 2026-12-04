@@ -146,23 +146,26 @@ const { launch } = require('./lib/page');
       }
     });
     await p.waitForFunction(() => [...document.querySelectorAll('.activity-row')].some(el => el.textContent.includes('Message number 239.')), null, { timeout: 30000 });
-    ok('a long chat is there to read back', (await p.evaluate(() => document.querySelectorAll('.activity-row').length)) > 400);
-    ok('the reader is scrolled back to a middle message', await scrollTo(logSel, 'Message number 160.'));
+    // The bounded transcript retains 160 to 200 rows, including the tool rows.
+    // The earlier target 160 has already been retired by this fixture's burst.
+    const retained = await p.evaluate(sel => { const view = document.querySelector(sel); return { rows: view.querySelectorAll('.activity-row').length, height: view.scrollHeight, client: view.clientHeight, trimmed: parseInt(view.querySelector('.trimmed-words')?.textContent || '0', 10) }; }, logSel);
+    ok('a long bounded chat is there to read back', retained.rows >= 160 && retained.rows <= 201 && retained.height > 4 * retained.client && retained.trimmed > 0, JSON.stringify(retained));
+    ok('the reader is scrolled back to a middle message', await scrollTo(logSel, 'Message number 200.'));
     ok('readback uses measured row sizes in its owning transcript', await p.locator(logSel + ' .activity-row').first().evaluate(row => getComputedStyle(row).contentVisibility === 'visible'));
     await t.shot('scroll-place-readback');
     // Leg 1: a new row delivered at the end.
-    let before = await visibleTop(logSel, 'Message number 160.', 'delivery');
+    let before = await visibleTop(logSel, 'Message number 200.', 'delivery');
     await p.evaluate(() => {
       const up = u => window.__emit('agent:update', { sessionId: 'long', update: u });
       up({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Message number 240. The newest, delivered while reading back.\n\n' } });
     });
-    await holds(logSel, 'Message number 160.', before, 'a message delivered at the end');
+    await holds(logSel, 'Message number 200.', before, 'a message delivered at the end');
     // Leg 2: a reply streaming in chunks after it.
     await t.shot('scroll-place-stream');
     // Dinah UI's load: another window streams through the same frame queue.
     await p.evaluate(() => window.dinahWorkbench.open({ kind: 'chat-session', workspace: 'C:/Fixture', path: 'side' }));
     await p.evaluate(key => pudlWindows.raise(key), longKey);
-    before = await visibleTop(logSel, 'Message number 160.', 'streaming with the side chat open');
+    before = await visibleTop(logSel, 'Message number 200.', 'streaming with the side chat open');
     await p.evaluate(sel => {
       const log = document.querySelector(sel);
       window.__scrollGeometry = [];
@@ -170,7 +173,7 @@ const { launch } = require('./lib/page');
       function sample() {
         const top = log.getBoundingClientRect().top;
         const rows = [...log.querySelectorAll('.activity-row')].map(row => ({ text: row.textContent.slice(0, 60), top: row.getBoundingClientRect().top - top, height: row.getBoundingClientRect().height })).filter(row => row.top + row.height > 0 && row.top < log.clientHeight);
-        const target = [...log.querySelectorAll('.activity-row')].find(row => row.textContent.includes('Message number 160.'));
+        const target = [...log.querySelectorAll('.activity-row')].find(row => row.textContent.includes('Message number 200.'));
         __scrollGeometry.push({ scrollTop: log.scrollTop, height: log.scrollHeight, targetTop: target ? target.getBoundingClientRect().top - top : null, rows });
         if (__recordScroll) requestAnimationFrame(sample);
       }
@@ -192,18 +195,20 @@ const { launch } = require('./lib/page');
       }
     }, logSel);
     await p.evaluate(() => { __recordScroll = false; });
-    await holds(logSel, 'Message number 160.', before, "a reply streaming in chunks, with another window's streaming beside it");
+    await holds(logSel, 'Message number 200.', before, "a reply streaming in chunks, with another window's streaming beside it");
     const geometry = await p.evaluate(() => __scrollGeometry);
     ok('the readable row stays put in every sampled frame', geometry.length > 2 && geometry.every(frame => frame.targetTop !== null && Math.abs(frame.targetTop - before) < .02), JSON.stringify(geometry.map(frame => frame.targetTop)));
     require('fs').writeFileSync(require('path').join(require('./lib/page').OUT, 'scroll-place-stream-geometry.json'), JSON.stringify(await p.evaluate(() => __scrollGeometry), null, 2));
     // Leg 3: rows added until the oldest leave the page.
-    before = await visibleTop(logSel, 'Message number 160.', 'trimming');
+    // Use a later retained entry so the trim leg can retire older rows without
+    // intentionally retiring the reader's anchor itself.
+    before = await visibleTop(logSel, 'Message number 225.', 'trimming');
     const previousTrim = await p.evaluate(([sel, want]) => {
       const log = document.querySelector(sel);
       window.__trimGeometry = [];
       window.__recordTrim = true;
       function sample() {
-        const target = [...log.querySelectorAll('.activity-row')].find(row => row.textContent.includes('Message number 160.'));
+        const target = [...log.querySelectorAll('.activity-row')].find(row => row.textContent.includes('Message number 225.'));
         __trimGeometry.push({ frame: __trimGeometry.length, targetTop: target ? target.getBoundingClientRect().top - log.getBoundingClientRect().top : null, want, scrollTop: log.scrollTop, scrollHeight: log.scrollHeight, clientHeight: log.clientHeight, rows: log.querySelectorAll('.activity-row').length, trimmed: parseInt(log.querySelector('.trimmed-words')?.textContent || '0', 10) });
         if (__recordTrim) requestAnimationFrame(sample);
       }
@@ -221,7 +226,7 @@ const { launch } = require('./lib/page');
       const log = document.querySelector(sel);
       return parseInt(log.querySelector('.trimmed-words')?.textContent || '0', 10) > previous && [...log.querySelectorAll('.activity-row')].some(row => row.textContent.includes('Message number 284.'));
     }, [logSel, previousTrim], { timeout: 15000 });
-    await holds(logSel, 'Message number 160.', before, 'the oldest rows leaving the page');
+    await holds(logSel, 'Message number 225.', before, 'the oldest rows leaving the page');
     const trimGeometry = await p.evaluate(async () => {
       for (let i = 0; i < 8; i++) await new Promise(requestAnimationFrame);
       __recordTrim = false;

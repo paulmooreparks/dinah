@@ -1,6 +1,6 @@
 // The Group Chats window's own commands, as its window menu and agents see
-// them (PUDL's pudlApplets.commandsIn). New Group Chat, New Message and
-// Trust a Link are always there. Mark All Read and Dismiss All are there
+// them (PUDL's pudlApplets.commandsIn). New Message is always there.
+// Mark All Read and Dismiss All are there
 // when the inbox's own buttons are, run the same confirmed action, and are
 // absent when there is nothing to mark. Building the list raises no error;
 // an error there once left the window with no commands at all.
@@ -31,7 +31,7 @@ const { launch } = require('./lib/page');
     await page.locator('[data-section="bus-inbox"] .bus-inbox-row').first().waitFor();
     const labels = () => page.evaluate(() => pudlApplets.commandsIn(document.querySelector('[data-win="bus"]')).map(c => c.label));
     const withUnread = await labels();
-    ok("the window's commands include New Message and Trust a Link, and New Group Chat is the Chat menu's", ['New Message…', 'Trust a Link…'].every(l => withUnread.includes(l)) && !withUnread.includes('New Group Chat…') && await page.evaluate(() => window.dinahCommands.rows('chat').some(r => r.label === 'New Group Chat…' && !r.disabled)), JSON.stringify(withUnread));
+    ok("the window's commands include New Message, and New Group Chat is the Chat menu's", ['New Message…'].every(l => withUnread.includes(l)) && !withUnread.includes('Trust a Link…') && !withUnread.includes('New Group Chat…') && await page.evaluate(() => window.dinahCommands.rows('chat').some(r => r.label === 'New Group Chat…' && !r.disabled)), JSON.stringify(withUnread));
     ok('with unread messages they include Mark All Read and Dismiss All, as the inbox\'s buttons do', withUnread.includes('Mark All Read') && withUnread.includes('Dismiss All') && await page.locator('.bus-inbox-tools button', { hasText: 'Mark All Read' }).count() === 1, JSON.stringify(withUnread));
 
     // Mark All Read from the window's commands asks first, then marks every

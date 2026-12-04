@@ -302,7 +302,13 @@ func (c *Continuations) prepareFor(s *Conversation, provider, cwd, revision stri
 	p.Revision = confirmation.Revision
 	p.options = confirmation.options
 	budget := c.host.Budget(provider, nil)
-	res := c.host.Formatter.compact(s.ID(), p.History, budget, c.host.Formatter.Digest != nil)
+	res := compactResult{}
+	if resourceStrategy(provider) {
+		budget = ResourceBriefBytes
+		res.Text = ResourceBrief(p.History)
+	} else {
+		res = c.host.Formatter.compact(s.ID(), p.History, budget, c.host.Formatter.Digest != nil)
+	}
 	p.Context, p.Dropped = res.Text, res.Dropped
 	if res.Dropped > 0 {
 		p.Warnings = append(p.Warnings, fmt.Sprintf("%d earlier message(s) do not fit the context of the provider this chat moves to, so they are summarised in the handoff. The full history stays in the earlier chat, and the chat you continue in keeps its link to it.", res.Dropped))
@@ -338,6 +344,9 @@ func (c *Continuations) previewLocked(s *Conversation, provider, cwd string, inv
 	unreadable, summary := "", ""
 	history, err := TranscriptHistory(c.host.StateDir, s.ID(), s.Cwd(), map[string]bool{})
 	if err != nil {
+		if resourceStrategy(provider) {
+			return SessionContinuationPreview{}, err
+		}
 		saved := SavedSummary(c.host.StateDir, s.ID())
 		if saved == "" {
 			return SessionContinuationPreview{}, err
@@ -621,6 +630,36 @@ func (c *Continuations) continueWith(s *Conversation, o continueOpts) (result Se
 	if o.compaction {
 		revision = preview.Revision
 	}
+	var resource *HistoryResource
+	resourceOwned := false
+	resourceDir := ""
+	if resourceStrategy(provider) {
+		c.mu.Lock()
+		resourceDir = c.host.StateDir()
+		c.mu.Unlock()
+		title := c.host.Title(id)
+		if title == "" {
+			title = s.Info().Title
+		}
+		if title == "" {
+			title = "Saved conversation"
+		}
+		timed("exporting the complete saved history")
+		view := c.Saved(id)
+		if !view.Available {
+			return SessionContinuationResult{}, errors.New("the saved chat history is unavailable")
+		}
+		resource, err = writeHistoryResource(resourceDir, title, view.Warning, view.Messages, c.host.ProviderName)
+		if err != nil {
+			return SessionContinuationResult{}, err
+		}
+		defer func() {
+			err = errors.Join(err, resource.release())
+			if !resourceOwned {
+				err = errors.Join(err, removeHistoryResource(resourceDir, resource))
+			}
+		}()
+	}
 	busID := c.host.BusIdentity(s)
 	cwd := s.Cwd()
 	if o.cwd != "" {
@@ -713,13 +752,28 @@ func (c *Continuations) continueWith(s *Conversation, o continueOpts) (result Se
 	}
 	c.mu.Lock()
 	parentHistory := append(append([]ConversationMessage{}, preview.History...), ConversationMessage{Role: "provider_switch", Text: switchNote(kind, provider, o.cwd), Provider: provider, SessionID: info.ID})
-	err = next.HistoryBeginHandoffLocked(c.host.StateDir(), id, s.Cwd(), preview.Context, c.host.Formatter.Summary(preview.History, c.host.SummaryBudget), parentHistory)
+	if resource != nil {
+		if err = resource.assign(info.ID); err != nil {
+			c.mu.Unlock()
+			releaseHistory()
+			cleanup()
+			return SessionContinuationResult{}, err
+		}
+	}
+	summary := preview.Context
+	if resource == nil {
+		summary = c.host.Formatter.Summary(preview.History, c.host.SummaryBudget)
+	}
+	err = next.HistoryBeginHandoffLocked(c.host.StateDir(), id, s.Cwd(), preview.Context, summary, parentHistory, resource)
 	c.mu.Unlock()
 	releaseHistory()
 	if err != nil {
 		cleanup()
 		return SessionContinuationResult{}, err
 	}
+	// The persisted child now owns the export, including interrupted transfer
+	// recovery. A failed provider allocation before this point owns no file.
+	resourceOwned = resource != nil
 	timed("recording the switch")
 	if c.host.Transfer != nil {
 		if err := c.host.Transfer(id, info.ID, provider, busID, revision, "prepared", o.recovery); err != nil {
@@ -844,6 +898,9 @@ func (c *Continuations) Saved(id string) SavedConversationView {
 }
 
 func (c *Continuations) PendingContext(s *Conversation) (string, error) {
+	if resourceStrategy(s.Provider()) {
+		return "", errors.New("this provider requires typed saved-history resource content")
+	}
 	provider, options := s.Provider(), append([]acp.ConfigOption{}, s.Options()...)
 
 	tr, err := s.ReadHistory(c.mu)

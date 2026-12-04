@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -49,6 +50,12 @@ func TestChatDirectoryFindsAcrossWorkspacesWithoutGuessing(t *testing.T) {
 	}
 	if out := lookup(`{"name":"Dinah Development","workspace":"Orchard Notes"}`); out.Match != "unique" || len(out.Chats) != 1 || out.Chats[0].SessionID != "chat-B" || out.Chats[0].WorkspaceID != "orch" {
 		t.Fatalf("cross-workspace lookup: %+v", out)
+	}
+	for _, workspace := range []string{filepath.Base(other), other} {
+		input, _ := json.Marshal(map[string]string{"name": "Dinah Development", "workspace": workspace})
+		if out := lookup(string(input)); out.Match != "unique" || out.Chats[0].SessionID != "chat-B" {
+			t.Fatalf("folder lookup %q: %+v", workspace, out)
+		}
 	}
 	if out := lookup(`{"name":"Development Notes"}`); out.Match != "unique" || out.Chats[0].SessionID != "chat-C" {
 		t.Fatalf("partial title lookup: %+v", out)

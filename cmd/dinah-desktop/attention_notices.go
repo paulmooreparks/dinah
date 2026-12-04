@@ -14,7 +14,7 @@ func permissionNoticeID(key string) string { return "attention_" + permissionNot
 
 func (a *App) keepQuestion(session, key string, toolCall json.RawMessage) {
 	a.mu.Lock()
-	chat := a.settings.SessionTitles[session]
+	chat := a.chatTitleLocked(session)
 	if chat == "" {
 		if s := a.runtime.ConversationLocked(session); s != nil {
 			chat = s.Title()

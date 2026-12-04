@@ -144,6 +144,15 @@ func (a *App) finalizeChatCleanup(group string) (ChatCleanupResult, error) {
 	if err = cleanupEraseNotifications(archive.Row.SessionIDs); err != nil {
 		return result, err
 	}
+	runtimeIDs, runtimeKeys := []string{}, []string{}
+	for _, member := range archive.Membership.Members {
+		runtimeIDs = append(runtimeIDs, member.SessionID)
+		runtimeKeys = append(runtimeKeys, a.nativeRecoveryKey(member.SessionID))
+	}
+	if err = a.eraseNativeRuntime(runtimeIDs, runtimeKeys); err != nil {
+		return result, err
+	}
+
 	if err = a.updateSettings(func(s *Settings) error {
 		ids := []string{}
 		for _, member := range archive.Membership.Members {
@@ -199,6 +208,9 @@ func cleanupEraseSettings(s *Settings, ids []string) {
 }
 
 func (a *App) finishErasingChat(group string) error {
+	if a.foundation != nil {
+		return errors.New("foundation profiles use permanent chat deletion")
+	}
 	// The durable erasing phase proves native attempts and local record erasure
 	// completed. Removing an already absent archive is safe after a crash.
 	a.mu.Lock()
@@ -209,6 +221,14 @@ func (a *App) finishErasingChat(group string) error {
 		}
 	}
 	a.mu.Unlock()
+	keys := make([]string, 0, len(ids))
+	for _, id := range ids {
+		keys = append(keys, a.nativeRecoveryKey(id))
+	}
+	if err := a.eraseNativeRuntime(ids, keys); err != nil {
+		return err
+	}
+
 	archive, readErr := readChatCleanupArchive(group)
 	if readErr == nil {
 		reasons := []string{}

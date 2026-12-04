@@ -13,14 +13,12 @@ type WakeSender struct {
 }
 
 func (b *Bus) WakeSenders(ctx context.Context, target string) ([]WakeSender, error) {
-	limit := hopLimitSQL("m.from_workspace", "s.workspace")
 	rows, err := b.db.QueryContext(ctx, `SELECT CASE WHEN m.from_session = '' THEN ? ELSE m.from_session END, MIN(m.id)
 		FROM deliveries d JOIN messages m ON m.id = d.message_id
 		JOIN sessions s ON d.recipient_kind = 'session' AND d.recipient = s.id
 		WHERE s.id = ? AND s.removed_at IS NULL AND d.delivered_at IS NULL AND d.cancelled_at IS NULL
 		AND m.kind NOT IN ('`+ResultKind+`', '`+MemberKind+`')
-		AND (m.kind = '`+QuestionKind+`' OR (`+budgetOpenSQL+` AND (m.room <> '' OR `+limit+` = `+fmt.Sprint(NoHopLimit)+` OR m.hops <= `+limit+`)))
-		AND (m.room = '' OR m.mentions LIKE '%,' || s.id || ',%' OR m.mentions LIKE '%,*,%')
+		AND (m.kind = '`+QuestionKind+`' OR `+budgetOpenSQL+`) AND `+askedSQL+`
 		GROUP BY m.from_session ORDER BY MIN(m.id)`, Human, target)
 	if err != nil {
 		return nil, err
@@ -58,7 +56,7 @@ func (b *Bus) WokenSessions(ctx context.Context, id int64) ([]ReachMember, error
 	rows, err := b.db.QueryContext(ctx, `SELECT DISTINCT s.id FROM deliveries d JOIN messages m ON m.id = d.message_id
 		JOIN sessions s ON d.recipient_kind = 'session' AND d.recipient = s.id
 		WHERE m.id = ? AND s.removed_at IS NULL AND d.delivered_at IS NULL AND d.cancelled_at IS NULL AND s.id <> m.from_session
-		AND (m.room = '' OR m.mentions LIKE '%,' || s.id || ',%' OR m.mentions LIKE '%,*,%')
+		AND `+askedSQL+`
 		ORDER BY s.id`, id)
 	if err != nil {
 		return nil, err

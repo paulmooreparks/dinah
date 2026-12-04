@@ -18,6 +18,7 @@
     var pending = new Set(), work = [];
     windows.forEach(function (win) {
       Array.from(win.querySelectorAll('img')).forEach(function (image, index) {
+        if (image.closest('[data-foundation-seq]')) return;
         if (!exposed(image, win)) return;
         var label = { window: win.dataset.win, image: index };
         pending.add(label);

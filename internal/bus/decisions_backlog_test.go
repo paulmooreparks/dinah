@@ -32,7 +32,7 @@ func TestDecisionFirstStartAndGroupConversation(t *testing.T) {
 	}
 	// Model an existing home before this feature's first open, including an open request.
 	old := add("quiet", false)
-	if _, err := b.db.Exec(`DELETE FROM decision_start`); err != nil {
+	if _, err := b.db.Exec(`DELETE FROM decision_start; PRAGMA user_version=0`); err != nil {
 		t.Fatal(err)
 	}
 	reopened, err := OpenAt(filepath.Join(b.dir, "bus.db"))

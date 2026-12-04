@@ -28,6 +28,7 @@ import (
 	"path/filepath"
 	"runtime/debug"
 	"strings"
+	"time"
 
 	wails "github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -72,6 +73,7 @@ var assets embed.FS
 func webviewDataPath() string { return webviewProfile(webviewRoot(), profileMain, appVersion) }
 
 func main() {
+	mainBegan := time.Now()
 	// A product's own packages read the release from here (internal/programs).
 	programs.SetRelease(appVersion)
 	// --version prints the program's name and release and ends, so that
@@ -157,26 +159,41 @@ func main() {
 		showStartupFailure(err)
 		return
 	}
+	markerAccepted := time.Now()
+	openAppLog()
+	defer closeAppLog()
+	progress := &nativeStartupProbe{began: mainBegan, phaseLogs: true, phases: map[string]float64{}, calls: map[string]nativeStartupCall{}}
+	progress.markAt("mainEntered", mainBegan)
+	progress.markAt("markerAccepted", markerAccepted)
+	startStartupWatchdog(progress)
+	defer progress.close()
 	// The Terminal's shells take the pseudoconsole's buffers as their
 	// standard handles only if this process has none of its own to pass on.
 	if err := pty.ReleaseStandardHandles(); err != nil {
 		log.Print(err)
 	}
 	crashed := captureCrashes()
+	progress.mark("appConstructionStarted")
 	app := NewApp()
+	app.startupProgress = progress
+	progress.mark("appConstructed")
+	appConstructed := time.Now()
 	if app.startupErr != nil {
 		showStartupFailure(app.startupErr)
 		return
 	}
 	app.reportPreviousCrash(crashed)
+	progress.mark("previousCrashReported")
 	// The page's files, with a product's own over Dinah's (product_assets.go).
 	frontend, err := productFrontend()
+	progress.mark("frontendPrepared")
 	if err != nil {
 		log.Fatal(err)
 	}
 	if data, ok := productThemeData(); ok {
 		themeBuiltinsSource = data
 	}
+	progress.mark("themePrepared")
 	// A browser test drives the live page by signing in with a code the
 	// window writes to this file. Whoever can set the window's environment
 	// already controls it, so the hook grants nothing new. Under test the
@@ -184,6 +201,19 @@ func main() {
 	// the person's screen or meets a Dinah they are using.
 	entryFile := os.Getenv(product.ShellEntryVar())
 	testing := entryFile != ""
+	app.nativeStartup, err = prepareNativeStartupProbe(entryFile, mainBegan, markerAccepted, appConstructed)
+	progress.mark("probePrepared")
+	if err != nil {
+		showStartupFailure(err)
+		return
+	}
+	if app.nativeStartup != nil {
+		progress.mu.Lock()
+		progress.path = app.nativeStartup.path
+		progress.serviceTimings = app.nativeStartup.serviceTimings
+		progress.mu.Unlock()
+		app.nativeStartup = progress
+	}
 	addr := shellStartupAddress(testing)
 	// The page's port is taken in OnStartup, which runs only in the window
 	// that holds the single-instance lock: a second launch brings the first
@@ -203,6 +233,7 @@ func main() {
 	if app.nativeWindow.Maximized && !testing {
 		startState = options.Maximised
 	}
+	progress.mark("nativeHostRunRequested")
 	err = wails.Run(&options.App{
 		// Paul ruled on 24 November 2026 that no browser control ever
 		// appears, the web view's own right-click menu included. PUDL 0.109.0
@@ -223,11 +254,12 @@ func main() {
 				w.Header().Set("Content-Type", "text/html; charset=utf-8")
 				w.Header().Set("Cache-Control", "no-store")
 				title := html.EscapeString(product.Name)
+				progress.mark("nativeBootstrapRequested")
 				// Under test the browser that signed in with the entry
 				// file is the page; a second page in the hidden window
 				// would answer the engine's questions to the page too, so
 				// an agent's action would run twice (9 November 2026).
-				if failure != nil || testing {
+				if failure != nil || testing && app.nativeStartup == nil {
 					fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>%s</title></head><body></body></html>`, title)
 					return
 				}
@@ -236,7 +268,11 @@ func main() {
 			}),
 		},
 		OnStartup: func(ctx context.Context) {
+			progress.mark("nativeHostStartupEntered")
+			app.ctx = ctx
+			progress.mark("shellServerStarted")
 			shell, failure = newShellServer(app, frontend, addr)
+			progress.mark("shellServerCompleted")
 			close(served)
 			if failure != nil {
 				wruntime.Quit(ctx)
@@ -246,12 +282,22 @@ func main() {
 			// Child agents and their installed helpers inherit only this
 			// read-only endpoint, with no cookie or bearer credential.
 			os.Setenv(helpercompat.EndpointEnv(), "http://"+shell.addr+helpercompat.EndpointPath)
-			if testing {
+			progress.mark("shellListening")
+			if app.nativeStartup != nil {
+				app.nativeStartup.mark("shellListening")
+				if err := app.nativeStartup.write(); err != nil {
+					log.Print(err)
+				}
+			} else if testing {
 				os.WriteFile(entryFile, []byte(shell.entry()), 0o600)
 			}
 			app.startup(ctx)
+			progress.mark("appStartupCompleted")
 		},
-		OnDomReady: app.restoreNativeWindow,
+		OnDomReady: func(ctx context.Context) {
+			progress.mark("nativeDOMEvent")
+			app.restoreNativeWindow(ctx)
+		},
 		// A window whose page could not be served closes without asking the
 		// page, which never loaded, and has nothing of the App's to shut down.
 		OnBeforeClose: func(ctx context.Context) bool {
@@ -334,7 +380,10 @@ func unknownOption(args []string) (string, bool) {
 // console. This window binds no application methods and cannot reset data.
 func showStartupFailure(failure error) {
 	log.Print(failure)
-	logf("core", "error", "%s could not start: %v", product.Name, failure)
+	// A rejected profile must remain untouched, including its log directory.
+	if foundationProfileSelected {
+		logf("core", "error", "%s could not start: %v", product.Name, failure)
+	}
 	// A window under test shows nothing on the person's screen.
 	if os.Getenv(product.ShellEntryVar()) != "" {
 		return

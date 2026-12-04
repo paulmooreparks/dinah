@@ -133,7 +133,7 @@ const { launch } = require('./lib/page');
     t.ok('Group Chats adds one menu with its name', (await frontTitles()) === 'Group Chats', await frontTitles());
     await p.locator('nav.menubar .menubar-front .menubar-title', { hasText: 'Group Chats' }).click();
     const own = await p.evaluate(() => Array.from(document.querySelectorAll('#menubar-panel > .menu-action .menubar-words')).map((w) => w.textContent.trim()));
-    t.ok('its menu has its own commands and no window commands', own.includes('New Message…') && own.includes('Trust a Link…') && !own.includes('New Group Chat…') && !own.some((l) => /^(Close|Dock|Minimize|Pin to Taskbar)/.test(l)), own.join('|'));
+    t.ok('its menu has its own commands and no window commands', own.includes('New Message…') && !own.includes('Trust a Link…') && !own.includes('New Group Chat…') && !own.some((l) => /^(Close|Dock|Minimize|Pin to Taskbar)/.test(l)), own.join('|'));
     await p.keyboard.press('Escape');
     await p.evaluate(() => window.dinahCommands.run('own-shell'));
     await p.waitForFunction(() => Array.from(document.querySelectorAll('nav.menubar .menubar-front .menubar-title')).some((b) => b.textContent.trim() === 'Terminal'));

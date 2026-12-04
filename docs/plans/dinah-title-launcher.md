@@ -66,7 +66,7 @@ The workbench regression now exercises the intermediate stage at 700 pixels, ope
 
 ## Installation, 7 November
 
-Paul authorized installation for testing. Installed build 0.0.0-title-launcher-20261107 includes PUDL 0.102.0. The installed executable matches the tested build SHA-256 9616C50A70CD71C652FA9EA302F9929B5973700EC50127B7CE619D8DC8608079. The previous executable is retained at C:/Users/paul/.dinah/bin/dinah-desktop.exe.before-title-launcher-20261107-042004. The installation receipt is build/title-launcher-complete/install-receipt.json. Running desktop process IDs were unchanged; no restart was performed. Paul will restart and test the launcher.
+Paul authorized installation for testing. Installed build 0.0.0-title-launcher-20261107 includes PUDL 0.102.0. The installed executable matches the tested build SHA-256 9616C50A70CD71C652FA9EA302F9929B5973700EC50127B7CE619D8DC8608079. The previous executable is retained at ~/.dinah/bin/dinah-desktop.exe.before-title-launcher-20261107-042004. The installation receipt is build/title-launcher-complete/install-receipt.json. Running desktop process IDs were unchanged; no restart was performed. Paul will restart and test the launcher.
 
 ## Launcher command expansion, 7 November
 
@@ -99,12 +99,12 @@ Recent-work groups remain a follow-up recommendation pending their navigation an
 
 ## Expanded launcher installation
 
-Paul authorized installation. Build 0.0.0-launcher-terminals-20261107 was installed with PUDL 0.102.0. The installed SHA-256 is BC2CF85D352113B4E8AF0B07FA16B0706C4DEB9A453A15405FF0A9C8BCE07008. The prior executable is retained at C:\Users\paul\.dinah\bin\dinah-desktop.exe.before-launcher-terminals-20261107-044729. The receipt is build/launcher-terminals-verified/install-receipt.json. No restart was performed.
+Paul authorized installation. Build 0.0.0-launcher-terminals-20261107 was installed with PUDL 0.102.0. The installed SHA-256 is BC2CF85D352113B4E8AF0B07FA16B0706C4DEB9A453A15405FF0A9C8BCE07008. The prior executable is retained at C:\Users\example\.dinah\bin\dinah-desktop.exe.before-launcher-terminals-20261107-044729. The receipt is build/launcher-terminals-verified/install-receipt.json. No restart was performed.
 
 ## Taskbar command duplication removed
 
 Settings and Quit belong in the launcher header. The duplicate fixed taskbar buttons have been removed at Paul's request. Both header commands retain their existing handlers.
 
 
-The taskbar cleanup was built and installed on 2026-11-07T12:23:07.5667359+08:00. The installed executable matches SHA256 0F15215AFED93A7A4B164B9F17D9936AE37B50A191A11109D91D491A69605190. Rollback executable: C:/Users/paul/.dinah/bin/dinah-desktop.exe.before-taskbar-cleanup-20261107-122307. The focused launcher command check passed. Dinah was left running; restart remains with the person.
+The taskbar cleanup was built and installed on 2026-11-07T12:23:07.5667359+08:00. The installed executable matches SHA256 0F15215AFED93A7A4B164B9F17D9936AE37B50A191A11109D91D491A69605190. Rollback executable: ~/.dinah/bin/dinah-desktop.exe.before-taskbar-cleanup-20261107-122307. The focused launcher command check passed. Dinah was left running; restart remains with the person.
 

@@ -1,6 +1,8 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"strings"
 	"unicode/utf8"
@@ -108,6 +110,8 @@ func checkPin(record WorkspaceRecord, p *WorkspacePin) error {
 
 // changeWorkspacePins changes one workspace's pins and saves the registry.
 func (a *App) changeWorkspacePins(workspaceID string, change func(WorkspaceRecord, []WorkspacePin) ([]WorkspacePin, error)) (WorkspaceRecord, error) {
+	a.chatCleanupMu.Lock()
+	defer a.chatCleanupMu.Unlock()
 	if a.startupErr != nil {
 		return WorkspaceRecord{}, a.startupErr
 	}
@@ -121,6 +125,27 @@ func (a *App) changeWorkspacePins(workspaceID string, change func(WorkspaceRecor
 		pins, err := change(record, append([]WorkspacePin{}, record.Pins...))
 		if err != nil {
 			return err
+		}
+		if a.foundation != nil {
+			for _, pin := range pins {
+				if pin.Kind != "chat" {
+					continue
+				}
+				_, e := a.foundation.RecycleEntry(context.Background(), pin.Session)
+				if e == nil {
+					return errors.New("a chat in the Recycle Bin cannot be pinned")
+				}
+				if !errors.Is(e, sql.ErrNoRows) {
+					return e
+				}
+				removed, e := a.foundation.ChatTombstoned(context.Background(), pin.Session)
+				if e != nil {
+					return e
+				}
+				if removed {
+					return errors.New("a permanently deleted chat cannot be pinned")
+				}
+			}
 		}
 		s.WorkspaceRecords[index].Pins = pins
 		record = workspaces.Copy(s.WorkspaceRecords[index : index+1])[0]

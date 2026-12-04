@@ -398,7 +398,7 @@ async function open({ scenario, theme, width }) {
         }
         o.afterSendDraftEmpty = (await room.locator('textarea').inputValue()) === '';
         await new Promise(r => setTimeout(r, 800));
-        o.afterSendDefaultReachRestored = /^Reaches /.test(await reach(room)) && !/references? asks? no one/.test(await reach(room));
+        o.afterSendDefaultReachRestored = /^Notice only, wakes nobody\. Use @ to ask\.$/.test(await reach(room)) && !/references? asks? no one/.test(await reach(room));
         await typeAt(room, '@'); await waitPop(room); inside = await popupInside(room); await p.keyboard.press('Escape');
       }
       if (scenario === 'reference-identity') {

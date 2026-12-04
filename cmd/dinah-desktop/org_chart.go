@@ -63,6 +63,9 @@ func (a *App) OrgChart() (OrgChartView, error) {
 func (a *App) orgChartAtBoundary(afterInventory func()) (OrgChartView, error) {
 	view := OrgChartView{Chats: []OrgChartChat{}, Teams: []OrgChartTeam{}, Groups: []OrgChartGroup{}}
 	inventory, err := a.SavedChats()
+	if a.foundation != nil {
+		inventory, err = a.foundationChartInventory()
+	}
 	if err != nil {
 		return view, err
 	}
@@ -78,8 +81,11 @@ func (a *App) orgChartAtBoundary(afterInventory func()) (OrgChartView, error) {
 	// Stamp the original under the same lock. JSON cloning normalizes empty
 	// optional maps to nil; that is not a concurrent ownership change.
 	stamp := orgChartOwnershipStamp(a.settings)
-	saved, err := a.settings.clone()
-	if err == nil {
+	saved, err := a.metadataSettingsLocked()
+	if a.foundation != nil {
+		stamp = orgChartOwnershipStamp(saved)
+	}
+	if err == nil && a.foundation == nil {
 		saved.logicalMembership = a.membershipForSnapshotLocked()
 	}
 	a.mu.Unlock()

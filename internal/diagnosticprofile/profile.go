@@ -112,6 +112,15 @@ func (w *writer) Write(b []byte) (int, error) {
 }
 
 func Read(ctx context.Context, top int) Snapshot {
+	return ReadWithSampleIndex(ctx, top, "inuse")
+}
+
+// ReadWithSampleIndex selects the heap ranking without changing its values or sampling.
+func ReadWithSampleIndex(ctx context.Context, top int, sampleIndex string) Snapshot {
+	rank, ok := heapRank(sampleIndex)
+	if !ok {
+		return unavailableCapture("invalid_sample_index")
+	}
 	out := Snapshot{UTC: time.Now().UTC().Format(time.RFC3339Nano), Sampling: SamplingState()}
 	unavailable := Section{State: "busy", Reason: "Another profile snapshot is running."}
 	if !captureMu.TryLock() {
@@ -127,7 +136,7 @@ func Read(ctx context.Context, top int) Snapshot {
 	if top > 20 {
 		top = 20
 	}
-	out.Heap = read(ctx, "heap", top)
+	out.Heap = read(ctx, "heap", top, rank)
 	out.Heap.TypeAttribution = "runtime_profiles_do_not_expose_live_types"
 	if out.Sampling.State != "enabled" {
 		s := Section{State: "unavailable", Reason: "sampling_disabled_or_unowned"}
@@ -139,13 +148,13 @@ func Read(ctx context.Context, top int) Snapshot {
 	out.Block = read(ctx, "block", top)
 	return out
 }
-func read(ctx context.Context, name string, top int) Section {
+func read(ctx context.Context, name string, top int, rankBy ...string) Section {
 	began := time.Now()
 	decoded, reason := readRaw(ctx, name)
 	if reason != "" {
 		return Section{State: "unavailable", Sampled: true, Reason: reason}
 	}
-	result := summarize(ctx, decoded, top)
+	result := summarize(ctx, decoded, top, rankBy...)
 	result.DurationMS = float64(time.Since(began)) / float64(time.Millisecond)
 	return result
 }
@@ -185,7 +194,18 @@ func safeSymbol(name string) string {
 	}
 	return name
 }
-func summarize(ctx context.Context, p *profile.Profile, top int) Section {
+func heapRank(sampleIndex string) (string, bool) {
+	switch sampleIndex {
+	case "", "inuse":
+		return "inuse_space", true
+	case "alloc":
+		return "alloc_space", true
+	default:
+		return "", false
+	}
+}
+
+func summarize(ctx context.Context, p *profile.Profile, top int, rankBy ...string) Section {
 	result := Section{State: "measured", Sampled: true}
 	if len(p.SampleType) == 0 || len(p.SampleType) > 8 {
 		return Section{State: "unavailable", Reason: "too_many_sample_types"}
@@ -200,6 +220,18 @@ func summarize(ctx context.Context, p *profile.Profile, top int) Section {
 		names[i] = Value{Name: t.Type, Unit: t.Unit}
 		if t.Type == "inuse_space" || t.Type == "delay" {
 			rank = i
+		}
+	}
+	if len(rankBy) > 0 && rankBy[0] != "" {
+		found := false
+		for i, t := range p.SampleType {
+			if t.Type == rankBy[0] {
+				rank, found = i, true
+				break
+			}
+		}
+		if !found {
+			return Section{State: "unavailable", Reason: "sample_index_unavailable"}
 		}
 	}
 	result.Totals = append([]Value(nil), names...)

@@ -81,6 +81,9 @@ func pinsMoved(pins []WorkspacePin, to func(string) string) []WorkspacePin {
 
 // repinContinuedChats is the start's pass over the saved pins.
 func (a *App) repinContinuedChats() error {
+	if a.foundation != nil {
+		return nil
+	}
 	_, headers := sessionhost.ConversationLinks(configDir())
 	return a.updateSettings(func(s *Settings) error {
 		pinsFollowChats(s, headers)

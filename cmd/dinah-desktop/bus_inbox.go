@@ -17,13 +17,22 @@ func (a *App) inboxMessage(m bus.Message) BusMessage {
 	if out.From != "" || m.FromSession == "" {
 		return out
 	}
+	if a.foundation != nil {
+		if c, err := a.foundation.Chat(context.Background(), a.chatOfBus(m.FromSession)); err == nil {
+			out.From = strings.TrimSpace(c.Title)
+		}
+		if out.From == "" && m.FromKnown {
+			out.From = m.From
+		}
+		return out
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for native, recipient := range a.settings.BusSessions {
 		if recipient != m.FromSession {
 			continue
 		}
-		title := strings.TrimSpace(a.settings.SessionTitles[native])
+		title := strings.TrimSpace(a.chatTitleLocked(native))
 		if title == "" {
 			continue
 		}

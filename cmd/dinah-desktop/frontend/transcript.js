@@ -52,7 +52,7 @@
     // Release this guard once it leaves that tolerance or reverses direction.
     function mayResume() {
       if (!atEnd()) leavingEnd = false;
-      return !leavingEnd && atEnd();
+      return !leavingEnd && atEnd() && !(o.tailMissing && o.tailMissing());
     }
     function active() {
       var win = o.root.closest('.win');
@@ -64,7 +64,7 @@
       if (log.dataset.following !== String(following)) log.dataset.following = String(following);
       if (following) { leavingEnd = false; navigationTarget = null; window.dinahChatText.releasePlace(log); }
       if (o.followingChanged) o.followingChanged(following);
-      setHidden(jump, following || !log.clientHeight || atEnd());
+      setHidden(jump, !log.clientHeight || !(o.tailMissing && o.tailMissing()) && (following || atEnd()));
     }
     function release() {
       navigationTarget = null;
@@ -110,7 +110,7 @@
         if (divider.nextElementSibling !== first.element) first.element.before(divider);
       } else if (divider.parentNode) divider.remove();
       showStopped(!!first);
-      setHidden(jump, following || !log.clientHeight || atEnd());
+      setHidden(jump, !log.clientHeight || !(o.tailMissing && o.tailMissing()) && (following || atEnd()));
       if (anchor && anchor.element.isConnected) {
         var shift = anchor.element.getBoundingClientRect().top - log.getBoundingClientRect().top - anchorTop;
         if (Math.abs(shift) > 0.5) { log.scrollTop += shift; }
@@ -152,7 +152,7 @@
       if (force) setFollowing(true);
       if (following) { window.dinahChatText.releasePlace(log); log.scrollTop = log.scrollHeight; }
       if (o.scrolled) o.scrolled();
-      setHidden(jump, following || atEnd()); updateSeen();
+      setHidden(jump, !(o.tailMissing && o.tailMissing()) && (following || atEnd())); updateSeen();
       // Seen controls and the unread divider can change the viewport or extent.
       // Finish the same operation at the resulting end, before another frame.
       if (following) log.scrollTop = log.scrollHeight;
@@ -256,6 +256,7 @@
     document.addEventListener('dinah:window-uncovered', uncovered);
     setFollowing(true); schedule();
     return {
+      admitHistory: function () { messages().forEach(function (entry) { known.add(entry.key); }); },
       pause: function () { release(); setFollowing(false); },
       resetMessages: function () { known.clear(); unseen.clear(); started = false; seenSignature = ''; divider.remove(); showStopped(false); },
       navigate: navigate, atEnd: atEnd, following: function () { return following; }, scroll: scroll, queueTail: queueTail, update: schedule,

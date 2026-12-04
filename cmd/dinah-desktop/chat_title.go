@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"strings"
 	"unicode/utf8"
 )
@@ -38,6 +39,13 @@ func (a *App) sessionTitle(id, title string) string {
 // A released chat already has its display title; an unusable provider title
 // must not force a disk read merely to replace that small record.
 func (a *App) metadataSessionTitle(id, title string) string {
+	if a.foundation != nil {
+		if chat, err := a.foundation.Chat(context.Background(), id); err == nil && chat.Title != "" {
+			return chat.Title
+		}
+		_ = a.foundation.SetTitle(context.Background(), id, title)
+		return title
+	}
 	if !fromAppletContext(title) {
 		return a.withJudgedTitle(id, title)
 	}

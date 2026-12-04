@@ -82,7 +82,7 @@ func (a *App) recoveryModel(source, target, model string) error {
 		return err
 	}
 	value, _ := json.Marshal(model)
-	options, err := a.SetSessionOption(target, option, value)
+	options, err := a.optionService().SetInitial(target, option, value)
 	if err != nil {
 		return err
 	}
@@ -95,13 +95,19 @@ func (a *App) recoveryModel(source, target, model string) error {
 }
 
 func (a *App) recoverableFork(source, child string) bool {
+	if a.foundation != nil {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	owner, other := a.settings.BusSessions[source], a.settings.BusSessions[child]
+	owner, other := a.chatRecipientLocked(source), a.chatRecipientLocked(child)
 	return child != "" && owner != "" && other != "" && owner != other && a.settings.ChatBindings[source] == ""
 }
 
 func (a *App) chatBindings() map[string]string {
+	if a.foundation != nil {
+		return map[string]string{}
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	bindings := maps.Clone(a.settings.ChatBindings)
@@ -178,6 +184,9 @@ func (a *App) transferChat(source, target, provider, recipient, revision, stage 
 // and clearing the older waiting hold. Reconciliation never touches deliveries.
 func (a *App) readReconciledWaitingChats() (map[string]sessionhost.WakeFailure, error) {
 	records, err := readWaitingChats()
+	if a.foundation != nil {
+		return records, err
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -245,6 +254,9 @@ func resultRecipient(s *Settings, chat string) string {
 }
 
 func (a *App) transferHeld(id, recipient string) bool {
+	if a.foundation != nil {
+		return false
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	for source, removed := range a.settings.RemovedChats {
@@ -261,6 +273,9 @@ func (a *App) transferHeld(id, recipient string) bool {
 }
 
 func (a *App) transferWarning(source string) string {
+	if a.foundation != nil {
+		return ""
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	tr, ok := a.settings.ChatTransfers[source]
@@ -274,6 +289,9 @@ func (a *App) transferWarning(source string) string {
 }
 
 func (a *App) transferNotifications() []Notification {
+	if a.foundation != nil {
+		return nil
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	var out []Notification

@@ -273,7 +273,7 @@ func (c *ClosedSessions) closeSession(conn Connection, s *Conversation, done *Se
 // closeSessionFor is closeSession with the reason the log gives, and it
 // reports whether the agent closed the session.
 func (c *ClosedSessions) closeSessionFor(conn Connection, s *Conversation, done *SessionEnd, why string) bool {
-	if err := c.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: s.ID()}, nil); err != nil {
+	if err := c.host.CallWithin(conn, CloseSessionPatience, "session/close", acp.CloseSessionParams{SessionID: s.NativeID()}, nil); err != nil {
 		c.host.Log("error", "chat %s was to have its session ended, %s, but its agent did not close its session, which stays loaded: %v", s.ID(), why, err)
 		c.abandonEnd(s, done)
 		return false

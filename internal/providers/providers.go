@@ -101,6 +101,8 @@ type Row struct {
 	// once the chat is open, with HandoffChars as the figure until then.
 	HandoffChars       int
 	HandoffFromContext bool
+	// ResourceHandoff selects the shared compact brief and immutable history file strategy.
+	ResourceHandoff bool
 	// BudgetUnit is the unit the provider counts the cost of a call in, which a
 	// budget for its judgement calls is set in: tokens for most, ACUs for Devin
 	// (docs/plans/judgement-agents.md). Every row declares one.
@@ -173,11 +175,10 @@ var Registry = map[string]Row{
 		// Its models and options are its own. Without this a new chat was
 		// offered the shared list, which is Devin's, until the first message
 		// (Paul, 20 November 2026), and its own list then took the shared one's place.
-		SessionPrefix: "antigravity:", OwnPreferences: true, InstallPage: "https://antigravity.google/docs/getting-started?tab=cli",
-		// A conversation's window is about a million tokens; 400,000 characters is a tenth of it.
-		HandoffChars: 400_000,
-		FileLimit:    FileLimit{Source: "Antigravity's documentation gives no limit on the files in one message, so there is none unless you set one. {product} sends what you attach and shows Antigravity's error if it refuses a file."},
-		UsageNote:    "Antigravity's plan limits cannot be read by {product}; see your usage in Antigravity itself."},
+		SessionPrefix: "antigravity:", OwnPreferences: true, ManagedServers: true, InstallPage: "https://antigravity.google/docs/getting-started?tab=cli",
+		ResourceHandoff: true,
+		FileLimit:       FileLimit{Source: "Antigravity's documentation gives no limit on the files in one message, so there is none unless you set one. {product} sends what you attach and shows Antigravity's error if it refuses a file."},
+		UsageNote:       "Antigravity's plan limits cannot be read by {product}; see your usage in Antigravity itself."},
 	"ollama": {Name: "Ollama", BudgetUnit: "tokens", JudgeLocal: true, RequestUsage: true, ImageInput: "adapter", Removal: "deletes", Usage: "none", SessionPrefix: "ollama:", ManagedServers: true, OwnPreferences: true,
 		// think belongs to each chat request, and an agent turn can make several.
 		EffortChange: "next-request",

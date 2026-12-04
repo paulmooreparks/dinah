@@ -2,7 +2,7 @@
 
 Approved by Dinah Team Lead, 30 Nov 2026
 
-The cross-project `Architectural Principles.md` at `%USERPROFILE%/OneDrive/Documents/Architectural Principles.md` remains the architectural reference. This proposal extends the existing local host and bus. It adds no screen or network endpoint.
+The cross-project `Architectural Principles.md` at `%USERPROFILE%/Architectural Principles.md` remains the architectural reference. This proposal extends the existing local host and bus. It adds no screen or network endpoint.
 
 ## Capture ownership
 

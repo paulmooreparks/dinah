@@ -35,7 +35,6 @@ func sharedTeamArchive(t *testing.T, workspace string) string {
 	export := workspaces.Export{Format: workspaces.ExportFormat, Name: workspace, Exporter: "exp_desktop",
 		Sources: []workspaces.ExportSource{{Key: "s1", Kind: workspaces.LocalFolder, Name: workspace, Main: true, Local: &workspaces.ExportLocation{Absolute: "C:/Desk/" + workspace}}},
 		Chats:   []workspaces.ExportChat{{Key: "c1", ChatID: own.ChatID, Stages: []string{own.ChatID}, Provider: "codex", Title: own.Title}},
-		Links:   []workspaces.ExportLink{{A: "Docks", B: "Harbor"}},
 	}
 	lead, member := harbor, docks
 	if workspace == "Harbor" {
@@ -147,8 +146,8 @@ func TestGroupsAcrossTwoWorkspacesImportInEitherOrder(t *testing.T) {
 		if len(plan.Groups) != 1 || plan.Groups[0].Existing || plan.Groups[0].InFile != 1 || len(plan.Groups[0].Waiting) != 1 || plan.Groups[0].New != 2 {
 			t.Fatalf("%s first, plan: %+v", first, plan.Groups)
 		}
-		if len(plan.Links) != 1 || plan.Links[0].A != "Docks" || plan.Links[0].B != "Harbor" || len(plan.Teams) != 1 || len(plan.Teams[0].Waiting) != 1 {
-			t.Fatalf("%s first, links and teams: %+v %+v", first, plan.Links, plan.Teams)
+		if len(plan.Teams) != 1 || len(plan.Teams[0].Waiting) != 1 {
+			t.Fatalf("%s first, teams: %+v", first, plan.Teams)
 		}
 		result := importOn(t, a, files[first], main)
 		if result.Groups != 1 || result.Messages != 2 {
@@ -170,16 +169,7 @@ func TestGroupsAcrossTwoWorkspacesImportInEitherOrder(t *testing.T) {
 			t.Fatalf("a message came twice: %+v", result)
 		}
 		states = append(states, sharedTeamState(t, a))
-		// Links are never imported.
-		if err := a.busHost().With(func(b *bus.Bus) error {
-			links, err := b.Links(context.Background())
-			if len(links) != 0 {
-				t.Errorf("a trusted link was imported: %+v", links)
-			}
-			return err
-		}); err != nil {
-			t.Fatal(err)
-		}
+
 	}
 	for _, state := range states {
 		if !slices.Equal(state.members, []string{"codex:docks", "codex:harbor"}) || len(state.messages) != 2 || state.lead != "codex:harbor" || state.budget != 500 {

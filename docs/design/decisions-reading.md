@@ -1,6 +1,6 @@
 # Decisions reading layout
 
-The Decisions window gives Paul room to read a request before answering it. It adopts the reference's source-first hierarchy and grouped delivery warning while keeping the existing answer and receipt contract. The Architectural Principles remain at `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The Decisions window gives Paul room to read a request before answering it. It adopts the reference's source-first hierarchy and grouped delivery warning while keeping the existing answer and receipt contract. The Architectural Principles remain at `Architectural Principles.md`.
 
 The window asks for 84rem through PUDL's documented `data-win-room` attribute. Automatic side docks temporarily become rails when necessary; pinned-open docks keep their chosen placement. PUDL restores automatic docks when Decisions loses the front or closes. This uses the existing window manager without changing saved dock preferences or vendor code. The contract is documented in PUDL's README under window room and implemented in the bundled 0.107.1 release.
 

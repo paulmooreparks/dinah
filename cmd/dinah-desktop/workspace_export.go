@@ -44,12 +44,10 @@ type WorkspaceImportPlan struct {
 	ExistingName string `json:"existingName,omitempty"`
 	// Chats are the export's chats, each with what importing it does
 	// (workspace_import_chats.go), and Groups and Teams their groups and
-	// teams. Links are the trusted links the exporting computer had, which
-	// the import does not make (workspace_import_groups.go).
+	// teams (workspace_import_groups.go).
 	Chats  []WorkspaceImportChat  `json:"chats"`
 	Groups []WorkspaceImportGroup `json:"groups"`
 	Teams  []WorkspaceImportTeam  `json:"teams"`
-	Links  []WorkspaceImportLink  `json:"links"`
 }
 
 // WorkspaceImportSource is one source of an import: for a local folder,
@@ -190,7 +188,7 @@ func (a *App) planLocal(file string, export workspaces.Export, choices []Workspa
 	for _, c := range choices {
 		chosen[c.Key] = c
 	}
-	plan := WorkspaceImportPlan{File: file, Name: export.Name, Sources: []WorkspaceImportSource{}, Pins: len(export.Pins), Chats: []WorkspaceImportChat{}, Groups: []WorkspaceImportGroup{}, Teams: []WorkspaceImportTeam{}, Links: []WorkspaceImportLink{}}
+	plan := WorkspaceImportPlan{File: file, Name: export.Name, Sources: []WorkspaceImportSource{}, Pins: len(export.Pins), Chats: []WorkspaceImportChat{}, Groups: []WorkspaceImportGroup{}, Teams: []WorkspaceImportTeam{}}
 	for _, pin := range export.Pins {
 		if !workspaces.KnownPin(pin.Kind) {
 			plan.UncheckedPins++

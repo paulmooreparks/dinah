@@ -175,6 +175,7 @@
     scanProviders: () => settings.scanProviders(), sendKeyName: () => settings.sendKeyName(),
     readProviderPreferences: id => settings.readProviderPreferences(id),
     startLog: (id, gen, through) => sequence.startAt(id, gen, through), catchUpLog: id => sequence.catchUp(id),
+    logPosition: id => sequence.state(id),
     needsCount, waitingApproval, drawNoticeCounts, permissionCard, headsUp,
     providerStopped: notifications.providerStopped, permissions: notifications.permissions,
     setTitles: value => chatBrowser.setTitles(value), hiddenCount: () => chatBrowser.hiddenCount()
@@ -187,7 +188,7 @@
   window.dinahOpenChat = id => openSession(id);
 
   const chatBrowser = window.dinahChatBrowser.create({
-    app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S,
+    app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S, applyInfo: sessionStore.applyInfo,
     show, showChat, openSession: id => openSession(id),
     workspaceLabel: path => workspaceLabel(path), chatWorking, needsCount, waitingApproval,
     backgroundWork, earlierSubagents, browserSection: (...args) => browserSection(...args),
@@ -294,8 +295,10 @@
   document.addEventListener('pudl:theme-change', themeTicks);
   document.addEventListener('pudl:theme-change', function (event) { if (window.dinahUIState) window.dinahUIState.set('pudl-theme', event.detail.preference); });
   document.addEventListener('dinah:ui-state-error', function (event) {
-    settingsStatus('ui-settings-status', 'UI state could not be saved or restored: ' + event.detail, true);
-    fail(event.detail);
+    var message = 'Your window layout could not be saved or restored. Please try again.';
+    settingsStatus('ui-settings-status', message, true, true);
+    if (app() && app().Log) Promise.resolve().then(function () { return app().Log('ui', 'error', 'UI state save or restore failed: ' + String(event.detail)); }).catch(function () {});
+    fail(message);
   });
   on('dinah:ui-state-flush', function (request) {
     Promise.resolve().then(function () { return Promise.all([flushNotifications(), window.dinahUIState ? window.dinahUIState.flush() : null]); }).then(function () {
@@ -307,8 +310,39 @@
   });
   on('dinah:ui-state-flush-timeout', function (request) { fail(request.detail || 'The window stayed open because UI state could not be saved in time.'); });
 
+  var nativeStartupPhases=null;
+  function nativePhase(name){if(nativeStartupPhases)nativeStartupPhases[name]=performance.now();}
+  function sendNativeStartup(viewsSettled){
+    if(!nativeStartupPhases)return;
+    var nav=performance.getEntriesByType("navigation")[0]||{};
+    return app().ReportNativeStartup({uiStateReady:document.documentElement.dataset.uiStateReady==='true'&&!(window.dinahUIState&&window.dinahUIState.initializationError()),layoutSettled:!!viewsSettled,shellDirectoryReady:document.documentElement.dataset.shellDirectoryReady==='true',directoryReady:document.documentElement.dataset.directoryReady==='true',startScreenHidden:!$('start-screen')||$('start-screen').hidden,visibility:document.visibilityState,timeOriginMs:performance.timeOrigin,navigationMs:nav.responseEnd||0,domContentLoadedMs:nav.domContentLoadedEventEnd||0,frontendPhases:nativeStartupPhases});
+  }
+  function reportNativeStartup(viewsReady){
+    if(!nativeStartupPhases)return;
+    Promise.all([viewsReady,pageShown]).then(function(){return sendNativeStartup(true);}).catch(function(){});
+  }
+  function paintShell(directoryReady) {
+    return Promise.all([directoryReady,window.pudlWindowsReady,window.dinahUIState.restoreLayout()]).then(function(){
+      nativePhase('directoryReturned');
+      return Promise.all([window.dinahRender.idle($('sessions')),window.dinahRender.idle($('workspace-chats'))]);
+    }).then(function(){
+      document.documentElement.dataset.directoryReady='true';
+      nativePhase('directoryReady');
+      return window.dinahUIState.shellLayoutReady();
+    }).then(function(){
+      return new Promise(function(resolve){requestAnimationFrame(function(){
+        showPage();setStarted();
+        document.documentElement.dataset.shellDirectoryReady='true';
+        nativePhase('shellDirectoryReady');
+        Promise.resolve(sendNativeStartup(false)).catch(function(){});
+        setTimeout(function(){window.dinahShellStartup.shown();Promise.resolve(app().CompleteShellStartup()).catch(fail);resolve();},0);
+      });});
+    });
+  }
   function ready() {
     if (!app()) { setTimeout(ready, 50); return; }
+    if(typeof app().ReportNativeStartup==='function'){nativeStartupPhases={};nativePhase('bridgeReady');}
+    var earlyShell=window.dinahShellStartup&&window.dinahShellStartup.active();
     themeTicks();
     // The saved layout and the app's state are read together; neither needs
     // the other.
@@ -318,6 +352,7 @@
       if (window.dinahWorkbench && window.dinahWorkbench.applySavedTitles) window.dinahWorkbench.applySavedTitles();
       return both[1];
     }).then(function (st) {
+      nativePhase('stateReady');
       // The page shows the product's name from here on (product.js).
       if (window.dinahProduct) window.dinahProduct.apply(st.product);
       var mode = st.newWindowMode === 'maximized' ? 'maximized' : 'floating';
@@ -345,9 +380,11 @@
             resolve();
           }, 10000);
         });
-        Promise.race([startupLimit, window.dinahUIState.layoutSettled().then(function () { return chats.startupReady(); })
-          .then(function () { return window.dinahUIState.settleStartupViews(); })])
-          .then(showPage, function (error) { fail(error); showPage(); })
+        var restoreReady=earlyShell?window.dinahShellStartup.afterPaint().then(function(){window.dinahUIState.restoreLayout();chats.restoreView();}):Promise.resolve();
+        var viewsReady=restoreReady.then(function(){return window.dinahUIState.layoutSettled();}).then(function(){nativePhase('layoutSettled');return chats.startupReady();}).then(function(){nativePhase('chatsReady');return window.dinahUIState.settleStartupViews();}).then(function(){nativePhase('viewsSettled');});
+        reportNativeStartup(viewsReady);
+        Promise.race([startupLimit, viewsReady])
+          .then(function(){if(!earlyShell)showPage();}, function (error) { fail(error); if(!earlyShell)showPage(); })
           .finally(function () { clearTimeout(startupTimer); chats.finishStartup(); });
       } else showPage();
       drawWorkspaces(st);
@@ -358,10 +395,14 @@
       setThinking(!!st.showThinking);
       chats.setTemplates(st.templates || []);
       $('about-version').textContent = st.version || '';
-      chats.restoreView();
-      refreshSessions();
+      if(!earlyShell)chats.restoreView();
+      var directoryReady=refreshSessions();
+      if(earlyShell)return paintShell(directoryReady).then(function(){
+        Promise.resolve(app().State()).then(function(full){setPersonName(full.personName||'',full.accountName||'',full.busHandle||'');drawWorkspaces(full);}).catch(fail);
+        return settings.declaredProviders();
+      });
       return settings.declaredProviders();
-    }).catch(function (error) { fail(error); showPage(); }).then(function () {
+    }).catch(function (error) { fail(error); showPage(); if(earlyShell){window.dinahShellStartup.shown();Promise.resolve(app().CompleteShellStartup()).catch(fail);} }).then(function () {
       /* Start-up has ended once the agent programs are found and the page
          has been shown. The page is shown first when the programs take
          long, and last when they are quick; either way the page no longer
@@ -389,6 +430,7 @@
     var line = $('status-starting'), screen = $('start-screen');
     if (line) line.hidden = true;
     if (screen) screen.hidden = true;
+    nativePhase('pageShown');
     markShown();
   }
   // The start screen says which part of starting is under way; its line keeps its place and height.

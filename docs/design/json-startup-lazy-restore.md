@@ -1,6 +1,6 @@
 # JSON startup lazy restore
 
-The startup candidate builds on 3de74de5 and uses the existing SavedConversation and ChatEvents interfaces. Architectural guidance remains in `C:/Users/paul/OneDrive/Documents/Architectural Principles.md`.
+The startup candidate builds on 3de74de5 and uses the existing SavedConversation and ChatEvents interfaces. Architectural guidance remains in `Architectural Principles.md`.
 
 Saved chat windows retain their identities and placement when the layout is restored. Only exposed windows construct controllers and transcript DOM at startup. The existing startup cover remains in place until those initial chat views have finished restoring and drawing, including their saved scroll positions. The implementation does not introduce a page service, a second history representation or a new user interface.
 

@@ -16,7 +16,7 @@ At the start of every merge the integrator reads this guide and the fork's guide
 
 ### The install record
 
-Every install of either product is written down outside the bus, so that Paul can find the last good build with Dinah closed. The record is the plain text file `C:\Users\paul\source\repos\install-record.md`, beside the two repositories and in neither, so it is never committed. The integrator adds one table row per product installed, at the bottom, right after the install succeeds and before the report:
+Every install of either product is written down outside the bus, so that Paul can find the last good build with Dinah closed. The record is the plain text file `C:\Users\example\source\repos\install-record.md`, beside the two repositories and in neither, so it is never committed. The integrator adds one table row per product installed, at the bottom, right after the install succeeds and before the report:
 
 | Date | Product | Merge | Installed before | Installed now |
 |---|---|---|---|---|
@@ -66,6 +66,12 @@ When a suite fails, run the same suite on `origin/master` in a separate worktree
 Send every full merge report directly to Software Director by bus message, so that the record reaches Software Director from the chat that did the work. Post the same report in #Dinah Desktop Team, the group of the integrator's own team. The integrator cannot post in #Software Team Leads, because the bus does not let a member of one lead's team join that group, so the Dinah Team Lead copies a summary of each report there for the other leads. The report gives the branch and head merged, the resulting master and fork commits, the result of each step of Table 1 and of the fork's guide (with the guard's and the scan's exact results, and any suite that was skipped or already failing on master), and, for each product, the commit that was installed before this merge and the one installed now, as written to the install record. When the install was skipped under the rule in Table 1's note, the report says so, says why, and repeats the commit still installed.
 
 Then reply to the handover message, which reaches the lead who handed the work over, with the same commits, and say that the lead may remove its worktrees and branches. Do not answer completion reports or thanks. Tell Paul the outcome in the integrator's own chat in a few plain sentences: what changed for him, that each window needs Restart to Update, and anything he has to do. Bus posts addressed to Paul pile up in his Decisions list, so results go to him in the chat and only decisions go through `ask_person`.
+
+### Live chat display comparison
+
+A repair candidate for jumping or flicker requires a recorded long working turn in isolated hidden hosts compared with Sunday commit `432a5566`. Clean-clone builds of that reference and `09772672` must compile first. Run the same workload on `432a5566`, `98316c3a`, the reported build and the candidate; retain incoming display-event timing, projection reads, painted frames, transcript extent and reader position. The comparison must include Thinking, interim replies, repeated tool updates, overlapping floating windows and scrollback reading. The reviewer must inspect movement and flicker before release clearance. Invented bridge fixtures alone do not satisfy this gate.
+
+Sunday provides the display-stability reference. Repair the current implementation while preserving its memory and speed improvements. Record the interval in which each reproduced regression appears, the failing-before and passing-after evidence, and any remaining unexplained motion. The comparison authorizes no installation, reset, restart or intervention in the person's running processes.
 
 ## The checks, and why each one exists
 
@@ -157,7 +163,7 @@ Table 3 collects the practices I followed by habit. Each one comes from a failur
 |---|---|
 | Stage files by name, never by folder. | A folder add committed a built program. The main checkout always has untracked files that must never be committed (built programs and a canvas file in the root and under `cmd/dinah-desktop`). |
 | Never run a bare `git stash pop` in the main checkout. | The stash holds old entries from other chats; a bare pop applies the wrong one. Use `git rebase --autostash` when a rebase needs a clean tree. |
-| Build branches in worktrees under `%TEMP%`, never in the main checkout. A worktree that runs `go run ./cmd/dinah install` or builds `./cmd/dinah` goes beside the main checkout instead, in `C:\Users\paul\source\repos`. | Other chats share the main checkout. `go.mod` replaces the extension module with the folder `../dinah-extension-go`, so a build under `%TEMP%` stops with "replacement directory ../dinah-extension-go does not exist". |
+| Build branches in worktrees under `%TEMP%`, never in the main checkout. A worktree that runs `go run ./cmd/dinah install` or builds `./cmd/dinah` goes beside the main checkout instead, in `C:\Users\example\source\repos`. | Other chats share the main checkout. `go.mod` replaces the extension module with the folder `../dinah-extension-go`, so a build under `%TEMP%` stops with "replacement directory ../dinah-extension-go does not exist". |
 | Before removing a worktree, delete its `e2e\node_modules` junction first with `[System.IO.Directory]::Delete(<path>)`. | On 24 November `git worktree remove --force` followed a junction and emptied the main checkout's `node_modules`. |
 | If `playwright-core` is missing under `e2e/node_modules`, run `npm ci` there (not `--omit=dev`). | The browser suites need the development dependencies. |
 | Run every test window hidden and headless, and start child processes with their windows hidden. | Visible windows took focus from Paul. |
@@ -173,10 +179,10 @@ Table 3 collects the practices I followed by habit. Each one comes from a failur
 
 This section is written so that Paul can follow it himself with Dinah closed, or have the VS Code chat follow it, since that chat runs outside Dinah and is kept for this. None of the steps needs Dinah to be running. The way back is to install the last good commit again with Dinah's own install command, which is the documented installer. The install in step 2 was run on 25 November 2026 against scratch program and home folders: installing an older commit over a newer one made the older build the active program, and the newer one was set aside.
 
-1. **Find the last good commit.** Open `C:\Users\paul\source\repos\install-record.md` in File Explorer or any text editor. In the last row for Dinah, the "Installed before" column is the last good commit. Master before the bad merge is not a safe substitute, because not every merge is installed. If the record is missing, stop and ask Paul which build last worked.
+1. **Find the last good commit.** Open `C:\Users\example\source\repos\install-record.md` in File Explorer or any text editor. In the last row for Dinah, the "Installed before" column is the last good commit. Master before the bad merge is not a safe substitute, because not every merge is installed. If the record is missing, stop and ask Paul which build last worked.
 2. **Install the last good build from a worktree beside the repository**, leaving master alone for now. In Git Bash:
    ```bash
-   cd /c/Users/paul/source/repos/studio
+   cd /c/Users/example/source/repos/studio
    git worktree add --detach ../dinah-rollback <good commit>
    cd ../dinah-rollback && CGO_ENABLED=0 go run ./cmd/dinah install
    ```

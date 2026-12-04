@@ -1,5 +1,7 @@
 # Group Chats Made of Chats
 
+The current foundation delivery contract is [Addressed delivery and passive notices](../design/foundation-addressed-wake.md). It supersedes implicit engagement, lead and everyone wake rules below. Unaddressed group posts and automatic team copies remain passive; explicit action recipients, direct messages and targeted asks request work. Automatic copies reach only the lead as next-turn context. Explicit human-bound relay requests retain their existing route. The remaining text records the earlier design.
+
 Paul said on 27 October 2026 that the bus and its group chats are hard to use and to understand. He sees names such as `pudl-1` and `studio-15` and cannot tell how to start a group conversation with the chat windows he has open, or with chats that are closed. This plan records why, what he decided, and the design that follows. A mockup of the picker and the group window comes before any of it is built.
 
 ## Why It Is Hard Today
@@ -39,13 +41,11 @@ A message in a group goes to every member chat. The rule for waking stays as it 
 
 Existing rooms are converted once. A room's workspace member becomes the chats of that workspace that the bus knows at the time, and the room keeps its messages. Workspace membership then no longer exists, so the bus has one model, not two.
 
-### Direct handoffs and trusted links
+### Direct handoffs
 
-Direct messages stop waking chats after three automatic handoffs unless a trusted link between the sender's and recipient's workspaces permits more. The count follows the furthest message the sending chat has read, so a long exchange can leave a direct result waiting after the receiving chat's turn ends. Group posts have no hop limit; their separate group turn budget still applies.
+Paul removed trusted workspace links on 3 December 2026. Addressed messages wake their recipient across workspaces without an inherited hop limit. Group posts continue to use the group's turn budget and explicit action recipients.
 
-In Group Chats, choose Trust a Link… to configure the workspace pair. A workspace can trust itself. The offered limit is ten handoffs, and the limit can be turned off. The current `studio` self-link has no limit. A new workspace whose chats work as a team needs its own self-link if its direct handoffs must continue past the default limit.
-
-The send receipt warns when a pending direct message exceeds its recipient's effective limit. It suggests a shared group or asking the person to configure a trusted link. This warning changes no delivery rule.
+Another chat's output carries no new authority. An agent stays within the task the person authorized. Workspace links no longer grant standing authorization, and the Group Chats pane has no trust command or links section. The forward database migration drops the links table and discards existing links, as Paul accepted. Workspace exports omit links, and imports ignore legacy link records without listing or restoring them.
 
 ### Starting a group
 
@@ -67,7 +67,7 @@ Asking another chat becomes a bus message that expects an answer. The asking cha
 
 ### The Bus pane
 
-The pane shows four sections: the person's inbox, the group chats, every chat by workspace with its state, and the trusted links. The list of who is on the bus is replaced by the list of chats. Trusted links stay between workspaces, because trust concerns what an agent may do in a folder, not which chat it is.
+The pane shows the person's inbox, the group chats and every chat by workspace with its state. The list of who is on the bus is replaced by the list of chats.
 
 ## Decisions From the Mockup
 
@@ -113,7 +113,7 @@ Step 3 is built. A group's members are chats, by their sessions on the bus, and 
 
 A group's message goes to every member chat but its sender and wakes only the chats it mentions. The mentions are a list kept with the message. Agents give titles in the new `mentions` field of `send` and `reply`, in the same "Title (workspace)" form as an address, and the window gives the sessions of the members chosen from the @ list. Text with @ and a title mentions nobody. Everyone wakes the members open at that moment and none that are closed. A mention of the person also puts the message in the person's inbox, and an agent's message reaches the inbox only then; the group's other messages count as unread in its window until the window shows them. An agent's mention of a chat outside the group is refused, with the group's members in the reason, and so is a chat outside the group writing to it. A closed member's messages wait for it, and a mention of it rings when it next opens. `room_create` takes member chats by title, `room_join` and `room_leave` act on the calling chat, and the tools' descriptions and the agents' instructions speak of group chats made of chats.
 
-The Bus pane is the Group Chats pane, in its title and the View menu, with the inbox, the group chats, every chat by workspace with its state, and the trusted links, and New Group Chat… and New Message… on its toolbar. The picker and the group's window are built as the mockup shows them, each a window with an address, and the picker keeps the chats ticked in its address. A chat window's Actions menu has Start a Group Chat… and Add to a Group Chat…. The list of who is on the bus is gone from the pane, and with it the button that took a workspace with no chat off the bus. The picker's note on a closed chat said that the group's messages wait for it until it opens, until step 4 changed it.
+The Bus pane is the Group Chats pane, in its title and the View menu, with the inbox, the group chats, every chat by workspace with its state, and New Group Chat… and New Message… on its toolbar. The picker and the group's window are built as the mockup shows them, each a window with an address, and the picker keeps the chats ticked in its address. A chat window's Actions menu has Start a Group Chat… and Add to a Group Chat…. The list of who is on the bus is gone from the pane, and with it the button that took a workspace with no chat off the bus. The picker's note on a closed chat said that the group's messages wait for it until it opens, until step 4 changed it.
 
 The folder-based handle is removed. It is no longer an address or a mention, a new session is given none, and nothing a person or an agent reads shows one. The sessions table keeps its name column, which now holds a new session's ID, because dropping a column from a file that an older process may still have open is not worth its risk. The bus's own page lists group chats and starts one from chats given by title, without mentions, so a message written there wakes nobody.
 

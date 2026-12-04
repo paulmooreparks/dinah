@@ -129,8 +129,12 @@ func (c *Conn) backgroundSnapshot(ctx context.Context, root string, prior map[st
 			} `json:"data"`
 			NextCursor string `json:"nextCursor"`
 		}
-		err := c.Conn.Call(ctx, "thread/list", map[string]any{"ancestorThreadId": root, "cursor": cursor, "limit": 100,
-			"sourceKinds": []string{"subAgent", "subAgentReview", "subAgentCompact", "subAgentThreadSpawn", "subAgentOther"}}, &page)
+		params := map[string]any{"ancestorThreadId": root, "limit": 100,
+			"sourceKinds": []string{"subAgent", "subAgentReview", "subAgentCompact", "subAgentThreadSpawn", "subAgentOther"}}
+		if cursor != "" {
+			params["cursor"] = cursor
+		}
+		err := c.Conn.Call(ctx, "thread/list", params, &page)
 		if err != nil {
 			return nil, err
 		}
@@ -196,7 +200,11 @@ func (c *Conn) backgroundSnapshot(ctx context.Context, root string, prior map[st
 				Data       *[]struct{ ProcessID, Command string } `json:"data"`
 				NextCursor string                                 `json:"nextCursor"`
 			}
-			if err := c.Conn.Call(ctx, "thread/backgroundTerminals/list", map[string]any{"threadId": thread, "cursor": cursor, "limit": 100}, &page); err != nil {
+			params := map[string]any{"threadId": thread, "limit": 100}
+			if cursor != "" {
+				params["cursor"] = cursor
+			}
+			if err := c.Conn.Call(ctx, "thread/backgroundTerminals/list", params, &page); err != nil {
 				return nil, err
 			}
 			if page.Data == nil {

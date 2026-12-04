@@ -37,6 +37,20 @@ func ReadTranscript(stateDir, id string) (*Transcript, error) {
 // WriteTranscript replaces the persisted conversation. The caller serializes
 // access to the transcript and its file, including the shared temporary path.
 func WriteTranscript(stateDir string, tr *Transcript) error {
+	if tr.Deleted {
+		// Preserve the cleanup receipt in a tombstone so a failed removal can
+		// be retried without resurrecting any conversation text.
+		if tr.HandoffResource == nil {
+			if old, err := ReadTranscript(stateDir, tr.SessionID); err == nil {
+				tr.HandoffResource = old.HandoffResource
+			}
+		}
+		if tr.HandoffResource != nil {
+			if err := removeHistoryResource(stateDir, tr.HandoffResource); err != nil {
+				return err
+			}
+		}
+	}
 	p := TranscriptPath(stateDir, tr.SessionID)
 	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err

@@ -104,6 +104,20 @@ func newShellServer(app *App, frontend fs.FS, addr string) (*shellServer, error)
 	app.shows.entry = s.showEntry
 	app.shows.mu.Unlock()
 	s.bridge.ObserveCall = app.observeExitCall
+	if app.startupProbe() != nil {
+		s.bridge.ObserveCall = func(name string) func() {
+			first := app.observeExitCall(name)
+			second := app.startupProbe().observe(name)
+			return func() {
+				if first != nil {
+					first()
+				}
+				if second != nil {
+					second()
+				}
+			}
+		}
+	}
 	s.bridge.Runtime("BrowserOpenURL", func(_ context.Context, args []json.RawMessage) error {
 		var u string
 		if len(args) == 0 || json.Unmarshal(args[0], &u) != nil {
@@ -260,6 +274,8 @@ func (s *shellServer) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case r.URL.Path == "/foundation/picture":
+		s.app.foundationPicture(w, r)
 	case strings.HasPrefix(r.URL.Path, "/bridge/"):
 		s.bridge.Handler("/bridge").ServeHTTP(w, r)
 	case r.URL.Path == "/upload" && r.Method == http.MethodPost:

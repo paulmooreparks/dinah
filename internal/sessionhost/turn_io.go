@@ -22,15 +22,24 @@ var TurnIOSource []byte
 type TurnIO struct {
 	host TurnHost
 	// mu guards closing and the counting of running turns, so that a turn is never added while Close waits.
-	mu      sync.Mutex
-	closing bool
-	running sync.WaitGroup
+	mu             sync.Mutex
+	closing        bool
+	nativeStopping bool
+	admissions     map[*Conversation]*nativePromptAdmission
+	running        sync.WaitGroup
 }
 
 // start runs a turn on its own goroutine, which Close waits for. Once Close has begun it starts none: the app is
 // ending, and a turn begun now would write into stores that are closing.
 func (t *TurnIO) start(s *Conversation, next *Prompt) {
-	t.StartWork(func() { t.Run(s, next) })
+	t.StartWork(func() {
+		if !t.admitProviderRun(s, next) {
+			EmitQueue(t.host.Emit, s)
+			return
+		}
+		defer s.endProviderRun()
+		t.run(s, next)
+	})
 }
 
 // StartWork owns asynchronous host work that can continue or start a turn.
@@ -63,16 +72,33 @@ func (t *TurnIO) Close(limit time.Duration) bool {
 	}
 }
 
+// StopNativeAdmissions cancels pending durable prompt admission during host
+// shutdown. It also prevents a previously admitted worker from starting native
+// admission later. Close itself only drains work and never calls this method.
+func (t *TurnIO) StopNativeAdmissions() {
+	t.mu.Lock()
+	t.nativeStopping = true
+	for _, admission := range t.admissions {
+		admission.cancel()
+	}
+	t.mu.Unlock()
+}
+
 func NewTurnIO(host TurnHost) *TurnIO { return &TurnIO{host: host} }
 
 type TurnHost struct {
-	BeforeNativePrompt  func(*Conversation) error
+	Options func() *Options
+	// RegisterProviderRun must invoke register under the host's chat operation
+	// admission boundary. Completion never calls it or takes that boundary.
+	RegisterProviderRun func(*Conversation, func() bool) (bool, error)
+	BeforeNativePrompt  func(context.Context, *Conversation) error
 	AfterNativePrompt   func(*Conversation, error) error
 	LookupConversation  func(string) *Conversation
 	SessionConnection   func(*Conversation) Connection
 	HoldingTurns        func() error
 	ResolveContinuation func(string) (string, error)
 	MakePrompt          func(*Conversation, string, *DocRef, []Attachment) (Prompt, error)
+	RebindPrompt        func(*Conversation, Prompt) (Prompt, error)
 	PromptFrom          func(*Conversation, string, []Attachment) (Prompt, error)
 	DraftDocRef         func(*DocRef) *DocRef
 	WithDoc             func(string, *DocRef) string
@@ -92,6 +118,7 @@ type TurnHost struct {
 	PrepareProviderApplets     func(string, string) error
 	AppletPromptContext        func(string) (string, error)
 	PendingContinuationContext func(*Conversation) (string, error)
+	PendingContinuationBlocks  func(*Conversation) ([]acp.ContentBlock, error)
 	ConsumeContinuationContext func(*Conversation)
 	Call                       func(Connection, string, any, any) error
 	BusWaiting                 func(*Conversation) (string, []ConversationMessage)
@@ -151,6 +178,10 @@ func (t *TurnIO) Send(id, text string, doc *DocRef, atts []Attachment) error {
 	}
 	ready, queued, _ := s.AdmitSend(p)
 	if !ready {
+		if s.QueueDuringProviderSwitch(p) {
+			EmitQueue(t.host.Emit, s)
+			return nil
+		}
 		return errors.New("wait for the provider change to finish")
 	}
 	if queued {
@@ -171,6 +202,18 @@ func (t *TurnIO) Send(id, text string, doc *DocRef, atts []Attachment) error {
 // loading, such as one being switched to another provider, refuses it.
 func (t *TurnIO) holdWhileLoading(s *Conversation, text string, doc *DocRef, atts []Attachment) error {
 	state := s.State()
+	if s.FoundationSwitching() {
+		p, err := t.host.MakePrompt(s, text, doc, atts)
+		if err != nil {
+			return err
+		}
+		if !s.QueueDuringProviderSwitch(p) {
+			return t.SendPrompt(s.ID(), p)
+		}
+		t.host.Remember(s.Cwd(), s.ID(), "queue", text, doc)
+		EmitQueue(t.host.Emit, s)
+		return nil
+	}
 	if !state.Open || state.Switching || state.Superseded || (!state.Restoring && !state.Replaying) {
 		return errors.New("wait for the provider change to finish")
 	}
@@ -265,6 +308,9 @@ func (t *TurnIO) AskWait(ctx context.Context, s *Conversation, p Prompt) (string
 	text := p.Text()
 	var err error
 	p = s.WithReply(ctx, p)
+	if p.reply.stored != nil && p.reply.stored.budget == nil {
+		return "", End{StopReason: "error", Err: errors.New("a bounded ask-result contract is required")}
+	}
 	submission := s.BeginSubmission()
 	defer submission.Release()
 
@@ -421,12 +467,23 @@ func (t *TurnIO) Cancel(id string) error {
 }
 
 func (t *TurnIO) CancelConversation(s *Conversation) error {
+	t.mu.Lock()
+	if admission := t.admissions[s]; admission != nil {
+		admission.cancel()
+	}
+	t.mu.Unlock()
+	// Pending permissions hold attachment readers. Settle them before joining
+	// that lease, since a queued writer excludes new readers while draining them.
+	if t.host.CancelQuestions != nil {
+		t.host.CancelQuestions(s.ID())
+	}
+	releaseAttachment := s.ReadNativeAttachment()
+	defer releaseAttachment()
 	conn := t.host.SessionConnection(s)
 	if conn == nil {
 		return nil
 	}
-	t.host.CancelQuestions(s.ID())
-	return conn.Notify("session/cancel", acp.CancelParams{SessionID: s.ID()})
+	return conn.Notify("session/cancel", acp.CancelParams{SessionID: s.NativeID()})
 }
 
 // steerprompt is what the agent is told when the person steers it.
@@ -438,6 +495,15 @@ func steerPrompt(text string) string {
 // prompt, then a steering message if the person steered, then each queued
 // message once a turn ends by itself.
 func (t *TurnIO) Run(s *Conversation, next *Prompt) {
+	if !t.admitProviderRun(s, next) {
+		EmitQueue(t.host.Emit, s)
+		return
+	}
+	defer s.endProviderRun()
+	t.run(s, next)
+}
+
+func (t *TurnIO) run(s *Conversation, next *Prompt) {
 	// Keep capture resident across the entire chain, including the intervals
 	// between prompt recording, protocol updates and the final persisted fence.
 	releaseHistory, loadErr := s.AcquireHistory()
@@ -481,7 +547,23 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 			t.host.Journal(s.ID(), "you")
 		}
 
-		s.StartTurn(current)
+		if t.host.RebindPrompt != nil {
+			rebound, rebindErr := t.host.RebindPrompt(s, *current)
+			if rebindErr != nil {
+				if current.Asked() || current.ownedCall != nil {
+					s.ReleaseWork()
+				} else {
+					s.HoldPrompt(current)
+					EmitQueue(t.host.Emit, s)
+				}
+				current.Resolve(End{StopReason: "error", Err: rebindErr})
+				EmitChat(t.host.Emit, s, EventTurn, map[string]any{"sessionId": s.ID(), "stopReason": "error", "error": rebindErr.Error()})
+				return
+			}
+			*current = rebound
+			next = current
+		}
+		t.optionBoundary(s, func() { s.StartTurn(current) })
 		EmitSession(t.host.Emit, s)
 
 		t.host.RecordPrompt(s, next)
@@ -500,56 +582,75 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 				EmitChat(t.host.Emit, s, EventSent, SentEvent(s.ID(), waiting, "bus", busChatLabel, delivered))
 			}
 		}
-		err := t.host.PrepareProviderApplets(normalizeProvider(s.Provider()), s.Cwd())
-		if conn == nil {
-			err = errors.New("the agent stopped before the turn could start")
-		}
-		var appletContext string
-		if err == nil {
-			appletContext, err = t.host.AppletPromptContext(s.ID())
-		}
-		if err == nil {
-			blocks := append([]acp.ContentBlock{}, next.Blocks()...)
-			if waiting != "" {
-				blocks = append(blocks, acp.ContentBlock{Type: "text", Text: waiting})
+		var err error
+		func() {
+			promptCtx, releaseAdmission := t.nativePromptContext(s, next)
+			defer releaseAdmission()
+			err = t.host.PrepareProviderApplets(normalizeProvider(s.Provider()), s.Cwd())
+			if conn == nil {
+				err = errors.New("the agent stopped before the turn could start")
 			}
-			var handoff string
-			handoff, err = t.host.PendingContinuationContext(s)
+			var appletContext string
 			if err == nil {
-				if handoff != "" {
-					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: handoff})
+				appletContext, err = t.host.AppletPromptContext(s.ID())
+			}
+			if err == nil {
+				blocks := append([]acp.ContentBlock{}, next.Blocks()...)
+				if waiting != "" {
+					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: waiting})
 				}
-				blocks = append(blocks, acp.ContentBlock{Type: "text", Text: appletContext})
-				// The marker that lets the agent's hooks find this chat, to
-				// hand over a steer mid-turn (steers.go).
-				if marker := SteerMarker(s); marker != "" {
-					token := rand.Text()
-					busID := s.StartHook(token)
-					err = t.host.BeginHookTurn(busID, token)
-					marker = bus.SteerTurnMarker(busID, token)
-					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: marker})
-				}
-				if err == nil {
-					if t.host.BeforeNativePrompt != nil {
-						err = t.host.BeforeNativePrompt(s)
+				var handoff []acp.ContentBlock
+				if t.host.PendingContinuationBlocks != nil {
+					handoff, err = t.host.PendingContinuationBlocks(s)
+				} else {
+					var text string
+					text, err = t.host.PendingContinuationContext(s)
+					if text != "" {
+						handoff = []acp.ContentBlock{{Type: "text", Text: text}}
 					}
 				}
 				if err == nil {
-					params := acp.PromptParams{SessionID: s.ID(), Prompt: blocks}
-					if next.ownedCall != nil {
-						err = next.ownedCall(conn, params, &res)
-					} else {
-						err = t.host.Call(conn, "session/prompt", params, &res)
+					blocks = append(blocks, handoff...)
+					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: appletContext})
+					// The marker that lets the agent's hooks find this chat, to
+					// hand over a steer mid-turn (steers.go).
+					if marker := SteerMarker(s); marker != "" {
+						token := rand.Text()
+						busID := s.StartHook(token)
+						err = t.host.BeginHookTurn(busID, token)
+						marker = bus.SteerTurnMarker(busID, token)
+						blocks = append(blocks, acp.ContentBlock{Type: "text", Text: marker})
 					}
-					if t.host.AfterNativePrompt != nil {
-						err = errors.Join(err, t.host.AfterNativePrompt(s, err))
+					if err == nil {
+						if t.host.BeforeNativePrompt != nil {
+							err = t.host.BeforeNativePrompt(promptCtx, s)
+						}
+						if err == nil {
+							err = promptCtx.Err()
+						}
 					}
-				}
-				if err == nil {
-					t.host.ConsumeContinuationContext(s)
+					if err == nil {
+						params := acp.PromptParams{SessionID: s.NativeID(), Prompt: blocks}
+						func() {
+							endStatus := s.BeginPromptStatus()
+							defer func() { endStatus(); EmitSession(t.host.Emit, s) }()
+							EmitSession(t.host.Emit, s)
+							if next.ownedCall != nil {
+								err = next.ownedCall(conn, params, &res)
+							} else {
+								err = t.host.Call(conn, "session/prompt", params, &res)
+							}
+						}()
+						if t.host.AfterNativePrompt != nil {
+							err = errors.Join(err, t.host.AfterNativePrompt(s, err))
+						}
+					}
+					if err == nil {
+						t.host.ConsumeContinuationContext(s)
+					}
 				}
 			}
-		}
+		}()
 		submission = s.BeginSubmission()
 		if errors.Is(err, acp.ErrSteeringUnconfirmed) {
 			t.UnconfirmNativeSteers(s, submission)
@@ -583,7 +684,9 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 		var steered bool
 
 		var completion Completion
-		next, steered, _, completion = s.NextTurn(messages, late, err == nil && res.StopReason != "cancelled")
+		t.optionBoundary(s, func() {
+			next, steered, _, completion = s.NextTurn(messages, late, err == nil && res.StopReason != "cancelled")
+		})
 
 		submission.Finish(completion, *current, late, End{StopReason: res.StopReason, Err: err})
 		// The turn's length is measured here, from the prompt to its answer;
@@ -616,4 +719,35 @@ func (t *TurnIO) Run(s *Conversation, next *Prompt) {
 		}
 	}
 	EmitSession(t.host.Emit, s)
+}
+
+// nativePromptContext carries a waiting prompt's cancellation to durable
+// admission. Provider cancellation continues through the existing protocol.
+type nativePromptAdmission struct{ cancel context.CancelFunc }
+
+func (t *TurnIO) nativePromptContext(s *Conversation, p *Prompt) (context.Context, func()) {
+	parent := context.Background()
+	if p != nil && p.reply != nil {
+		parent = p.reply.ctx
+	}
+	ctx, cancel := context.WithCancel(parent)
+	admission := &nativePromptAdmission{cancel: cancel}
+	t.mu.Lock()
+	if t.nativeStopping {
+		cancel()
+	} else {
+		if t.admissions == nil {
+			t.admissions = map[*Conversation]*nativePromptAdmission{}
+		}
+		t.admissions[s] = admission
+	}
+	t.mu.Unlock()
+	return ctx, func() {
+		cancel()
+		t.mu.Lock()
+		if t.admissions[s] == admission {
+			delete(t.admissions, s)
+		}
+		t.mu.Unlock()
+	}
 }

@@ -1,6 +1,6 @@
 # Desktop and web skins adoption
 
-Dinah adopts the released PUDL 0.95.2 skin catalogue through the contract in docs/plans/pudl-skins.md. The cross-project architectural source remains C:/Users/paul/OneDrive/Documents/Architectural Principles.md. This candidate combines Engine's reviewed catalogue/asset validation with desktop startup, Settings, preview and contrast integration, plus stylesheet-failure handling in the real web host. Its source base is released c253522, with backend 188ec38ff65afcc0c4a07604330c00746971879d cherry-picked as 6fc741e. The later history release is independent and remains on master.
+Dinah adopts the released PUDL 0.95.2 skin catalogue through the contract in docs/plans/pudl-skins.md. The cross-project architectural source remains Architectural Principles.md. This candidate combines Engine's reviewed catalogue/asset validation with desktop startup, Settings, preview and contrast integration, plus stylesheet-failure handling in the real web host. Its source base is released c253522, with backend 188ec38ff65afcc0c4a07604330c00746971879d cherry-picked as 6fc741e. The later history release is independent and remains on master.
 
 Static chat-state glyphs and title-marker suppression remain blocked on a published PUDL contract. No PUDL asset, glyph mapping or lead/group chip is changed here. Taskbar workspace-label ordering has a separate record in taskbar-labels.md.
 

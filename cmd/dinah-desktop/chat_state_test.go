@@ -31,7 +31,9 @@ func TestAChatsExecutionStateAndItsReason(t *testing.T) {
 	if st := chatStateOf(a, "chat-1"); st.Life != lifeOpen || !st.Window || st.Exec == nil || st.Exec.State != execIdle || st.Exec.Why != "No work in progress" {
 		t.Fatalf("an open chat with nothing to do: %+v", st)
 	}
-	putChat(a, "chat-w", sessionInitial{Open: true, Working: true})
+	workingChat := putChat(a, "chat-w", sessionInitial{Open: true, Working: true})
+	endPrompt := workingChat.BeginPromptStatus()
+	defer endPrompt()
 	if st := chatStateOf(a, "chat-w"); st.Exec == nil || st.Exec.State != execWorking || st.Exec.Why != "Turn in progress" {
 		t.Fatalf("a chat running a turn: %+v", st)
 	}

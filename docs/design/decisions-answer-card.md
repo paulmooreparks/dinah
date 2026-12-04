@@ -10,4 +10,4 @@ The waiting row itself remains attached when its card becomes a delivered messag
 
 The remembered size belongs to the element, as documented in [CSS Sizing, Last Remembered Size](https://www.w3.org/TR/css-sizing-4/#last-remembered). The explicit estimate also covers delivery before that size has been recorded. The geometry test continues to require equal row heights and unchanged later rows. It must not wait away a visible displacement.
 
-Engine owns origin persistence, delivery and replay metadata, the arrival marker and DecisionByID. Front End owns the card, the read-only view and browser checks. The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+Engine owns origin persistence, delivery and replay metadata, the arrival marker and DecisionByID. Front End owns the card, the read-only view and browser checks. The architectural principles remain at Architectural Principles.md.

@@ -38,12 +38,15 @@ func (a *App) continuations() *sessionhost.Continuations {
 			HideSession: func(id string) error {
 				return a.updateSettings(func(s *Settings) error { s.Hidden = append(s.Hidden, id); return nil })
 			},
-			Title: func(id string) string { a.mu.Lock(); defer a.mu.Unlock(); return a.settings.SessionTitles[id] },
+			Title: func(id string) string { a.mu.Lock(); defer a.mu.Unlock(); return a.chatTitleLocked(id) },
 			ListPreferences: func() (map[string]bool, map[string]string) {
 				a.mu.Lock()
 				defer a.mu.Unlock()
 				hidden := map[string]bool{}
 				titles := map[string]string{}
+				if a.foundation != nil {
+					return hidden, titles
+				}
 				for _, id := range a.settings.Hidden {
 					hidden[id] = true
 				}
@@ -70,7 +73,7 @@ func (a *App) carryOptions(id string, options []acp.ConfigOption) []string {
 		if len(o.CurrentValue) == 0 {
 			continue
 		}
-		if _, err := a.optionService().Set(id, o.ID, o.CurrentValue); err != nil {
+		if _, err := a.optionService().SetInitial(id, o.ID, o.CurrentValue); err != nil {
 			logf("chat", "warning", "the setting %q of chat %s was not carried to its continuation: %v", o.ID, id, err)
 			refused = append(refused, o.Name)
 		}

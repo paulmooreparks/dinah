@@ -1,0 +1,9 @@
+# Populated offline upgrade receiving
+
+The focused CLI regression uses the injected writer-facts interface on aggregate 16d0f133. It passed normal conversion and marker-first interruption/resume with populated message, text, provider-session and picture-reference tables. Attachment and picture sentinel files and unrelated settings/layout sentinels remained unchanged. The interrupted transaction left marker5 and database4; removing the invented incompatible table allowed the same helper to resume to database5. Derived display tables were present. The initial helper suite passed in 2.189 seconds; the focused persistent conversion and preservation rerun passed in 0.664 seconds.
+
+A real production CLI invocation refused while known processes remained. The invented refusal fixture retained identical marker, database, settings and layout hashes and raw rows. This establishes conservative refusal only. Successful conversion used injected exclusion facts and does not establish real process-census acceptance.
+
+A clean aggregate desktop built with desktop,production and CGO_ENABLED=0 started the upgraded invented profile, returned its preserved inventory and exited ordinarily with zero page errors. The final image was inspected. The initial startup fixture used an unsupported layout sentinel and displayed layout errors; that failed run is retained separately. The successful startup used a copy of the converted profile with a valid version1 invented layout. This startup does not establish provider reattachment or full transcript rendering.
+
+The offline operator must retain exclusion of concurrent launch. A parent command line containing the target path can block inspection. Marker publication precedes the database transaction; an interrupted profile must remain offline and resume through the reviewed helper, without restoring marker4. No live upgrade, installation or application restart is part of this evidence.

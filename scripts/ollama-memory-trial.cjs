@@ -18,7 +18,7 @@ async function listen(server){await new Promise((resolve,reject)=>{server.once('
   const baseEnv=Object.fromEntries(Object.entries(process.env).filter(([key])=>['PATH','PATHEXT','SYSTEMROOT','WINDIR','COMSPEC','PROGRAMFILES','PROGRAMFILES(X86)','PROGRAMW6432','PROGRAMDATA','TEMP','TMP','NUMBER_OF_PROCESSORS','PROCESSOR_ARCHITECTURE','DINAH_BROWSER_TEST_TICKET'].includes(key.toUpperCase())));
   const environment={...baseEnv,USERPROFILE:osHome,HOME:osHome,APPDATA:path.join(osHome,'AppData/Roaming'),LOCALAPPDATA:path.join(osHome,'AppData/Local'),OLLAMA_MODELS:path.resolve(models),OLLAMA_NO_CLOUD:'1',OLLAMA_NOPRUNE:'1',OLLAMA_CONTEXT_LENGTH:'8192',OLLAMA_HOST:'127.0.0.1:'+ollamaPort};
   const log=fs.openSync(path.join(out,'ollama.log'),'w');
-  ollama=spawn('C:/Users/paul/AppData/Local/Programs/Ollama/ollama.exe',['serve'],{env:environment,windowsHide:true,stdio:['ignore',log,log]});
+  ollama=spawn((process.env.LOCALAPPDATA||'')+'/Programs/Ollama/ollama.exe',['serve'],{env:environment,windowsHide:true,stdio:['ignore',log,log]});
   const server='http://127.0.0.1:'+ollamaPort;
   await until(async()=>{try{return (await fetch(server+'/api/version')).ok;}catch{return false;}},'isolated Ollama');
   const version=await (await fetch(server+'/api/version')).json();record({kind:'server',version,cloudDisabled:true});

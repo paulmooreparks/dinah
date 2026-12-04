@@ -201,14 +201,6 @@ CREATE TABLE IF NOT EXISTS subscriptions (
 	library  TEXT NOT NULL,
 	PRIMARY KEY (consumer, library)
 );
-CREATE TABLE IF NOT EXISTS links (
-	workspace_a TEXT NOT NULL,
-	workspace_b TEXT NOT NULL,
-	hop_limit   INTEGER NOT NULL,
-	created_at  TEXT NOT NULL,
-	PRIMARY KEY (workspace_a, workspace_b),
-	CHECK (workspace_a <= workspace_b)
-);
 CREATE TABLE IF NOT EXISTS steers (
 	id           INTEGER PRIMARY KEY AUTOINCREMENT,
 	session      TEXT NOT NULL,
@@ -333,6 +325,8 @@ func Open() (*Bus, error) {
 	return OpenAt(filepath.Join(home, "bus.db"))
 }
 
+const busSchemaVersion = 1
+
 // OpenAt opens the bus database at path.
 func OpenAt(path string) (*Bus, error) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
@@ -344,7 +338,25 @@ func OpenAt(path string) (*Bus, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := db.Exec(schema + subagentSchema); err != nil {
+	var version int
+	if err := db.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		db.Close()
+		return nil, err
+	}
+	if version < 0 || version > busSchemaVersion {
+		db.Close()
+		return nil, fmt.Errorf("unsupported bus schema version %d", version)
+	}
+	if version == busSchemaVersion {
+		// Older writers must never restore plaintext web credentials, even
+		// when the schema itself needs no preparation.
+		if _, err := db.Exec(`DELETE FROM web_sessions WHERE token_version != 1`); err != nil {
+			db.Close()
+			return nil, err
+		}
+		return &Bus{db: db, now: time.Now, dir: filepath.Dir(path)}, nil
+	}
+	if err := prepareBusSchema(db); err != nil {
 		db.Close()
 		return nil, fmt.Errorf("prepare the bus database: %w", err)
 	}
@@ -352,7 +364,42 @@ func OpenAt(path string) (*Bus, error) {
 		db.Close()
 		return nil, fmt.Errorf("upgrade the bus database: %w", err)
 	}
+	if err := publishBusSchemaVersion(db); err != nil {
+		db.Close()
+		return nil, err
+	}
 	return &Bus{db: db, now: time.Now, dir: filepath.Dir(path)}, nil
+}
+
+func publishBusSchemaVersion(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var version int
+	if err := tx.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil {
+		return err
+	}
+	if version < 0 || version > busSchemaVersion {
+		return fmt.Errorf("unsupported bus schema version %d", version)
+	}
+	if _, err := tx.Exec(fmt.Sprintf(`PRAGMA user_version=%d`, busSchemaVersion)); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func prepareBusSchema(db *sql.DB) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(schema + subagentSchema); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // columns added since the first release, which CREATE TABLE IF NOT EXISTS
@@ -436,7 +483,8 @@ func upgrade(db *sql.DB) error {
 	if _, err := db.Exec(`DELETE FROM web_sessions WHERE token_version != 1`); err != nil {
 		return err
 	}
-	if err := widenLinks(db); err != nil {
+	// Trusted workspace links were removed. Existing link records are discarded.
+	if _, err := db.Exec(`DROP TABLE IF EXISTS links`); err != nil {
 		return err
 	}
 	if _, err := db.Exec(`CREATE TRIGGER IF NOT EXISTS reject_removed_recipient BEFORE INSERT ON deliveries
@@ -470,49 +518,6 @@ func upgrade(db *sql.DB) error {
 		return err
 	}
 	return upgradeViewChanges(db)
-}
-
-// widenLinks lets a workspace trust itself in a bus file made when a link
-// had to join two different workspaces (links.go, Trust). SQLite cannot
-// change a table's CHECK in place, so the table is built again under the
-// new rule, in one transaction, by the first process to open the file. The
-// table's text comes from sqlite_master, which SQLite documents as the
-// schema's record.
-func widenLinks(db *sql.DB) error {
-	var ddl string
-	if err := db.QueryRow(`SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'links'`).Scan(&ddl); err != nil {
-		return err
-	}
-	if !strings.Contains(ddl, "workspace_a < workspace_b") {
-		return nil
-	}
-	t, err := db.Begin()
-	if err != nil {
-		return err
-	}
-	for _, q := range []string{
-		`ALTER TABLE links RENAME TO links_old`,
-		`CREATE TABLE links (
-	workspace_a TEXT NOT NULL,
-	workspace_b TEXT NOT NULL,
-	hop_limit   INTEGER NOT NULL,
-	created_at  TEXT NOT NULL,
-	PRIMARY KEY (workspace_a, workspace_b),
-	CHECK (workspace_a <= workspace_b)
-)`,
-		`INSERT INTO links SELECT workspace_a, workspace_b, hop_limit, created_at FROM links_old`,
-		`DROP TABLE links_old`,
-	} {
-		if _, err := t.Exec(q); err != nil {
-			t.Rollback()
-			// Another dinah process may have rebuilt it first.
-			if strings.Contains(err.Error(), "already exists") || strings.Contains(err.Error(), "no such table") {
-				return nil
-			}
-			return err
-		}
-	}
-	return t.Commit()
 }
 
 // addressOldMessages records whom each message sent before to_kind existed

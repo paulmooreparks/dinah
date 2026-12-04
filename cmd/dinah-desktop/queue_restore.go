@@ -30,6 +30,9 @@ func (a *App) queueRestorer() *sessionhost.QueueRestorer {
 	if a.queueRestorerValue == nil {
 		a.queueRestorerValue = sessionhost.NewQueueRestorer(a.queueStore, sessionhost.QueueRestoreHost{
 			Head: func(id string) string {
+				if a.foundation != nil {
+					return a.foundationQueueHead(id)
+				}
 				head, err := a.continuations().Resolve(id)
 				if err != nil {
 					return ""
@@ -37,10 +40,17 @@ func (a *App) queueRestorer() *sessionhost.QueueRestorer {
 				return head
 			},
 			Deleted: func(id string) bool {
+				if a.foundation != nil {
+					return a.foundationQueueDeleted(id)
+				}
 				tr, err := readTranscript(id)
 				return err == nil && tr.Deleted
 			},
 			Started: func(chat, queueID string) bool {
+				// Stable foundation queues are never carried to another identity.
+				if a.foundation != nil {
+					return false
+				}
 				tr, err := readTranscript(chat)
 				return err == nil && slices.Contains(tr.StartedQueueIDs, queueID)
 			},
@@ -63,7 +73,7 @@ func (a *App) queueRestorer() *sessionhost.QueueRestorer {
 // queueChatName is how a notice calls a chat: its title when there is one.
 func (a *App) queueChatName(id string) string {
 	a.mu.Lock()
-	title := a.settings.SessionTitles[id]
+	title := a.chatTitleLocked(id)
 	a.mu.Unlock()
 	if title == "" {
 		return "a chat"

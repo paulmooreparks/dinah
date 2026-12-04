@@ -3,6 +3,40 @@
 (function () {
   'use strict';
 
+  var restoreLimit = 256, restoreSerial = 0, omittedRestores = 0, restores = new Map(), restorePage = '';
+  try {
+    var nonce = new Uint32Array(4);
+    window.crypto.getRandomValues(nonce);
+    restorePage = Array.from(nonce, function (n) { return n.toString(16).padStart(8, '0'); }).join('');
+  } catch (_) { /* Restoration does not depend on diagnostic availability. */ }
+  function beginRestore(s) {
+    var prior = restores.get(s.id);
+    s.restoreAttemptCount = Math.min(Number.MAX_SAFE_INTEGER, Math.max(s.restoreAttemptCount || 0, prior ? prior.attemptCount : 0) + 1);
+    if (!restorePage) return null;
+    if (restoreSerial === Number.MAX_SAFE_INTEGER || typeof s.id !== 'string' || !s.id.length || s.id.length > 256 || !prior && restores.size === restoreLimit) {
+      if (prior) restores.delete(s.id);
+      omittedRestores = Math.min(Number.MAX_SAFE_INTEGER, omittedRestores + 1);
+      return null;
+    }
+    var attempt = { sessionId: s.id, attemptId: restorePage + ':' + (++restoreSerial), attemptCount: s.restoreAttemptCount };
+    restores.set(s.id, attempt);
+    return attempt;
+  }
+  function restorePhase(attempt, phase) {
+    if (!attempt || restores.get(attempt.sessionId) !== attempt) return;
+    attempt.phase = phase;
+    attempt.enteredUtc = new Date().toISOString();
+    attempt.enteredMonoMs = performance.now();
+  }
+  function finishRestore(attempt) {
+    if (attempt && restores.get(attempt.sessionId) === attempt) restores.delete(attempt.sessionId);
+  }
+  window.dinahRestoreProgress = { snapshot: function (chatId) {
+    var entries = chatId === undefined ? Array.from(restores.values()) : restores.has(chatId) ? [restores.get(chatId)] : [];
+    return { state: restorePage ? 'measured' : 'unavailable', truncated: omittedRestores > 0, omittedAttempts: omittedRestores,
+      entries: entries.map(function (entry) { return Object.assign({}, entry); }) };
+  } };
+
   function create(adapter) {
     const { store, app, workspace, active, chatKey, isWindowOpen, closeWindow,
       onWindowsChange, offWindowsChange, openChatIds, chatWindowsFor,
@@ -58,6 +92,7 @@
       });
       return openResolvedSession(id, reveal);
     }
+    function readDisplay(s) { return window.dinahChatHistoryPages.read(app(), s); }
     // Recovery reviews this recipient's saved history without following a
     // conflicting continuation or contacting its unavailable provider.
     /* meta is what the recovery card knows of the original chat, its title and provider, which a chat
@@ -66,7 +101,7 @@
       var s = S(id);
       if (s.info.open || s.loading) throw new Error('Finish the current chat operation before recovering it.');
       s.info.cwd = cwd || s.info.cwd || workspace();
-      var saved = await app().SavedConversation(id);
+      var saved = await readDisplay(s);
       if (!saved || !saved.available) throw new Error('No saved history is available for this recipient.');
       s.historyWarning = saved.warning || '';
       s.historyComplete = saved.complete !== false;
@@ -94,7 +129,61 @@
        Sending a message, the Skills or model menu, or Reconnect Now reconnect
        a chat at once. A chat with no complete saved copy, or one continued in
        another chat, reopens as before. */
+    async function restoreFoundation(s, reopen) {
+      if (s.restorePromise) {
+        if (!reopen) return s.restorePromise;
+        await s.restorePromise;
+        if (sessions[s.id] !== s) throw new Error('The chat changed while its model choice was waiting.');
+        if (!s.info.open || s.loading || s.working) throw new Error('Wait for this chat to finish its turn, then make the choice again.');
+        return restoreFoundation(s, reopen);
+      }
+      s.restoring = true;
+      var attempt = beginRestore(s);
+      return s.restorePromise = (async function () {
+        restorePhase(attempt, 'metadata-read');
+        var chat = await app().FoundationChat(s.id);
+        if (s.foundationAttachment !== chat.activeSessionId) { if (s.foundationTimes) s.foundationTimes.clear(); s.foundationTerminalKey = null; }
+        s.foundationAttachment = chat.activeSessionId || null;
+        s.info.cwd = chat.workspace; s.info.title = chat.title; s.info.provider = chat.provider || s.info.provider; s.titleKnown = true;
+        restorePhase(attempt, 'display-read');
+        var saved = await readDisplay(s);
+        if (saved.streamGen) startLog(s.id,saved.streamGen,saved.streamThrough || 0);
+        restorePhase(attempt, 'draw');
+        var copy = await drawSavedCopy(s, saved);
+        if (sessions[s.id] !== s) return s;
+        var kept = { log: s.log };
+        adoptCopy(s, copy);
+        if (saved.streamGen) { restorePhase(attempt, 'catch-up'); await catchUpLog(s.id); }
+        s.saved = true; s.retainedHistory = false; s.startupHistoryNeeded = false; s.startupDisplayPending = false;
+        presentHistory(s, kept);
+        if (s.view && saved.work) s.view.restoreFoundationWork(s, saved.work);
+        // The bounded display restores history without a provider replay. An
+        // exposed chat still reconnects and reads its current composer options.
+        if (reopen || !s.info.open) {
+          restorePhase(attempt, reopen ? 'ReopenSessionWith' : 'OpenSessionAt');
+          var info = reopen
+            ? await chatOpen('ReopenSessionWith', [s.info.cwd || workspace(), s.id, reopen.option, reopen.value])
+            : await chatOpen('OpenSessionAt', [s.info.cwd || workspace(), s.id]);
+          s.loadFull = false;
+          restorePhase(attempt, 'event-drain');
+          await drainAgentEvents();
+          if (sessions[s.id] !== s) return s;
+          applySessionInfo(s, info);
+          restorePhase(attempt, 'metadata-read');
+          chat = await app().FoundationChat(s.id);
+          if (s.foundationAttachment !== chat.activeSessionId) { if (s.foundationTimes) s.foundationTimes.clear(); s.foundationTerminalKey = null; }
+          s.foundationAttachment = chat.activeSessionId || null;
+        }
+        if (adapter.refreshOptions) { restorePhase(attempt, 'option-refresh'); await adapter.refreshOptions(s); }
+        return s;
+      })().catch(function (error) { if (reopen) throw error; fail(error); return s; }).finally(function () {
+        finishRestore(attempt);
+        s.restoring = false; s.restorePromise = null;
+        if (s.view) s.view.refresh();
+      });
+    }
     function restoreChat(s) {
+      if (app().FoundationChat) return restoreFoundation(s);
       if (s.restorePromise) return s.restorePromise;
       var displayReady;
       s.savedDisplayReady = new Promise(function (resolve) { displayReady = resolve; });
@@ -116,7 +205,7 @@
         if (s.view) s.view.refresh();
         return joined;
       }
-      if (s.retainedHistory && !s.startupHistoryNeeded) {
+      if (s.retainedHistory && !s.startupHistoryNeeded && !app().ReadChatDisplay) {
         s.retainedHistory = false; s.restoring = false;
         displayReady();
         if (!s.info.open) { s.saved = true; connectBehind(s); }
@@ -129,10 +218,16 @@
       var startupDisplay = !!s.startupHistoryNeeded;
       var id = s.id;
       s.restoring = true; if (s.view) s.view.refresh();
-      return s.restorePromise = Promise.resolve(app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id).then(function (head) {
+      var attempt = beginRestore(s);
+      restorePhase(attempt, 'metadata-read');
+      var continuation;
+      try { continuation = app().ResolveSessionContinuation ? app().ResolveSessionContinuation(id) : id; }
+      catch (error) { finishRestore(attempt); throw error; }
+      return s.restorePromise = Promise.resolve(continuation).then(function (head) {
         if (sessions[id] !== s) { displayReady(); return s; }
-        if ((head && head !== id) || !app().SavedConversation) { displayReady(); return openSession(id, false); }
-        s.savedRead = Promise.resolve(app().SavedConversation(id));
+        if ((head && head !== id) || (!app().ReadChatDisplay && !app().SavedConversation)) { displayReady(); restorePhase(attempt, 'OpenSessionAt'); return openSession(id, false); }
+        restorePhase(attempt, 'display-read');
+        s.savedRead = Promise.resolve(readDisplay(s));
         return s.savedRead.then(function (saved) {
           /* A chat that is live in the engine has no replay to wait for: the
              saved copy says which log entry it holds, and the log supplies the
@@ -140,16 +235,18 @@
              as it is. */
           var live = s.info.open && !!saved && !!saved.streamGen;
           if (sessions[id] !== s || s.loading) { displayReady(); return s; }
-          if (s.info.historyLoading) { displayReady(); return reconnectChat(id, false); }
+          if (s.info.historyLoading) { displayReady(); restorePhase(attempt, 'OpenSessionAt'); return reconnectChat(id, false); }
           if (s.info.open && !live) { displayReady(); return s; }
-          if (!saved || !saved.available) { s.savedRead = null; displayReady(); return s.info.open ? s : openSession(id, false); }
+          if (!saved || !saved.available) { s.savedRead = null; displayReady(); if (!s.info.open) restorePhase(attempt, 'OpenSessionAt'); return s.info.open ? s : openSession(id, false); }
           s.historyWarning = saved.warning || ''; s.historyComplete = saved.complete !== false; s.historyRecoverable = saved.recoverable !== undefined ? !!saved.recoverable : s.historyComplete;
           s.savedCursor = saved.streamGen ? { gen: saved.streamGen, through: saved.streamThrough || 0 } : null;
           if (startupDisplay) s.startupDisplayPending = true;
           if (live) startLog(id, saved.streamGen, saved.streamThrough);
+          restorePhase(attempt, 'draw');
           return drawSaved(s, saved.messages || []).then(function () {
             if (startupDisplay) {
               var catchUpTimer;
+              if (live) restorePhase(attempt, 'catch-up');
               var caughtUp = live ? Promise.race([catchUpLog(id), new Promise(function (resolve) {
                 catchUpTimer = setTimeout(function () {
                   if (app() && app().Log) {
@@ -159,6 +256,7 @@
                 }, 10000);
               })]).finally(function () { clearTimeout(catchUpTimer); }) : Promise.resolve();
               return caughtUp.then(function () {
+                restorePhase(attempt, 'draw');
                 return new Promise(function (resolve) { drawAll(s, resolve, true); });
               }).then(function () {
                 s.startupDisplayPending = false;
@@ -169,13 +267,19 @@
               });
             }
             displayReady();
-            if (live) return catchUpLog(id).then(function () { return s; });
+            if (live) { restorePhase(attempt, 'catch-up'); return catchUpLog(id).then(function () { return s; }); }
             connectBehind(s);
             return s;
           });
         });
-      }).catch(function () { s.startupDisplayPending = false; displayReady(); return sessions[id] === s ? openSession(id, false) : s; }).finally(function () {
+      }).catch(function (error) {
+        s.startupDisplayPending = false; displayReady();
+        if (app().ReadChatDisplay && s.boundedDisplay !== null) { fail(error); return s; }
+        if (sessions[id] === s) restorePhase(attempt, 'OpenSessionAt');
+        return sessions[id] === s ? openSession(id, false) : s;
+      }).finally(function () {
         displayReady();
+        finishRestore(attempt);
         s.restoring = false; s.restorePromise = null; s.savedRead = null;
         if (sessions[id] === s && s.view) s.view.refresh();
       });
@@ -245,9 +349,11 @@
        copy stays. */
     function openResolvedSession(id, reveal, behind, quiet, drawnFirst) {
       var s = S(id);
+      if (app().ReadChatDisplay && s.closedView) s.startupHistoryNeeded = true;
       quiet = !!(quiet || s.closedView || s.retainedHistory);
       if (!behind) show(id);
       if (reveal !== false && !behind) showChat();
+      if (app().FoundationChat) return restoreFoundation(s);
       if (s.savedBuild) return s.savedBuild.then(function () { return sessions[id] === s ? openResolvedSession(id, reveal, behind, quiet) : s; });
       if (s.loading) return s.loadingPromise || Promise.resolve(s);
       if (s.info.open && !s.info.historyLoading && !s.failedHistory) return Promise.resolve(s);
@@ -289,7 +395,7 @@
       // This copy is display evidence only. Opening the provider never waits
       // for its JSON response or its bounded local rendering.
       var display = kept ? Promise.resolve() : Promise.resolve().then(function () {
-        return s.savedRead || (app().SavedConversation ? app().SavedConversation(id) : null);
+        return s.savedRead || (app().ReadChatDisplay || app().SavedConversation ? readDisplay(s) : null);
       }).then(function (saved) {
         if (sessions[id] !== s || !s.loading) return;
         if (saved && saved.available) return saved;
@@ -388,9 +494,9 @@
            this computer, when the note offers Continue from Saved History. */
         s.moved = detail && detail.kind === 'moved-chat' ? detail : null;
         if (s.moved && !s.moved.providerMissing) s.failed = '';
-        if (!kept && app().SavedConversation) {
+        if (!kept && (app().ReadChatDisplay || app().SavedConversation)) {
           try {
-            var saved = await app().SavedConversation(id);
+            var saved = await readDisplay(s);
             if (sessions[id] === s && saved && saved.available) {
               s.loading = false;
               s.historyWarning = saved.warning || ''; s.historyComplete = saved.complete !== false; s.historyRecoverable = saved.recoverable !== undefined ? !!saved.recoverable : s.historyComplete;
@@ -453,7 +559,62 @@
       return s;
     }
     function adoptCopy(s, copy) {
-      if (s.closedView && copy.closedModel) { s.closedView.model = copy.closedModel; s.closedView.keptModel = null; s.current = null; s.historyAvailable = true; s.saved = false; return; }
+      if (s.closedView && copy.closedModel) {
+        var retained = s.closedView, next = copy.closedModel.snapshot();
+        var unreported = new Set(retained.unreportedSteers || []);
+        var referenced = new Set(Object.values(retained.steerRows || {}));
+        var remap = new Map();
+        retained.model.rows().forEach(function (row) {
+          if (!unreported.has(row.id) && !referenced.has(row.id) && !['pending', 'queued', 'failed', 'rejected'].includes(row.steerState)) return;
+          var replacement = row.steerId && next.rows.find(function (entry) { return entry.steerId === row.steerId; });
+          if (!replacement) { replacement = Object.assign({}, row, { id: 'row-' + (++next.serial) }); next.rows.push(replacement); }
+          else { if (row.submissionId) replacement.submissionId = row.submissionId; if (row.restorePayload) replacement.restorePayload = row.restorePayload; }
+          if (replacement.role === 'you') next.lastYou = replacement.id;
+          remap.set(row.id, replacement.id);
+        });
+        copy.closedModel = window.dinahChatViewModel.create(next);
+        var liveRows = new Set(copy.closedModel.rows().map(function (row) { return row.id; }));
+        retained.steerRows = Object.fromEntries(Object.entries(retained.steerRows || {}).map(function (entry) { return [entry[0], remap.get(entry[1])]; }).filter(function (entry) { return liveRows.has(entry[1]); }));
+        retained.unreportedSteers = Array.from(unreported).map(function (id) { return remap.get(id); }).filter(function (id) { return liveRows.has(id); });
+        retained.model = copy.closedModel; retained.keptModel = null; s.current = null; s.historyAvailable = true; s.saved = false; return;
+      }
+      // An unconfirmed or refused submission has no stored prompt row yet.
+      // Retain its local receipt until normal row retention retires it.
+      var local = new Set((s.unreportedSteers || []).concat(Object.values(s.steerRows || {})).map(function (message) { return message.li; }));
+      if (s.log) s.log.querySelectorAll('.activity-row[data-steer-id]').forEach(function (row) { if (['pending', 'queued', 'failed', 'rejected'].includes(row.dataset.steer)) local.add(row); });
+      var replacements = new Map();
+      local.forEach(function (row) {
+        var replacement = row.dataset.steerId && copy.log.querySelector('[data-steer-id="' + CSS.escape(row.dataset.steerId) + '"]');
+        if (!replacement) { copy.log.appendChild(row); replacement = row; }
+        if (row.dataset.steerSubmission) replacement.dataset.steerSubmission = row.dataset.steerSubmission;
+        if (replacement !== row && row._msg && replacement._msg) replacement._msg.restorePayload = row._msg.restorePayload;
+        if (row._msg && replacement._msg) replacements.set(row._msg, replacement._msg);
+        if (replacement._msg && replacement._msg.kind === 'you') copy.lastYou = replacement._msg;
+      });
+      s.steerRows = Object.fromEntries(Object.entries(s.steerRows || {}).map(function (entry) { return [entry[0], replacements.get(entry[1]) || entry[1]]; }));
+      s.unreportedSteers = (s.unreportedSteers || []).map(function (message) { return replacements.get(message) || message; });
+      // Capture at admission, since the person can toggle a card while the
+      // replacement is being read or rendered. Keep only state for this swap.
+      var expanded = new Map();
+      function visit(owner, apply) {
+        var groups = new Set(owner.log.querySelectorAll('.work-group'));
+        if (owner.workGroup) groups.add(owner.workGroup);
+        function card(key, element, tool) {
+          var details = tool && element && element.querySelector(':scope > details');
+          if (details) {
+            if (!apply) expanded.set('details:' + key, details.open);
+            else if (expanded.has('details:' + key)) details.open = expanded.get('details:' + key);
+          }
+          var toggle = element && element.querySelector('.card-toggle');
+          if (!toggle) return;
+          if (!apply) expanded.set(key, toggle.getAttribute('aria-expanded') === 'true');
+          else if (expanded.has(key) && window.pudlDisclose) window.pudlDisclose.set(toggle.closest('.card'), expanded.get(key));
+        }
+        groups.forEach(function (g) { if (g._foundationGroupKey) card('group:' + g._foundationGroupKey, g, false); });
+        Object.keys(owner.rows || {}).forEach(function (id) { card('tool:' + id, owner.rows[id].li, true); });
+      }
+      visit(s, false); visit(copy, true);
+      if (adapter.reconcileDisplay) adapter.reconcileDisplay(s, copy);
       s.log = copy.log; s.rows = copy.rows; s.trimmed = copy.trimmed;
       s.workGroup = copy.workGroup; s.lastYou = copy.lastYou;
       s.current = null; s.historyAvailable = true; s.saved = false;
@@ -491,7 +652,7 @@
     async function drawSnapshot(s, info, kept, readParent) {
       // An opening can create a new generation. Only a fresh copy may establish
       // the journal position, even when an older saved display is already visible.
-      var saved = await Promise.resolve(app().SavedConversation ? app().SavedConversation(s.id) : null);
+      var saved = await Promise.resolve(app().ReadChatDisplay || app().SavedConversation ? readDisplay(s) : null);
       if (sessions[s.id] !== s) return;
       var through = saved && saved.streamThrough === undefined ? 0 : saved && saved.streamThrough;
       var current = s.info.streamGen || info.streamGen;
@@ -544,6 +705,7 @@
     function reopenWith(id, option, value) {
       var s = S(id);
       if (!s.info.open || s.loading || s.working) return Promise.reject('Wait for this chat to finish its turn, then make the choice again. The chat has to be opened again for it.');
+      if (app().FoundationChat) return restoreFoundation(s, { option: option, value: value });
       s.loadFull = true; s.reopenWith = { option: option, value: value }; s.info.open = false; s.info.resumed = false; s.saved = true;
       return openResolvedSession(id, false, false, true, true);
     }
@@ -568,7 +730,52 @@
     }
 
 
-    return { openSession, openSavedRecovery, restoreChat, reconnectChat, connect, reportChatWindows,
+    function refreshDisplay(s, latest) {
+      if (s.boundedRefresh) { s.refreshAgain = true; return s.boundedRefresh; }
+      return s.boundedRefresh = (async function () {
+        var saved = await window.dinahChatHistoryPages.read(app(), s, true);
+        if (sessions[s.id] !== s || !saved || !saved.available) return;
+        // Keep the visible transcript while derived history is catching up.
+        // Its live event head cannot establish coverage of missing rows.
+        if (saved.complete === false) return;
+        function reading() {
+          if (!s.closedView && s.view && !s.view.historyPosition().following) {
+            if (s.boundedDisplay) s.boundedDisplay.tailMissing = true;
+            if (s.view.historyTailMissing) s.view.historyTailMissing();
+            return true;
+          }
+          return false;
+        }
+        if (reading()) return;
+        var gen = saved.streamGen, paused = false;
+        try {
+          var copy = await drawSavedCopy(s, saved, true);
+          if (sessions[s.id] !== s) return;
+          if (reading()) return;
+          if (gen && s.info.streamGen && s.info.streamGen !== gen) throw new Error('The chat changed while its history was loading.');
+          // Rendering yields between batches. Check at admission so output
+          // received during either the read or the draw keeps its place.
+          var position = adapter.logPosition && adapter.logPosition(s.id);
+          if (gen && position && (position.gen !== gen || position.last > (saved.streamThrough || 0))) return;
+          paused = gen && startLog(s.id, gen, saved.streamThrough || 0);
+          var kept = { log: s.log };
+          window.dinahChatHistoryPages.admit(s, saved);
+          adoptCopy(s, copy); presentHistory(s, kept);
+          if (s.view && saved.work) s.view.restoreFoundationWork(s, saved.work);
+          if (s.view) s.view.trimLog(s);
+        } finally { if (paused) await catchUpLog(s.id); }
+      })().finally(function () {
+        s.boundedRefresh = null;
+        if (s.refreshAgain) {
+          s.refreshAgain = false;
+          if (!s.closedView && s.view && !s.view.historyPosition().following) {
+            if (s.boundedDisplay) s.boundedDisplay.tailMissing = true;
+            if (s.view.historyTailMissing) s.view.historyTailMissing();
+          } else refreshDisplay(s, latest).catch(fail);
+        }
+      });
+    }
+    return { refreshDisplay, openSession, openSavedRecovery, restoreChat, reconnectChat, connect, reportChatWindows,
       reconnectSaved, openResolvedSession, newSession, loadFullHistory, setOption };
   }
 

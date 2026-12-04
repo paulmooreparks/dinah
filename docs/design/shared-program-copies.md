@@ -4,4 +4,4 @@ The Set-aside Programs card has one controller and one DOM node. Settings uses a
 
 Updates places its slot after Running Copies and Agent Connections. Refreshing installed and running versions also refreshes program copies, including the existing installation completion path. The card retains its fixed scrolling areas and obsolete rows. List changes cannot move its surrounding sections or earlier rows.
 
-The existing ListSetAsidePrograms and RemoveSetAsidePrograms methods retain all safety decisions. No new host method or removal logic is needed. The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+The existing ListSetAsidePrograms and RemoveSetAsidePrograms methods retain all safety decisions. No new host method or removal logic is needed. The architectural principles remain at Architectural Principles.md.

@@ -1,6 +1,6 @@
 # Streamed transcript save
 
-The legacy transcript writer emits history rows into its existing temporary file instead of allocating one encoded buffer for the complete history. This change starts from master 98316c3a and has no transcript-store dependency. The architectural guidance remains in `C:\Users\paul\OneDrive\Documents\Architectural Principles.md`.
+The legacy transcript writer emits history rows into its existing temporary file instead of allocating one encoded buffer for the complete history. This change starts from master 98316c3a and has no transcript-store dependency. The architectural guidance remains in `Architectural Principles.md`.
 
 The writer asks encoding/json to serialize a shallow transcript copy whose nonempty history and queue arrays contain one placeholder element. A JSON decoder identifies those array value spans in the resulting object. The writer copies the surrounding bytes unchanged and replaces each placeholder array with the real elements, marshalled individually. encoding/json therefore continues to determine field order, omitted fields, string escaping and nil versus empty representation. No independently maintained list of header fields or string encoder is introduced.
 

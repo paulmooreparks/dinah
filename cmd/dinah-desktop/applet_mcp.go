@@ -44,6 +44,12 @@ type appletChannel struct {
 	bound                     bool
 	connected                 bool
 	expires                   time.Time
+	lifetime                  context.Context
+	cancel                    context.CancelFunc
+	handoff                   *handoffAppletOwner
+	// routes are the relay routes this channel's opening asked for. Revoking the
+	// channel ends them (relay_bus.go). They are guarded by the bridge's lock.
+	routes []string
 }
 type appletBridgeServer struct {
 	mu                   sync.Mutex
@@ -94,6 +100,7 @@ func (a *App) newAppletChannel(conn agentConnection, workspace string) (*appletC
 		go b.server.Serve(listener)
 	}
 	channel := &appletChannel{token: rand.Text(), workspace: workspace, conn: conn, expires: time.Now().Add(24 * time.Hour)}
+	channel.lifetime, channel.cancel = context.WithDeadline(context.Background(), channel.expires)
 	if conn != nil {
 		conn.RegisterTraceSecret(appletContextPrefix + b.instance + "." + channel.token)
 		conn.RegisterTraceSecret(channel.token)
@@ -203,19 +210,12 @@ func (a *App) bindAppletChannel(c *appletChannel, session string) error {
 		b.mu.Unlock()
 		return errors.New("the applet channel expired")
 	}
-	var drawings []*diagramChannel
-	for token, other := range b.channels {
-		if other != c && other.session == session {
-			delete(b.channels, token)
-			drawings = append(drawings, other.drawing)
-		}
-	}
-	c.session, c.bound = session, true
-	c.drawing.bind(session)
+	c.handoff = a.handoffAppletBinding(c, session)
+	drawings, routes := publishAppletBindingLocked(b, c, session)
 	b.mu.Unlock()
-	for _, d := range drawings {
-		d.revoke()
-	}
+	// Binding a new opening's channel to a chat's session retires the channels
+	// the chat had, and the relay routes they carried with them.
+	a.finishAppletBinding(drawings, routes)
 	return nil
 }
 
@@ -229,9 +229,15 @@ func (a *App) revokeAppletChannel(c *appletChannel) {
 	if b != nil {
 		b.mu.Lock()
 		delete(b.channels, c.token)
+		if c.cancel != nil {
+			c.cancel()
+		}
 		d := c.drawing
+		routes := c.routes
+		c.routes = nil
 		b.mu.Unlock()
 		d.revoke()
+		a.revokeRelayRoutes(routes)
 	}
 }
 func (a *App) revokeAppletChannels(conn agentConnection) {
@@ -240,17 +246,24 @@ func (a *App) revokeAppletChannels(conn agentConnection) {
 	a.bridgeMu.Unlock()
 	if b != nil {
 		var drawings []*diagramChannel
+		var routes []string
 		b.mu.Lock()
 		for token, c := range b.channels {
 			if c.conn == conn {
 				delete(b.channels, token)
+				if c.cancel != nil {
+					c.cancel()
+				}
 				drawings = append(drawings, c.drawing)
+				routes = append(routes, c.routes...)
+				c.routes = nil
 			}
 		}
 		b.mu.Unlock()
 		for _, d := range drawings {
 			d.revoke()
 		}
+		a.revokeRelayRoutes(routes)
 	}
 }
 func (a *App) revokeAppletSession(session string) {
@@ -270,6 +283,9 @@ func (a *App) revokeAppletSession(session string) {
 		for token, c := range b.channels {
 			if c.session == session {
 				delete(b.channels, token)
+				if c.cancel != nil {
+					c.cancel()
+				}
 				workspaces[c.workspace] = true
 				drawings = append(drawings, c.drawing)
 			}
@@ -292,10 +308,14 @@ func (a *App) closeAppletBridge() {
 		b.mu.Lock()
 		var drawings []*diagramChannel
 		for _, c := range b.channels {
+			if c.cancel != nil {
+				c.cancel()
+			}
 			drawings = append(drawings, c.drawing)
 		}
 		b.channels = map[string]*appletChannel{}
 		b.mu.Unlock()
+		a.joinHandoffReads()
 		for _, d := range drawings {
 			d.revoke()
 		}
@@ -421,8 +441,20 @@ func (a *App) dispatchAppletBridge(owner appletChannel, q appletBridgeRequest) (
 			return nil, errors.New("discover the action and supply its digest before invoking it")
 		}
 		identity, _ := json.Marshal([]string{"chat", owner.session, q.RequestID})
+		parent := context.Background()
+		if q.Ref == handoffReadAction {
+			var err error
+			parent, err = a.handoffInvocationContext(owner)
+			if err != nil {
+				return nil, err
+			}
+			identity, _ = json.Marshal([]string{"chat", owner.session, owner.handoff.session, fmt.Sprint(owner.handoff.generation), owner.token, q.RequestID})
+		}
 		sum := sha256.Sum256(identity)
 		id := hex.EncodeToString(sum[:16])
+		if q.Ref == handoffReadAction {
+			id = handoffInvocationPrefix(owner) + id
+		}
 		deadline := time.Now().Add(time.Duration(q.TimeoutSeconds) * time.Second)
 		if previous, err := readAppletInvocation(owner.workspace, id); err == nil {
 			// A retry preserves the first accepted deadline and validates the
@@ -431,7 +463,13 @@ func (a *App) dispatchAppletBridge(owner appletChannel, q appletBridgeRequest) (
 		} else if !errors.Is(err, os.ErrNotExist) {
 			return nil, err
 		}
-		v, err := a.startAppletInvocationID(owner.workspace, "chat", owner.session, id, q.Ref, q.InputJSON, q.Digest, deadline)
+		var v AppletInvocation
+		var err error
+		if q.Ref == handoffReadAction {
+			v, err = a.startHandoffInvocation(parent, owner.workspace, owner.session, id, q.InputJSON, q.Digest, deadline)
+		} else {
+			v, err = a.startAppletInvocationID(owner.workspace, "chat", owner.session, id, q.Ref, q.InputJSON, q.Digest, deadline)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -444,13 +482,22 @@ func (a *App) dispatchAppletBridge(owner appletChannel, q appletBridgeRequest) (
 		if err != nil {
 			return nil, err
 		}
+		if err = a.checkHandoffInvocationView(owner, v); err != nil {
+			return nil, err
+		}
 		return appletDeliveryReceipt(v), nil
 	case "cancel":
+		if err := a.checkHandoffRequestView(owner, q.ID); err != nil {
+			return nil, err
+		}
 		if err := a.cancelAppletInvocation(owner.workspace, "chat", owner.session, q.ID); err != nil {
 			return nil, err
 		}
 		return a.appletInvocation(owner.workspace, "chat", owner.session, q.ID)
 	case "artifact":
+		if err := a.checkHandoffRequestView(owner, q.ID); err != nil {
+			return nil, err
+		}
 		return a.appletArtifact(owner.workspace, "chat", owner.session, q.ID)
 	default:
 		return nil, errors.New("unknown applet operation")

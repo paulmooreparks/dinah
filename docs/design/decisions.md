@@ -1,6 +1,6 @@
 # Questions and decisions
 
-The Decisions window reads durable bus requests. Engine owns the bus store, agent tool and window methods on engine/decisions. Front End owns the window on frontend/decisions. These branches start at 29a02bc1. The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+The Decisions window reads durable bus requests. Engine owns the bus store, agent tool and window methods on engine/decisions. Front End owns the window on frontend/decisions. These branches start at 29a02bc1. The architectural principles remain at Architectural Principles.md.
 
 ## Agent request
 

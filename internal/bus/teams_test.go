@@ -517,9 +517,9 @@ func TestATeamsUsageIsPerProviderAndNeverCountsUnknownAsZero(t *testing.T) {
 	}
 }
 
-// The person's message in a team's group with no mention is a request to the lead. A mention of a particular
-// chat still reaches only that chat, and the other members still get the notice.
-func TestThePersonsUnmentionedMessageInATeamGoesToItsLead(t *testing.T) {
+// An unaddressed team post gives no lead an implicit action. Explicitly named
+// members still receive actions, while other members retain notices.
+func TestThePersonsUnmentionedTeamPostWaitsForIndependentTurns(t *testing.T) {
 	ctx := context.Background()
 	b, review, lead, docs, _, _ := teamBus(t)
 	if _, _, err := b.MakeGroupTeam(ctx, review.Name, lead.ID); err != nil {
@@ -530,7 +530,11 @@ func TestThePersonsUnmentionedMessageInATeamGoesToItsLead(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, _, err := b.Deliver(ctx, lead.ID, DoorbellTurn)
-	if err != nil || len(got) != 1 || got[0].ID != m.ID || !got[0].Asked {
+	if err != nil || len(got) != 0 {
+		t.Fatal("passive copy rang lead", got, err)
+	}
+	got, _, err = b.Deliver(ctx, lead.ID, "UserPromptSubmit")
+	if err != nil || len(got) != 1 || got[0].ID != m.ID || got[0].Asked || !got[0].Notice {
 		t.Fatalf("the lead's delivery: %+v %v", got, err)
 	}
 	others, _, err := b.Deliver(ctx, docs.ID, "UserPromptSubmit")
@@ -551,16 +555,20 @@ func TestThePersonsUnmentionedMessageInATeamGoesToItsLead(t *testing.T) {
 	}
 }
 
-// An ordinary group with no engaged members automatically asks everyone.
-func TestThePersonsUnmentionedMessageInAnOrdinaryGroupAsksEveryone(t *testing.T) {
+// An ordinary group retains unaddressed posts without asking anyone to act.
+func TestThePersonsUnmentionedOrdinaryGroupPostWakesNobody(t *testing.T) {
 	ctx := context.Background()
 	b, review, lead, _, _, _ := teamBus(t)
 	if _, err := b.SendMentioning(ctx, Sender{}, "#"+review.Name, "Hello all.", nil, 0, nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _, _ := b.Deliver(ctx, lead.ID, DoorbellTurn)
-	if len(got) != 1 || !got[0].Asked || got[0].Reach == nil || got[0].Reach.Reason != "everyone" {
-		t.Fatalf("an ordinary group's empty set did not ask everyone: %+v", got)
+	if len(got) != 0 {
+		t.Fatal("ordinary passive post rang lead", got)
+	}
+	got, _, _ = b.Deliver(ctx, lead.ID, "UserPromptSubmit")
+	if len(got) != 1 || got[0].Asked || !got[0].Notice || got[0].Reach == nil || got[0].Reach.Reason != "passive" {
+		t.Fatal("ordinary passive post lost its notice", got)
 	}
 }
 

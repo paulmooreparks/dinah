@@ -43,7 +43,13 @@ var steerMarkerRE = regexp.MustCompile(`\[Dinah chat: ([A-Za-z0-9_.:-]{1,128})\]
 // StripMarkers removes the chat markers from a prompt's text, which are for
 // the hooks and are not part of what the person said.
 func StripMarkers(text string) string {
-	return turnMarkerRE.ReplaceAllString(steerMarkerRE.ReplaceAllString(text, ""), "")
+	if strings.Contains(text, "[Dinah chat: ") {
+		text = steerMarkerRE.ReplaceAllString(text, "")
+	}
+	if strings.Contains(text, "[Dinah turn: ") {
+		text = turnMarkerRE.ReplaceAllString(text, "")
+	}
+	return text
 }
 
 // MarkedSession returns the chat's bus session a prompt's marker gives, or

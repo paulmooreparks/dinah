@@ -508,8 +508,7 @@
     /* The Groups and Teams table: each group of the file, new or joining
        the group of its name here, with its members and its conversation,
        then each team. A member whose chat is neither in the file nor here
-       waits for its own workspace's import. The trusted links the other
-       computer had are listed last, as not imported. */
+       waits for its own workspace's import. */
     function waitingWords(waiting) {
       return waiting.map(function (m) { return m.title + ' waits for the workspace ' + m.workspace + '; importing ' + m.workspace + ' adds it.'; }).join(' ');
     }
@@ -543,10 +542,6 @@
         if ((t.waiting || []).length) said.push(waitingWords(t.waiting));
         row(t.lead + '\'s team', t.existing ? ['Joins the Existing Team', ''] : ['New Team', 'accent'], said);
       });
-      var links = plan.links || [], line = $('workspace-import-links');
-      line.hidden = !links.length;
-      line.textContent = links.length ? 'Not imported: the trusted ' + (links.length === 1 ? 'link' : 'links') + ' between ' + links.map(function (l) { return l.a + ' and ' + l.b; }).join(', and between ') +
-        '. A file cannot grant agents that trust; add ' + (links.length === 1 ? 'it' : 'them') + ' again in Settings if you want ' + (links.length === 1 ? 'it' : 'them') + '.' : '';
     }
     function importStatus(s, create) {
       if (s.kind === 'local-folder') return s.found ? ['Found', 'positive'] : create ? ['Created on Import', 'accent'] : ['Not on This Computer Yet', 'warn'];

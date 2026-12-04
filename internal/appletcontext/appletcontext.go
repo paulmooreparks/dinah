@@ -6,10 +6,16 @@
 // anything kept longer than the session needs it (DESIGN.md).
 package appletcontext
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // Prefix begins every context.
 const Prefix = "dinah-applet-v1:"
+
+// MaxTokenBytes bounds a token recognized by the redaction grammar.
+const MaxTokenBytes = len(Prefix) + 128 + 1 + 128
 
 // Redacted replaces a context that is removed.
 const Redacted = "[private applet context]"
@@ -17,7 +23,12 @@ const Redacted = "[private applet context]"
 var pattern = regexp.MustCompile(`dinah-applet-v1:[A-Z2-7]{26,128}\.[A-Z2-7]{26,128}`)
 
 // Redact replaces each context in text with Redacted.
-func Redact(text string) string { return pattern.ReplaceAllString(text, Redacted) }
+func Redact(text string) string {
+	if !strings.Contains(text, Prefix) {
+		return text
+	}
+	return pattern.ReplaceAllString(text, Redacted)
+}
 
 // RedactBytes is Redact for text held as bytes, such as a saved record. A
 // context has only letters, digits, a colon, a dash and a dot, so replacing it

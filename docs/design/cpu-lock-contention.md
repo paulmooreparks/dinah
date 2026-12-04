@@ -1,6 +1,6 @@
 # CPU, lock contention and bounded-allocation evidence
 
-Quality owns profiling and the Diagnostics contract; Engine reviews session-host changes and owns per-chat residency. This design targets master 36a09a4c and follows C:\Users\paul\OneDrive\Documents\Architectural Principles.md. The reported 213 seconds of startup mutex wait and roughly one-sixth of a core at idle do not identify a lock. The [initial hidden capture](../review/cpu-lock-first-capture.md) identifies settings updates holding the application mutex in the reproduction. It does not yet attribute the live-instance wait or CPU.
+Quality owns profiling and the Diagnostics contract; Engine reviews session-host changes and owns per-chat residency. This design targets master 36a09a4c and follows Architectural Principles.md. The reported 213 seconds of startup mutex wait and roughly one-sixth of a core at idle do not identify a lock. The [initial hidden capture](../review/cpu-lock-first-capture.md) identifies settings updates holding the application mutex in the reproduction. It does not yet attribute the live-instance wait or CPU.
 
 ## Evidence first
 

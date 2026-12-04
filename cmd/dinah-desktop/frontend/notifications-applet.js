@@ -672,6 +672,20 @@
       card.innerHTML = '<div class="notice-content"><p class="notice-title"></p><p class="notice-body"></p><div class="notice-actions hstack gap-2"></div></div>';
       card.querySelector('.notice-title').textContent = inline ? 'Waiting for Your Approval' : entry.description;
       card.querySelector('.notice-body').textContent = inline ? entry.description : 'The agent waits for your answer before it goes on. Asked at ' + entry.askedAt + '.';
+      var tc = q.toolCall || {}, context = [];
+      if (typeof tc.name === 'string' && tc.name.length <= 4096) context.push('Tool: ' + tc.name);
+      if (typeof tc.kind === 'string' && tc.kind.length <= 4096) context.push('Kind: ' + tc.kind);
+      if (Array.isArray(tc.locations) && tc.locations.length <= 16) tc.locations.forEach(function (location) {
+        if (location && typeof location.path === 'string' && location.path.length <= 4096) context.push('Path: ' + location.path + (location.line == null ? '' : ' (line ' + location.line + ')'));
+      });
+      if (context.length) {
+        var detail = document.createElement('p');
+        detail.className = 'notice-body permission-context';
+        detail.style.whiteSpace = 'pre-wrap';
+        detail.style.overflowWrap = 'anywhere';
+        detail.textContent = context.join('\n');
+        card.querySelector('.notice-content').insertBefore(detail, card.querySelector('.notice-actions'));
+      }
       var actions = card.querySelector('.notice-actions');
       var primaryDone = false;
       (q.options || []).forEach(function (o) {

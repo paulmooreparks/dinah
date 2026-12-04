@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,18 +11,15 @@ import (
 	"studio/internal/bus"
 )
 
-func TestSendReceiptExplainsOnlyPendingHopLimitedDirectMessages(t *testing.T) {
+func TestSendReceiptNeverClaimsExplicitActionsAreHopSuppressed(t *testing.T) {
 	for _, tc := range []struct {
-		name                       string
-		hops, limit                int
-		link, self, group, warning bool
+		name        string
+		hops        int
+		self, group bool
 	}{
 		{name: "within-limit", hops: 3},
-		{name: "past-limit", hops: 4, warning: true},
-		{name: "custom-within-limit", hops: 4, link: true, limit: 4},
-		{name: "custom-past-limit", hops: 4, link: true, limit: 2, warning: true},
-		{name: "unlimited-link", hops: 4, link: true, limit: bus.NoHopLimit},
-		{name: "self-link", hops: 4, link: true, self: true, limit: 10},
+		{name: "past-limit", hops: 4},
+		{name: "same-workspace", hops: 4, self: true},
 		{name: "group-post", hops: 4, group: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -51,17 +47,11 @@ func TestSendReceiptExplainsOnlyPendingHopLimitedDirectMessages(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if tc.link {
-				if err := b.Trust(ctx, a.WorkspaceName, z.WorkspaceName, tc.limit); err != nil {
-					t.Fatal(err)
-				}
-			}
 			if _, err := b.Send(ctx, bus.Sender{}, a.Address(), "Start", nil, 0); err != nil {
 				t.Fatal(err)
 			}
 			pair := []bus.Session{a, z}
 			var sent bus.Message
-			var recipient bus.Session
 			for hop := 1; hop <= tc.hops; hop++ {
 				from, to := pair[(hop-1)%2], pair[hop%2]
 				if _, _, err := b.Deliver(ctx, from.ID, "PostToolUse"); err != nil {
@@ -79,29 +69,17 @@ func TestSendReceiptExplainsOnlyPendingHopLimitedDirectMessages(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				recipient = to
 			}
 			before, err := b.ChangeCounter(ctx)
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := New(b).sentReceipt(ctx, sent).Content[0].(*mcp.TextContent).Text
-			if strings.Contains(got, "automatic handoffs") != tc.warning {
-				t.Fatalf("receipt=%s; warning=%v", got, tc.warning)
+			if strings.Contains(got, "automatic handoffs") {
+				t.Fatal("receipt claimed inherited suppression", got)
 			}
-			if tc.warning {
-				limit := bus.MaxHops
-				if tc.link {
-					limit = tc.limit
-				}
-				if !strings.Contains(got, fmt.Sprintf("limit of %d automatic handoffs", limit)) {
-					t.Fatalf("incorrect limit: %s", got)
-				}
-				for _, text := range []string{recipient.Title + " will not be woken", "group chat you share", "ask_person", "trusted link", "Group Chats"} {
-					if !strings.Contains(got, text) {
-						t.Errorf("receipt omits %q: %s", text, got)
-					}
-				}
+			if tc.group && !strings.Contains(got, "Saved as a passive notice and woke nobody") {
+				t.Fatal("unaddressed receipt promised action", got)
 			}
 			if after, err := b.ChangeCounter(ctx); err != nil || after != before {
 				t.Fatalf("receipt mutated bus: %d %v", after, err)

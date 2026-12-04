@@ -43,12 +43,48 @@ func (a *App) mountAppletBundle(id, title string) (applet.Bundle, error) {
 	return applet.Bundle{Manifest: manifest, Handlers: handlers, Sources: workspace.Sources}, nil
 }
 
-// appletMountItem is a mount item as the version 1 actions return it,
-// without the size, time, writable flag and local flag the person's own
-// windows are given, which those actions' output schemas do not allow.
-func appletMountItem(item MountItem) MountItem {
-	item.Size, item.Modified, item.Writable, item.Local = 0, "", false, false
-	return item
+type appletMountItemV1 struct {
+	Path      string               `json:"path"`
+	Title     string               `json:"title"`
+	Kind      string               `json:"kind"`
+	Directory bool                 `json:"directory"`
+	Revision  string               `json:"revision"`
+	URL       string               `json:"url"`
+	Actions   []string             `json:"actions"`
+	Ref       *appletResourceRefV1 `json:"ref,omitempty"`
+}
+
+type appletMountPageV1 struct {
+	Entries   []appletMountItemV1 `json:"entries"`
+	NextStart int                 `json:"nextStart"`
+}
+
+type appletMountReadV1 struct {
+	Resource appletMountItemV1 `json:"resource"`
+	Text     string            `json:"text"`
+	Format   string            `json:"format"`
+	Revision string            `json:"revision"`
+}
+
+func appletMountItem(item MountItem) appletMountItemV1 {
+	result := appletMountItemV1{Path: item.Path, Title: item.Title, Kind: item.Kind, Directory: item.Directory, Revision: item.Revision, URL: item.URL, Actions: append([]string{}, item.Actions...)}
+	if item.Ref != nil {
+		ref := appletResourceRef(*item.Ref)
+		result.Ref = &ref
+	}
+	return result
+}
+
+func appletMountPage(page MountPage) appletMountPageV1 {
+	result := appletMountPageV1{Entries: make([]appletMountItemV1, 0, len(page.Entries)), NextStart: page.NextStart}
+	for _, item := range page.Entries {
+		result.Entries = append(result.Entries, appletMountItem(item))
+	}
+	return result
+}
+
+func appletMountRead(read MountRead) appletMountReadV1 {
+	return appletMountReadV1{Resource: appletMountItem(read.Resource), Text: read.Text, Format: read.Format, Revision: read.Revision}
 }
 
 func (a *App) addWorkspaceMountActions(manifest *applet.Manifest, handlers map[string]applet.Handler) {
@@ -80,10 +116,7 @@ func (a *App) addWorkspaceMountActions(manifest *applet.Manifest, handlers map[s
 				if err != nil {
 					return applet.Result{}, err
 				}
-				for i := range result.Entries {
-					result.Entries[i] = appletMountItem(result.Entries[i])
-				}
-				return builtinJSON(result)
+				return builtinJSON(appletMountPage(result))
 			case workspaceMountStatAction:
 				result, err := vfs.stat(args.Path)
 				if err != nil {
@@ -95,8 +128,7 @@ func (a *App) addWorkspaceMountActions(manifest *applet.Manifest, handlers map[s
 				if err != nil {
 					return applet.Result{}, err
 				}
-				result.Resource = appletMountItem(result.Resource)
-				return builtinJSON(result)
+				return builtinJSON(appletMountRead(result))
 			}
 		}
 	}

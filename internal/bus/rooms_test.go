@@ -47,7 +47,7 @@ func TestAGroupIsMadeOfChats(t *testing.T) {
 		t.Fatal("the notice kept a turn going at Stop")
 	}
 	got = take(docs)
-	if len(got) != 1 || got[0].Asked || !got[0].Notice || !strings.Contains(FormatForAgent(got, PersonFallback), `In the group chat "Lead, Docs Pass and Fix the Parser", these messages do not mention you`) {
+	if len(got) != 1 || got[0].Asked || !got[0].Notice || !strings.Contains(FormatForAgent(got, PersonFallback), `In the group chat "Lead, Docs Pass and Fix the Parser", these passive notices were retained`) {
 		t.Fatalf("docs got %+v", got)
 	}
 	if len(take(parser)) != 1 || len(take(other)) != 0 || len(take(lead)) != 0 || rings(parser) != 0 {
@@ -371,23 +371,23 @@ func TestThePersonsMessagesFollowTheMentions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if sent.Reach == nil || sent.Reach.Reason != "everyone" || !hasMention(sent.mentions, WakesAll) {
-		t.Fatalf("the empty engaged set did not record automatic everyone: %+v", sent)
+	if sent.Reach == nil || sent.Reach.Reason != "passive" || sent.mentions != "" {
+		t.Fatalf("the empty recipient set did not stay passive: %+v", sent)
 	}
-	if rings(lead.ID) != 1 || rings(docs.ID) != 1 {
-		t.Fatalf("automatic everyone rang lead %d times and docs %d", rings(lead.ID), rings(docs.ID))
+	if rings(lead.ID) != 0 || rings(docs.ID) != 0 {
+		t.Fatalf("passive traffic rang lead %d times and docs %d", rings(lead.ID), rings(docs.ID))
 	}
 	automaticWakes, _ := b.Waking(ctx)
 	foundClosed := false
 	for _, wake := range automaticWakes {
 		foundClosed = foundClosed || wake.Session == closed.ID
 	}
-	if !foundClosed {
-		t.Fatalf("automatic everyone did not wake the closed member: %+v", automaticWakes)
+	if foundClosed {
+		t.Fatalf("passive traffic woke the closed member: %+v", automaticWakes)
 	}
 	got, _, _ := b.Deliver(ctx, docs.ID, "UserPromptSubmit")
-	if len(got) != 1 || !got[0].Asked || got[0].Notice {
-		t.Fatalf("docs was not given the automatic request: %+v", got)
+	if len(got) != 1 || got[0].Asked || !got[0].Notice {
+		t.Fatalf("docs was not given passive context: %+v", got)
 	}
 	b.Deliver(ctx, lead.ID, "UserPromptSubmit")
 

@@ -11,7 +11,7 @@ Paul decided these on 25 October 2026.
 - Every workspace has exactly one board. It comes with the workspace at no cost, so a workspace with no tasks has no board files at all.
 - The board lives under Dinah's state folder, at `~/.dinah/workspaces/<workspace-id>/tasks/`, and not in the workspace's repository. Paul first asked for somewhere under a `.dinah` folder and then accepted this location, for the reasons given under Storage.
 - No old boards are imported. Work starts from an empty board, and anything worth keeping is copied in by hand.
-- The old tool's boards leave Paul's repositories. Both were moved on 25 October 2026 to `C:\Users\paul\source\archive\old-dinah-boards\`, the old tool's own board from its repository and DinahVisor's board from DinahVisor's.
+- The old tool's boards leave Paul's repositories. Both were moved on 25 October 2026 to `C:\Users\example\source\archive\old-dinah-boards\`, the old tool's own board from its repository and DinahVisor's board from DinahVisor's.
 - Andoneer is left out for now.
 - The Git extension comes first, and task tracking is built after it.
 

@@ -10,4 +10,4 @@ The stand-alone Markdown window and the main window mount the same bundled Docs 
 | Status | Docs supplies the document name, language, count and position. | The same Docs status line remains intact. |
 | Help | The host supplies Keyboard Shortcuts, and Docs supplies Key Bindings. | Help now supplies a document guide, a reference drawn from the current command table, and the applet's own Key Bindings editor. F1 opens the reference. |
 
-The added menu actions follow the active mount's command availability, including while the blank Editor changes into Docs. Neither the package nor the service gains a new save or publish operation. The guide explains the file service's recovery and publishing limits. The architectural principles remain at C:\Users\paul\OneDrive\Documents\Architectural Principles.md.
+The added menu actions follow the active mount's command availability, including while the blank Editor changes into Docs. Neither the package nor the service gains a new save or publish operation. The guide explains the file service's recovery and publishing limits. The architectural principles remain at Architectural Principles.md.

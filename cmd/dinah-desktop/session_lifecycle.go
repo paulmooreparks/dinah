@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 
 	"studio/internal/acp"
@@ -21,6 +22,8 @@ func (c *lifecycleChannel) Revoke()              { c.app.revokeAppletChannel(c.c
 func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 	a.sessionsOnce.Do(func() {
 		a.sessionsService = sessionhost.NewSessionLifecycle(&a.mu, &a.runtime, sessionhost.SessionLifecycleHost{
+			PrepareReopen: a.foundationPrepareReopen,
+			NewIdentity:   a.foundationNewIdentity, SavedIdentity: a.foundationSavedIdentity, NativeID: a.nativeSessionAddress,
 			Allocate:             a.allocateNativeSession,
 			RecordedActivity:     a.recordedActivity,
 			RecordListedSessions: a.recordListedSessions,
@@ -31,9 +34,22 @@ func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 			},
 			Defaults: a.newChatDefaults,
 			SavedOptions: func(id string) (map[string]json.RawMessage, string) {
+				if a.foundation != nil {
+					identity, err := a.foundationSavedIdentity(sessionhost.Identity{ID: id})
+					if err != nil {
+						return nil, ""
+					}
+					p, err := a.foundation.Session(context.Background(), identity.ProviderSessionID)
+					if err != nil {
+						return nil, identity.Title
+					}
+					values := map[string]json.RawMessage{}
+					_ = json.Unmarshal(p.Options, &values)
+					return values, identity.Title
+				}
 				a.mu.Lock()
 				defer a.mu.Unlock()
-				return copyPreferenceValues(a.settings.SessionOptions[id]), a.settings.SessionTitles[id]
+				return copyPreferenceValues(a.chatOptionsLocked(id)), a.chatTitleLocked(id)
 			},
 			NewChannel: func(conn agentConnection, ws string) (sessionhost.ChannelCapability, []any, error) {
 				channel, servers, err := a.newAppletChannel(conn, ws)
@@ -42,7 +58,7 @@ func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 			ConfigureServers: func(capability sessionhost.ChannelCapability, provider, workspace string, servers []any) ([]any, error) {
 				return a.withDiagramServers(capability.(*lifecycleChannel).channel, provider, workspace, servers)
 			},
-			ManagedServers: managedAppletServers, BusSessionID: a.busSessionID, WithBusServer: a.withBusServer, AdoptBusServer: a.adoptBusServer, EndBusSession: func(id string) { a.busCoordinator().EndBusSession(id) },
+			ManagedServers: a.managedAppletServers, BusSessionID: a.busSessionID, WithBusServer: a.withBusServer, AdoptBusServer: a.adoptBusServer, EndBusSession: func(id string) { a.busCoordinator().EndBusSession(id) },
 			Call: a.call, CallWithin: a.callWithin, SessionParams: a.providerSessionParams, InitTranscript: func(s *Session, replay bool) { a.transcriptCapture().Initialize(s, replay) }, ResumeTranscript: func(s *Session) string { return a.transcriptCapture().Resume(s) }, StartWaiting: func(s *Session) { a.turnIO().StartWaiting(s) }, RestoreQueue: func(s *Session) { a.queueRestorer().Restore(s) }, AfterOpen: func(s *Session) {
 				a.loadContextChoice(s)
 				a.restartChatOpened(s.ID(), s.Cwd(), nil)
@@ -50,9 +66,15 @@ func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 			}, BeforeLoad: a.unarchiveBeforeLoad, ResolveContinuation: a.ResolveSessionContinuation,
 			BeginLog: func(id, provider, ws, title string) { a.chatLogs().Begin(id, provider, ws, title) }, NoteLog: func(id, note string) { a.chatLogs().Note(id, note) },
 			RestoreOptions: func(conn agentConnection, session string, opts []acp.ConfigOption, chosen map[string]json.RawMessage, reopen *reopening) ([]acp.ConfigOption, []appliedSubstitution, error) {
+				if a.approvesEverythingFor(session) {
+					chosen = autoModeChoices(opts, chosen)
+				}
 				return a.optionService().Restore(conn, session, opts, chosen, reopen)
 			}, FinishOptions: func(s *Session, opts []acp.ConfigOption) error { return a.optionService().Finish(s, opts) }, JoinBus: func(s *Session, id string) { a.busCoordinator().JoinBus(s, id) }, Emit: a.emit, ListProviders: a.listProviders,
 			Hidden: func(id string) bool { a.mu.Lock(); defer a.mu.Unlock(); return a.hidden(id) }, Title: a.sessionTitle, FilterAncestors: func(in []SessionInfo, workspace string) []SessionInfo {
+				if a.foundation != nil {
+					return in
+				}
 				return a.continuations().FilterAncestors(in, workspace)
 			},
 			SavedProvider: a.savedSessionProvider, WaitForEnd: func(id string) { a.closedSessions().WaitForEnd(id) }, Unpark: func(s *Session) { a.busCoordinator().Unpark(s) }, DropSubagentIndex: func(rootID string) { a.subagentService().DropIndex(rootID) },

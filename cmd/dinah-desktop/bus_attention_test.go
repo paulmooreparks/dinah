@@ -15,7 +15,7 @@ func TestGroupAttentionPreviewAndSendBridge(t *testing.T) {
 		t.Fatal(err)
 	}
 	empty, err := a.BusGroupReach(g.Name, nil)
-	if err != nil || empty.Reason != "everyone" || len(empty.Reach) != 2 {
+	if err != nil || empty.Reason != "passive" || len(empty.Reach) != 0 {
 		t.Fatalf("preview %+v %v", empty, err)
 	}
 	settings, err := a.BusGroupAttentionSettings()
@@ -28,7 +28,7 @@ func TestGroupAttentionPreviewAndSendBridge(t *testing.T) {
 	if err := a.SetBusGroupAttentionSettings(11, 15); err == nil {
 		t.Fatal("invalid settings accepted")
 	}
-	member := empty.Reach[0].ID
+	member := s.BusID()
 	explicit, err := a.BusGroupReach(g.Name, []string{member})
 	if err != nil || explicit.Reason != "explicit" || len(explicit.Reach) != 1 {
 		t.Fatalf("explicit %+v %v", explicit, err)
@@ -38,11 +38,11 @@ func TestGroupAttentionPreviewAndSendBridge(t *testing.T) {
 		t.Fatalf("sent %+v %v", sent, err)
 	}
 	follow, err := a.BusGroupReach(g.Name, nil)
-	if err != nil || follow.Reason != "engaged" || follow.Expires == "" || len(follow.Engaged) != 1 {
+	if err != nil || follow.Reason != "passive" || follow.Expires == "" || len(follow.Engaged) != 1 {
 		t.Fatalf("follow %+v %v", follow, err)
 	}
 	message, err := a.BusSendToGroup(g.Name, "Followup", nil, nil)
-	if err != nil || message.Reach == nil || message.Reach.Reason != "engaged" || message.Reach.Reach[0].ID != member {
+	if err != nil || message.Reach == nil || message.Reach.Reason != "passive" || len(message.Reach.Reach) != 0 {
 		t.Fatalf("follow send %+v %v", message, err)
 	}
 	if err := a.BusRemoveFromGroup(g.Name, member); err != nil {

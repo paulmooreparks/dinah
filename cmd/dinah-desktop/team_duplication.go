@@ -181,8 +181,11 @@ func (a *App) describeSettings(chat string, n *teamDescribeNode) {
 	n.Provider = provider
 	a.mu.Lock()
 	saved := a.settings
-	values := copyPreferenceValues(a.settings.SessionOptions[chat])
+	values := copyPreferenceValues(a.chatOptionsLocked(chat))
 	catalog := append([]acp.ConfigOption(nil), savedCatalog(a.settings, provider)...)
+	if a.foundation != nil {
+		saved.SessionOptions = map[string]map[string]json.RawMessage{chat: values}
+	}
 	n.Model.Value, n.Model.Name = savedModelChoice(saved, provider, chat)
 	a.mu.Unlock()
 	model, _ := agents.ModelOption(catalog)

@@ -5,7 +5,7 @@
   "records": [
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent -run 'Test(NewConversationPersists|FailedOrCancelledPersistence|PersistenceReceiptPreservesHost)' -count=1 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-focused-first.jsonl",
@@ -21,7 +21,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent ./internal/sessionhost -count=1 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-packages.jsonl",
@@ -43,7 +43,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent -run 'Test(NewConversationPersists|FailedOrCancelledPersistence|PersistenceReceiptPreservesHost|UnacknowledgedCleanup)' -race -count=5 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-race.jsonl",
@@ -59,7 +59,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent -run '^TestInstalledEmptyThreadPersistence$' -count=1 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {
         "DINAH_CODEX_PERSISTENCE_SMOKE": "1"
       },
@@ -77,7 +77,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent '-overlay=.diagnostics/baseline-overlay.json' -run '^TestNewConversationPersistsBeforeAnyTurnAndResumesWithoutReinjection$' -count=1 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 1,
       "output": ".diagnostics/persistence-baseline-regression.jsonl",
@@ -93,7 +93,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent ./internal/sessionhost ./cmd/dinah-desktop -count=1 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-final-packages.jsonl",
@@ -121,7 +121,7 @@
     },
     {
       "command": "go vet ./internal/codexagent ./internal/sessionhost ./cmd/dinah-desktop",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-vet.txt",
@@ -129,7 +129,7 @@
     },
     {
       "command": "pwsh -NoProfile scripts/go-gate.ps1 ./internal/codexagent -run '^TestBlockedCleanupWriteCannotHoldTheCreationError$' -race -count=5 -json",
-      "cwd": "C:\\Users\\paul\\source\\repos\\studio\\.worktrees\\codex-resume",
+      "cwd": "C:\\Users\\example\\source\\repos\\studio\\.worktrees\\codex-resume",
       "explicitEnvironment": {},
       "exitCode": 0,
       "output": ".diagnostics/persistence-blocked-write-race.jsonl",

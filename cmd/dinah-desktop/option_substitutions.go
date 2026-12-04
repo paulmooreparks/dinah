@@ -109,7 +109,7 @@ func (a *App) OpenSessionWith(ws, id, option string, value json.RawMessage, alwa
 	}
 	provider = normalizedProvider(provider)
 	a.mu.Lock()
-	saved := append(json.RawMessage(nil), a.settings.SessionOptions[id][option]...)
+	saved := append(json.RawMessage(nil), a.chatOptionsLocked(id)[option]...)
 	a.mu.Unlock()
 	if _, ok := optionValue(saved); !ok {
 		return SessionInfo{}, errors.New("this chat has no saved value of that setting to replace")

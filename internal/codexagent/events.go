@@ -13,6 +13,10 @@ import (
 
 func (c *Conn) update(id string, u any) {
 	if c.handler != nil {
+		if receiver, ok := c.handler.(acp.SessionUpdateHandler); ok {
+			receiver.NotifySessionUpdate(id, acp.Raw(u))
+			return
+		}
 		c.handler.Notify("session/update", acp.Raw(map[string]any{"sessionId": id, "update": u}))
 	}
 }
@@ -143,7 +147,6 @@ func (c *Conn) itemInTurn(id, turnID string, b json.RawMessage, completed, repla
 		Server  string            `json:"server"`
 		Tool    string            `json:"tool"`
 		Query   string            `json:"query"`
-		Output  string            `json:"aggregatedOutput"`
 	}
 	if json.Unmarshal(b, &p) != nil {
 		return

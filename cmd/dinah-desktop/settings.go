@@ -23,6 +23,7 @@ type Settings struct {
 	// logicalEvidence belongs to one detached query snapshot and is never saved.
 	logicalEvidence   map[string]sessionhost.TranscriptHead
 	logicalMembership *logicalMembershipIndex
+	foundationChats   map[string]foundationChatMetadata
 	// BackgroundChatLimit bounds chats opened for bus messages. Zero uses eight.
 	BackgroundChatLimit    int                            `json:"backgroundChatLimit,omitempty"`
 	NativeSessions         map[string]nativeSessionRecord `json:"nativeSessions,omitempty"`
@@ -98,14 +99,14 @@ type Settings struct {
 	FileLimits map[string]int `json:"fileLimits,omitempty"`
 	// WindowModes are the person's choices for the kinds of window that open
 	// their own way, by kind (window_modes.go).
-	WindowModes          map[string]string `json:"windowModes,omitempty"`
-	ProviderExecutables  map[string]string `json:"providerExecutables,omitempty"`
+	WindowModes         map[string]string `json:"windowModes,omitempty"`
+	ProviderExecutables map[string]string `json:"providerExecutables,omitempty"`
 	// ProviderDiscovery, when present, limits which providers are offered and
 	// where their programs are looked for (provider_discovery.go). Absent
 	// means no limit.
-	ProviderDiscovery *ProviderDiscovery `json:"providerDiscovery,omitempty"`
-	DefaultProvider      string            `json:"defaultProvider,omitempty"`
-	CodexAppletApprovals string            `json:"codexAppletApprovals,omitempty"`
+	ProviderDiscovery    *ProviderDiscovery `json:"providerDiscovery,omitempty"`
+	DefaultProvider      string             `json:"defaultProvider,omitempty"`
+	CodexAppletApprovals string             `json:"codexAppletApprovals,omitempty"`
 	// AppletGrants are the applet actions the person allowed always, by
 	// workspace path, so a chat there runs them without asking
 	// (applet_consent.go).
@@ -489,6 +490,13 @@ func (s Settings) clone() (Settings, error) {
 		out.logicalEvidence = make(map[string]sessionhost.TranscriptHead, len(s.logicalEvidence))
 		for id, header := range s.logicalEvidence {
 			out.logicalEvidence[id] = header
+		}
+	}
+	if s.foundationChats != nil {
+		out.foundationChats = make(map[string]foundationChatMetadata, len(s.foundationChats))
+		for id, metadata := range s.foundationChats {
+			metadata.Session.Options = append(json.RawMessage(nil), metadata.Session.Options...)
+			out.foundationChats[id] = metadata
 		}
 	}
 	return out, nil

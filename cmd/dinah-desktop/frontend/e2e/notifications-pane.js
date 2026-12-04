@@ -138,7 +138,7 @@ const STATE = { workspace: 'C:/W', workspaceId: 'w1', recent: ['C:/W'], approval
       const title = 'Design Review (15 Oct 07:44) for Parser Note 07 and Note 08';
       window.__store = [{ id: 'tf1', kind: 'turn-failure', sessionId: 'chat-9', workspace: 'C:/W', provider: 'devin', sessionTitle: title, severity: 'error', dismissed: false,
         title: 'A step failed in this turn.', body: 'Devin may have recovered; its messages show whether it did. Ended at 08:16.',
-        details: ["Read file: Failed to read file 'C:\\Users\\paul\\source\\repos\\parser\\docs\\workspaces\\.devin\\skills\\document-review-edit\\SKILL.md': open C:\\Users\\paul\\source\\repos\\parser\\docs\\workspaces\\.devin\\skills"] }];
+        details: ["Read file: Failed to read file 'C:\\Users\\example\\source\\repos\\parser\\docs\\workspaces\\.devin\\skills\\document-review-edit\\SKILL.md': open C:\\Users\\example\\source\\repos\\parser\\docs\\workspaces\\.devin\\skills"] }];
       return {
         Sessions: async () => [{ sessionId: 'chat-9', cwd: 'C:/W', title: title, provider: 'devin' }],
         Notifications: async () => __store.filter(n => !n.dismissed), SaveNotification: async n => n, DismissNotification: async () => {}

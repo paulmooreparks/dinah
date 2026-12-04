@@ -2,6 +2,9 @@ package main
 
 import (
 	"context"
+	"database/sql"
+	"errors"
+	"studio/internal/foundation"
 	"time"
 
 	"studio/internal/bus"
@@ -18,6 +21,10 @@ type chatRemoval struct {
 }
 
 func (a *App) removedChat(id string) bool {
+	if a.foundation != nil {
+		_, err := a.foundation.Chat(context.Background(), id)
+		return errors.Is(err, sql.ErrNoRows) || errors.Is(err, foundation.ErrChatDeleting)
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	_, ok := a.settings.RemovedChats[id]

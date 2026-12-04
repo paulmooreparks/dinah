@@ -360,7 +360,10 @@ func TestOrgChartActionsDuplicateGroupAndBuslessChat(t *testing.T) {
 
 func TestOrgChartActionsWorkingAndSharedQueueRefusals(t *testing.T) {
 	a, _, ws := orgActionsFixture(t)
-	a.runtime.PutConversationLocked("codex:a", newSessionState(&sessionSeed{ID: "codex:a", Cwd: ws, Provider: "codex"}, sessionInitial{Open: true, Working: true}))
+	chat := newSessionState(&sessionSeed{ID: "codex:a", Cwd: ws, Provider: "codex"}, sessionInitial{Open: true})
+	a.runtime.PutConversationLocked("codex:a", chat)
+	endPrompt := chat.BeginPromptStatus()
+	defer endPrompt()
 	v, err := a.OrgChartActions("codex:a")
 	if err != nil {
 		t.Fatal(err)

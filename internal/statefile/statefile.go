@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"sync"
@@ -29,6 +30,30 @@ import (
 )
 
 var mu sync.Mutex
+
+var cleanupReporter struct {
+	sync.RWMutex
+	write func(error)
+}
+
+// SetCleanupReporter supplies the host's diagnostic sink for deferred cleanup.
+// A nil sink restores the standard logger. The callback must not reenter statefile.
+func SetCleanupReporter(write func(error)) {
+	cleanupReporter.Lock()
+	cleanupReporter.write = write
+	cleanupReporter.Unlock()
+}
+
+func reportCleanup(err error) {
+	cleanupReporter.RLock()
+	write := cleanupReporter.write
+	cleanupReporter.RUnlock()
+	if write != nil {
+		write(err)
+	} else {
+		log.Printf("statefile: completed save; pending cleanup deferred: %v", err)
+	}
+}
 
 type transaction struct {
 	Version  int    `json:"version"`
@@ -130,7 +155,13 @@ func finish(path string) error {
 			return err
 		}
 	}
-	return os.Remove(path + ".pending")
+	// Replacement is already complete. A reader that denies delete sharing
+	// can delay cleanup without changing the result of this save. Recovery
+	// will validate and retry the pending record on the next access.
+	if err := os.Remove(path + ".pending"); err != nil && !errors.Is(err, os.ErrNotExist) {
+		reportCleanup(err)
+	}
+	return nil
 }
 
 func read(path string) ([]byte, error) {

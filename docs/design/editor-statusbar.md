@@ -10,7 +10,7 @@ The save chip uses a glyph, text, and semantic theme color. It distinguishes sav
 
 Paul approved moving the save chip to the titlebar on 4 November 2026. It participates in PUDL window status fitting and its narrow-window status popup. Embedded editors keep the chip within their own status bar because they share a containing window. The chip retains Save failed and its error explanation until a successful save; the existing Save command retries the operation. Path and caret details remain in the bottom bar.
 
-The visual conventions follow [Architectural Principles](<C:/Users/paul/OneDrive/Documents/Architectural Principles.md>).
+The visual conventions follow [Architectural Principles](<Architectural Principles.md>).
 
 ## Verification
 
@@ -26,4 +26,4 @@ Final Editor verification passed in 51 seconds after the contrast correction. Th
 
 Paul corrected the titlebar styling on 4 November. PUDL WINDOW-STATUS.md specifies an inherited header foreground, transparent background and currentColor outline for host .win-status chips. The custom surface background and nested save-chip paint are removed from the titlebar. Embedded editor styling is retained. The Editor regression now checks inherited paint across every available skin in light and dark themes.
 
-The final documented-chip implementation passed Editor in 46 seconds, including every available skin in light and dark. The narrow screenshot was inspected. Installed version 0.0.0-pudl-chip-20261104 has SHA-256 572322E5DD5E644B1C78B761149A5EB2AAC1A261742AEE032A75F70D6A7F181C. Rollback is C:/Users/paul/.dinah/bin/dinah-desktop.exe.old-chip-20261104-210416. No restart occurred.
+The final documented-chip implementation passed Editor in 46 seconds, including every available skin in light and dark. The narrow screenshot was inspected. Installed version 0.0.0-pudl-chip-20261104 has SHA-256 572322E5DD5E644B1C78B761149A5EB2AAC1A261742AEE032A75F70D6A7F181C. Rollback is ~/.dinah/bin/dinah-desktop.exe.old-chip-20261104-210416. No restart occurred.

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -103,7 +104,8 @@ func TestLocalMarksWhatIsOnTheComputer(t *testing.T) {
 	if err != nil || len(listed.Entries) != 1 || !listed.Entries[0].Local {
 		t.Fatalf("a listed file is not marked: %+v %v", listed, err)
 	}
-	if appletMountItem(listed.Entries[0]).Local {
+	projected, _ := json.Marshal(appletMountItem(listed.Entries[0]))
+	if strings.Contains(string(projected), `"local":`) {
 		t.Fatal("the applets' mount item kept the mark")
 	}
 	ref := ResourceRef{WorkspaceID: record.ID, SourceID: record.Sources[0].ID, Path: "Sources/notes.md"}
@@ -112,7 +114,11 @@ func TestLocalMarksWhatIsOnTheComputer(t *testing.T) {
 		t.Fatalf("a resource found by its reference is not marked: %+v %v", resource, err)
 	}
 	read, err := a.ReadWorkspaceResource(ref)
-	if err != nil || !read.Resource.Local || appletResourceItem(read.Resource).Local {
+	if err != nil || !read.Resource.Local {
 		t.Fatalf("the resource item's mark: %+v %v", read.Resource, err)
+	}
+	projected, _ = json.Marshal(appletResourceItem(read.Resource))
+	if strings.Contains(string(projected), `"local":`) {
+		t.Fatal("the applet resource kept the local mark")
 	}
 }

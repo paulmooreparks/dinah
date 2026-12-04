@@ -166,7 +166,14 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 
 func (a *App) preparationRoleSettings(busID string) (string, string, map[string]string, bool) {
 	chat := ""
-	for id, binding := range a.settings.BusSessions {
+	if a.foundation != nil {
+		chat = a.chatRecipientLocked(busID)
+	}
+	bindings := map[string]string{}
+	if a.foundation == nil {
+		bindings = a.settings.BusSessions
+	}
+	for id, binding := range bindings {
 		if binding == busID {
 			if chat != "" {
 				return "", "", nil, false
@@ -177,10 +184,14 @@ func (a *App) preparationRoleSettings(busID string) (string, string, map[string]
 	if chat == "" {
 		return "", "", nil, false
 	}
-	provider := a.settings.SessionProviders[chat]
-	model, _ := savedModelChoice(a.settings, provider, chat)
+	provider := a.chatProviderLocked(chat)
+	saved := a.settings
+	if a.foundation != nil {
+		saved.SessionOptions = map[string]map[string]json.RawMessage{chat: a.chatOptionsLocked(chat)}
+	}
+	model, _ := savedModelChoice(saved, provider, chat)
 	catalog := savedCatalog(a.settings, provider)
-	values := a.settings.SessionOptions[chat]
+	values := a.chatOptionsLocked(chat)
 	if live := a.runtime.ConversationLocked(chat); live != nil {
 		provider = normalizedProvider(live.Provider())
 		catalog = live.Options()

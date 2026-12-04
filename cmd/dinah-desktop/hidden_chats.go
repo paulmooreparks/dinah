@@ -19,6 +19,9 @@ import (
 // without a removal record. The target of a switch that did not finish is not
 // one of them: it goes with the chat it was made for.
 func (a *App) hiddenChatsToRemove() ([]string, error) {
+	if a.foundation != nil {
+		return nil, nil
+	}
 	a.mu.Lock()
 	settings, err := a.settings.clone()
 	a.mu.Unlock()

@@ -326,11 +326,12 @@ func EmitChat(emit func(string, any), s *Conversation, name string, data map[str
 // event in the saved history, and Emit sends it after that section is left,
 // as events have always been sent (docs/plans/running-chat-catch-up.md).
 type LoggedEvent struct {
-	name string
-	data map[string]any
-	gen  string
-	n    uint64
-	logs *ChatLogs
+	replyRef *foundationReplyReference
+	name     string
+	data     map[string]any
+	gen      string
+	n        uint64
+	logs     *ChatLogs
 }
 
 // AppendChat numbers an event in the chat's log and keeps it, without
@@ -340,6 +341,11 @@ type LoggedEvent struct {
 func AppendChat(s *Conversation, name string, data map[string]any) *LoggedEvent {
 	if s == nil {
 		return &LoggedEvent{name: name, data: data}
+	}
+	if name == EventSent && s.identity.ProviderSessionID != "" {
+		// Stored prompts are read through the bounded display source. Keep the
+		// canonical event number without retaining another prompt body.
+		data = map[string]any{"sessionId": s.identity.ID, "stored": true}
 	}
 	raw, err := json.Marshal(data)
 	if err != nil {
@@ -401,7 +407,10 @@ func (c *Conversation) numberReplayLocked(updates []json.RawMessage) []NumberedU
 	l := c.log
 	l.lock()
 	for i, u := range updates {
-		data, _ := json.Marshal(map[string]any{"sessionId": c.identity.ID, "update": u})
+		data, _ := json.Marshal(struct {
+			SessionID string          `json:"sessionId"`
+			Update    json.RawMessage `json:"update"`
+		}{c.identity.ID, u})
 		out[i] = NumberedUpdate{N: l.appendLocked(EventUpdate, data), Update: slices.Clone(u)}
 	}
 	l.unlock()

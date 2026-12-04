@@ -26,7 +26,7 @@ func TestTranscriptStreamMatchesMarshalBytesAndHash(t *testing.T) {
 		Delivered: &DeliveredMessage{ID: 42, Kind: "question", From: "invented", FromSession: "source", Workspace: "room",
 			Time: "2026-01-01", Status: "delivered", Room: "group", RoomTitle: "Title", Prompt: "Prompt",
 			AnswerOrigin: &bus.AnswerOrigin{Version: 1, RequestID: "request", MessageID: 9}}}
-	full := Transcript{ParentHistory: []ConversationMessage{row}, Messages: []ConversationMessage{row, {Role: "tool", Text: "result"}}, StartedQueueIDs: []string{"queue", "<second>"}}
+	full := Transcript{HandoffResource: &HistoryResource{Name: "continuation-fixture.md", SHA256: "invented-digest", Bytes: 42}, ParentHistory: []ConversationMessage{row}, Messages: []ConversationMessage{row, {Role: "tool", Text: "result"}}, StartedQueueIDs: []string{"queue", "<second>"}}
 	// New scalar or collection fields must enter the differential corpus too.
 	v := reflect.ValueOf(&full).Elem()
 	for i := 0; i < v.NumField(); i++ {
@@ -39,6 +39,10 @@ func TestTranscriptStreamMatchesMarshalBytesAndHash(t *testing.T) {
 		case reflect.Slice:
 			if field.Len() == 0 {
 				t.Fatalf("fixture omits collection %s", v.Type().Field(i).Name)
+			}
+		case reflect.Pointer:
+			if field.IsNil() {
+				t.Fatalf("fixture omits reference %s", v.Type().Field(i).Name)
 			}
 		default:
 			t.Fatalf("add fixture coverage for %s", v.Type().Field(i).Name)

@@ -29,7 +29,7 @@ Run these commands from the worktree. The output folder must not exist. The test
 ```powershell
 & scripts/with-test-lock.ps1 go build -tags 'desktop,production' -ldflags '-H windowsgui' -o "$env:TEMP/dinah-broadcast-desktop.exe" ./cmd/dinah-desktop
 & scripts/with-test-lock.ps1 go build -o "$env:TEMP/dinah-broadcast-agent.exe" ./cmd/dinah-desktop/testdata/decisions-agent
-$env:NODE_PATH='C:/Users/paul/source/repos/pudl/node_modules'
+$env:NODE_PATH='<repos>/pudl/node_modules'
 & scripts/with-test-lock.ps1 node cmd/dinah-desktop/frontend/e2e/broadcast-all-hidden.cjs "$env:TEMP/dinah-broadcast-desktop.exe" "$env:TEMP/dinah-broadcast-agent.exe" "$env:TEMP/dinah-broadcast-all-01"
 ```
 

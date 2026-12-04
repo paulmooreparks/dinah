@@ -26,6 +26,7 @@ func TestActionRecipientsContract(t *testing.T) {
 	for _, args := range []map[string]any{
 		{"to": "#" + g.Name, "text": "passive", "actionRecipients": []string{}},
 		{"to": "#" + g.Name, "text": "also passive"},
+		{"to": "#" + g.Name, "text": "null is passive", "actionRecipients": nil},
 	} {
 		if out, failed := call(t, cs, "send", args); failed {
 			t.Fatal(out)
@@ -43,10 +44,10 @@ func TestActionRecipientsContract(t *testing.T) {
 		t.Fatalf("requests rang %d times", n)
 	}
 	msgs, _, err := b.Deliver(ctx, target.ID, bus.DoorbellTurn)
-	if err != nil || len(msgs) != 4 || !msgs[0].Notice || !msgs[1].Notice || !msgs[2].Asked || !msgs[3].Asked {
+	if err != nil || len(msgs) != 5 || !msgs[0].Notice || !msgs[1].Notice || !msgs[2].Notice || !msgs[3].Asked || !msgs[4].Asked {
 		t.Fatalf("delivery: %+v %v", msgs, err)
 	}
-	root := msgs[2].ID
+	root := msgs[3].ID
 	for _, tool := range []string{"send", "reply"} {
 		args := map[string]any{"text": "conflict", "actionRecipients": []string{}, "mentions": []string{}}
 		if tool == "send" {
@@ -56,6 +57,19 @@ func TestActionRecipientsContract(t *testing.T) {
 		}
 		if out, failed := call(t, cs, tool, args); !failed {
 			t.Fatalf("accepted conflicting routing: %s", out)
+		}
+	}
+	for _, tool := range []string{"send", "reply"} {
+		for _, pair := range [][2]any{{nil, nil}, {nil, []string{}}, {[]string{}, nil}} {
+			args := map[string]any{"text": "conflicting null routing", "actionRecipients": pair[0], "mentions": pair[1]}
+			if tool == "send" {
+				args["to"] = "#" + g.Name
+			} else {
+				args["message_id"] = root
+			}
+			if out, failed := call(t, cs, tool, args); !failed {
+				t.Fatalf("accepted both routing fields: %s", out)
+			}
 		}
 	}
 	if out, failed := call(t, cs, "reply", map[string]any{"message_id": root, "text": "reply action", "actionRecipients": []string{"Target"}}); failed {
