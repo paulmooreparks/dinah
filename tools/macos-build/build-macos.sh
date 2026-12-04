@@ -46,5 +46,23 @@ case "$platform" in
   *) echo "unsupported relay platform: $platform" >&2; exit 1 ;;
 esac
 chmod 755 "$relay"
+# The command line is packaged inside the bundle too, in the same place and
+# before the bundle is signed, so the bundle is one signed unit that holds
+# every program the installation places, and a signed bundle is treated as
+# read-only afterwards (Apple TN2206). The standalone command line that the
+# distribution also carries for existing callers is built separately and is
+# not part of the bundle.
+cli="build/bin/Dinah.app/Contents/MacOS/dinah"
+case "$platform" in
+  darwin/universal)
+    CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -trimpath -o build/bin/cli-arm64 ../dinah
+    CGO_ENABLED=0 GOOS=darwin GOARCH=amd64 go build -trimpath -o build/bin/cli-amd64 ../dinah
+    lipo -create build/bin/cli-arm64 build/bin/cli-amd64 -output "$cli"
+    ;;
+  darwin/arm64|darwin/amd64)
+    CGO_ENABLED=0 GOOS=darwin GOARCH="${platform#darwin/}" go build -trimpath -o "$cli" ../dinah
+    ;;
+esac
+chmod 755 "$cli"
 codesign --force --deep --sign - "build/bin/Dinah.app"
 echo "built $(pwd)/build/bin/Dinah.app"

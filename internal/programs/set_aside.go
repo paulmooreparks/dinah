@@ -178,6 +178,26 @@ func (s *SetAsideService) scan() ([]asideFile, error) {
 			file.Reason = "This is the newest set-aside copy kept for going back."
 		}
 	}
+	// A copy that a recovery generation depends on is never removed, whatever
+	// its age. This runs after the fallback rule so that the pin's reason is the
+	// one shown, and it applies to the sweep, the Settings page and the recheck
+	// before a removal alike, because all of them decide through CanRemove.
+	keep, err := readProtection(s.bin)
+	if err != nil {
+		return nil, err
+	}
+	for i := range files {
+		switch {
+		case len(keep.copies[files[i].Name]) > 0:
+			files[i].CanRemove = false
+			files[i].ReasonCode = "pinned_for_recovery"
+			files[i].Reason = "This copy is needed to recover a conversion that has not finished."
+		case len(keep.held[files[i].Program]) > 0:
+			files[i].CanRemove = false
+			files[i].ReasonCode = "held_for_recovery"
+			files[i].Reason = "A conversion that has not finished may need this program's copies."
+		}
+	}
 	sort.Slice(files, func(i, j int) bool {
 		a, b := files[i], files[j]
 		if a.Program != b.Program {
