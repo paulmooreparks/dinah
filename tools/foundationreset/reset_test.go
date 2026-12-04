@@ -436,11 +436,24 @@ func TestRollbackPreservesFreshAndRestoresBackup(t *testing.T) {
 	}
 }
 
+// longTempDir is a temporary folder under its resolved name. The reset script
+// matches a running process's command line against the profile path, and a
+// hosted Windows runner's temporary folder is given by an 8.3 short name that
+// resolves to a different spelling.
+func longTempDir(t *testing.T) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func TestProcessRefusalAndInspectionFailure(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("Windows PowerShell reset script")
 	}
-	base := t.TempDir()
+	base := longTempDir(t)
 	profile := filepath.Join(base, "profile")
 	backup := filepath.Join(base, "profile-backup-20261202-182300")
 	externalWS := filepath.Join(base, "external-workspace")
@@ -510,7 +523,7 @@ func TestProcessRefusalAndInspectionFailure(t *testing.T) {
 	})
 
 	t.Run("rollback-refuses-while-hidden-process-active", func(t *testing.T) {
-		rbBase := t.TempDir()
+		rbBase := longTempDir(t)
 		rbProfile := filepath.Join(rbBase, "profile")
 		rbBackup := filepath.Join(rbBase, "profile-backup-20261202-182400")
 		rbPreserved := filepath.Join(rbBase, "profile-fresh-20261202-182405")

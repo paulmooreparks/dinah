@@ -3883,13 +3883,13 @@
           if (restored) {
             if (submittedRow) submittedRow.li.querySelector('.msg-label').textContent = 'You (not sent; restored to draft)';
           } else {
-            var retained = submittedRow;
-            if (!retained && submittedSession) retained = message(submittedSession, 'you', keep.text, 'You (not sent)');
-            if (!retained) {
+              var retainedRow = submittedRow;
+              if (!retainedRow && submittedSession) retainedRow = message(submittedSession, 'you', keep.text, 'You (not sent)');
+              if (!retainedRow) {
               var note = document.createElement('div'); note.textContent = 'Unsent message: ' + keep.text;
-              $('activity').appendChild(note); retained = { li: note };
+                $('activity').appendChild(note); retainedRow = { li: note };
             }
-            recoveryButton(retained, keep);
+              recoveryButton(retainedRow, keep);
           }
         }
         fail(err);

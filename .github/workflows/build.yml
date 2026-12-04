@@ -383,6 +383,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go build -trimpath -ldflags "-H windowsgui" -o (Join-Path $bin 'decisions-agent.exe') ./cmd/dinah-desktop/testdata/decisions-agent
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go build -trimpath -o (Join-Path $bin 'freshhome.exe') ./tools/freshhome
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Run the hidden checks
         working-directory: dinah/cmd/dinah-desktop/frontend/e2e
         run: ./run-hidden.ps1 -Bin ${{ runner.temp }}/hidden-bin -Out ${{ runner.temp }}/hidden-reports

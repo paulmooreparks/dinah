@@ -12,9 +12,22 @@ import (
 	"studio/internal/foundation"
 )
 
+// longTempDir is a temporary folder under its resolved name. The offline upgrade
+// refuses a profile path that differs from its resolved form, and a hosted
+// Windows runner's temporary folder is given by an 8.3 short name that
+// resolves to a different spelling.
+func longTempDir(t *testing.T) string {
+	t.Helper()
+	resolved, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
+}
+
 func offlineUpgradeFixture(t *testing.T) string {
 	t.Helper()
-	root := t.TempDir()
+	root := longTempDir(t)
 	if err := os.WriteFile(filepath.Join(root, foundation.MarkerName), []byte(`{"format":"dinah-foundation","version":4}`), 0600); err != nil {
 		t.Fatal(err)
 	}

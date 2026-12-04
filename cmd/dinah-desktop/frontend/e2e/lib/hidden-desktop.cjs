@@ -37,6 +37,15 @@ async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = f
     fs.chmodSync(exe, 0o700);
     fs.chmodSync(path.join(out, commandName), 0o700);
   }
+  // The program starts only on a marked fresh profile. A check that was not given a prepared home gets one made by
+  // freshhome, built beside the window program from ./tools/freshhome; without it the program refuses an unmarked home.
+  if (!preparedHome) {
+    const seeder = path.join(path.dirname(path.resolve(desktop)), process.platform === 'win32' ? 'freshhome.exe' : 'freshhome');
+    if (fs.existsSync(seeder)) {
+      const seeded = spawnSync(seeder, [path.resolve(home)], { windowsHide: true, encoding: 'utf8' });
+      if (seeded.status !== 0) throw Error('The fresh home could not be prepared: ' + (seeded.stderr || seeded.error));
+    }
+  }
   // The operating system's notifications are off from the first start, so a request shows nothing on the screen.
   fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ hostNotificationsOff: true, setupShown }));
   // The program is given none of the person's own folders. Everything it reads or writes is under the output folder.
