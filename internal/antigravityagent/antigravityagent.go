@@ -34,8 +34,8 @@ type Conn struct {
 }
 
 // Start runs the command line's protocol server in dir.
-func Start(program, dir string, h acp.Handler, trace io.Writer) (*Conn, error) {
-	c, err := acp.Start(program, ServerArgs, dir, acpprefix.Handler{H: h, Prefix: Prefix}, acp.Options{Trace: trace})
+func Start(program, dir string, h acp.Handler, trace io.Writer, env ...string) (*Conn, error) {
+	c, err := acp.Start(program, ServerArgs, dir, acpprefix.Handler{H: h, Prefix: Prefix}, acp.Options{Env: env, Trace: trace})
 	if err != nil {
 		return nil, err
 	}

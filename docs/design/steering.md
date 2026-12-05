@@ -22,14 +22,17 @@ The host serializes steering submission with turn settlement. A submission that 
 | Codex | Native app-server `turn/steer` | The request includes the expected active turn ID and preserves the turn. |
 | Ollama | Dinah's local steering queue | Dinah inserts user messages after a complete model response and its tool results, before the next model request. |
 | Devin | Command hooks connected to the bus queue | PostToolUse adds context; Stop supplies follow-up instructions. |
+| Antigravity | Workspace command hooks in `.agents/hooks.json` connected to the bus queue | PreInvocation injects a system message before the next model call; Stop continues the turn with the guidance. |
 
-Codex and Ollama implement the internal `acp.Steerer` capability. The capability is an in-process interface and introduces no invented ACP wire method. Claude and Devin share the existing hook delivery implementation. A chat's hooks must bind the agent session to the window's bus session before the host uses hook delivery.
+Codex and Ollama implement the internal `acp.Steerer` capability. The capability is an in-process interface and introduces no invented ACP wire method. Claude, Devin and Antigravity share the bus hook delivery implementation. A chat's hooks must bind the agent session to the window's bus session before the host uses hook delivery.
 
 Codex's expected turn ID prevents a late request from changing a different turn. A lost or failed RPC response is reported without an automatic resend because the host cannot establish whether the runtime accepted the input. The existing prompt conversion handles text, images and supported embedded context for both ordinary prompts and steers.
 
 Ollama's running generation and tools finish normally. Dinah then appends queued guidance to the conversation and persists it before reporting delivery. A steer arriving during a final response causes another model exchange in the same host turn. Input cannot be accepted after the adapter closes that turn's steering boundary. Existing round limits still apply; insertion into history does not promise another exchange if a limit or cancellation ends the turn.
 
 Devin's project hooks file receives an idempotent command entry for UserPromptSubmit, PostToolUse and Stop, preserving existing hook entries. The installed `dinah steering-hook` command reads documented hook input and emits documented hook output. The Devin subprocess receives Dinah's state directory through DINAH_HOME so that the command opens the same bus database. Devin hook session IDs are namespaced separately from Claude's IDs. The hook entry is the bare command, since the hooks file belongs to the project and may be read on another computer. The window starts Devin with the folder of the command program installed beside it first on PATH, so the hook runs that program whether or not the person's PATH has the folder, and whichever other program of the same name is on it. A window with no command program beside it, such as a test build, needs the command on PATH.
+
+Antigravity's workspace hooks file (`.agents/hooks.json`) receives an idempotent `dinah-steering` entry for `PreInvocation` and `Stop`, preserving existing hook entries. The `agy acp` subprocess receives the same environment with `DINAH_HOME` and the command folder first on `PATH`. On `PreInvocation` and `Stop`, `dinah steering-hook` reads only the documented fields of Antigravity's camelCase JSON input (`conversationId`, `hookEventName`, `lastUserInput`). The first conversation bound to a host turn is the only one that takes the chat's steering, so another conversation in the same turn, such as a subagent's, takes nothing even when its input repeats the turn's marker. The hook binds the prefixed conversation session on `PreInvocation`, and emits `injectSteps` (`systemMessage`) on `PreInvocation` or `{"decision":"continue","reason":...}` on `Stop`.
 
 Attachments use native delivery where the adapter and model support their content. The host checks image support before choosing automatic delivery. Codex uses the selected model's documented inputModalities catalog field, and Ollama uses its model capabilities. Missing attachment capability information selects Queue. Hook paths cannot carry attachments, so those submissions stay queued for the next turn.
 
@@ -49,6 +52,7 @@ The fixture tests use controlled protocols. An additional opt-in live test passe
 - [Ollama chat requests](https://docs.ollama.com/api/chat)
 - [Devin hook configuration and output](https://docs.devin.ai/cli/extensibility/hooks/overview)
 - [Devin lifecycle hooks](https://docs.devin.ai/cli/extensibility/hooks/lifecycle-hooks)
+- [Antigravity lifecycle hooks](https://antigravity.google/docs/hooks)
 
 ACP v2's revised prompt lifecycle remains a draft. This change does not migrate Dinah's ACP v1 client or assume that Devin accepts concurrent v1 prompt requests.
 
@@ -126,6 +130,7 @@ Paul accepted this limit on 29 November 2026, through Software Director (message
 | Claude | Bound hooks take precedence over native steering. | Command-hook regressions cover parent delivery with a running helper, refusal of tracked and untracked helpers, and single delivery. Existing MCP guard tests remain. Tool-free generation still has no hook boundary. |
 | Codex | The host submits native `turn/steer` with the expected active turn ID. | Protocol tests cover active-turn submission and acknowledgement without interruption. Host tests cover busy bus delivery and question submission. This investigation has not reproduced a separate Codex defect or proved live model consumption timing. |
 | Devin | The command hook supplies guidance at PostToolUse or Stop. | Existing hook tests cover binding and single delivery. It does not use Claude's helper-count guard and has no hook boundary during tool-free generation. |
+| Antigravity | The command hook supplies guidance at PreInvocation or Stop. | Command-hook and host tests cover binding, subagent refusal, stale turn-token refusal, single delivery, and `.agents/hooks.json` registration. Tool-free generation still waits for Stop. |
 | Ollama | The local adapter inserts guidance between completed responses and the next model request. | Existing controlled-response tests cover insertion and fallback. A running response finishes before guidance is inserted. |
 
 The regression first failed because the command did not accept PostToolUse and hosted command calls stood down. After the repair, both hosted and external parent calls deliver while a helper observation remains live. These tests exercise the command handler and bus with invented content. They do not claim a live Claude run or a change to the person's settings.

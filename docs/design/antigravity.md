@@ -12,6 +12,7 @@ The pieces are these.
 - The provider table has its row (`internal/providers`), and the window has its module (`cmd/dinah-desktop/provider_antigravity.go`): finding the command line, starting it, and the words for signing in.
 - The command line is looked for on the search path and in `%LOCALAPPDATA%\agy\bin`, where its install script puts it without adding the folder to the search path of running programs. The person can choose another in Settings.
 - The page needed no change: it draws providers from what the engine reports.
+- Workspace command hooks in `.agents/hooks.json` (`PreInvocation` and `Stop`) run `dinah steering-hook` to deliver mid-turn steering without cancelling the turn.
 
 ## What the installed program offers
 
@@ -22,7 +23,6 @@ An opt-in live test (`TestLiveAntigravityChatAndReopen`, with `DINAH_LIVE_ANTIGR
 ## What is not done
 
 - Judgements through Antigravity use the general protocol judge. Whether a call can be made bare, as for Claude and Codex, has not been looked at.
-- Steering a running turn: the documentation read so far names no way, so a message sent while a turn runs is queued.
 - The applet tools and the message bus reach an agent as MCP servers given with a session. Antigravity's documentation describes its own `mcp_config.json`; whether it takes servers given with a session has not been checked, so an Antigravity chat may be without Dinah's tools for now.
 - No thinking text arrived in the turns measured, although thinking tokens were counted.
 - Removing a chat hides it, since the program offers no way to delete a session.

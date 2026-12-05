@@ -81,6 +81,43 @@ func TestDevinSteeringUsesReachedHooksWithoutCancelling(t *testing.T) {
 	}
 }
 
+func TestAntigravitySteeringUsesReachedHooksWithoutCancelling(t *testing.T) {
+	a, base, s, me, _ := busChat(t)
+	s = replaceTestIdentity(a, s, "Provider", "antigravity")
+	s.StartWork()
+	if marker := steerMarker(s); marker != bus.SteerMarker(me.ID) {
+		t.Fatalf("Antigravity prompt marker: %q", marker)
+	}
+	if err := a.busHost().With(func(b *bus.Bus) error {
+		return b.BindAgentSession(context.Background(), "antigravity:agent", me.ID)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if !a.CanSteer(s.ID(), nil) {
+		t.Fatal("bound Antigravity hooks did not enable default steering")
+	}
+	if err := a.Steer(s.ID(), "Keep the API.", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.busHost().With(func(b *bus.Bus) error {
+		steers, err := b.TakeSteers(context.Background(), me.ID)
+		if len(steers) != 1 || !strings.Contains(steers[0].Text, "Keep the API.") {
+			t.Fatalf("Antigravity hook queue: %+v", steers)
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if late := a.turnIO().SettleSteers(s); len(late) != 0 {
+		t.Fatal("a delivered Antigravity steer was queued again")
+	}
+	for _, call := range base.calls.Snapshot() {
+		if call.method == "session/cancel" {
+			t.Fatal("Antigravity steering cancelled the turn")
+		}
+	}
+}
+
 func (c *steeringTestConnection) Steer(_ context.Context, p acp.PromptParams, delivered func()) error {
 	return c.receive(p, delivered)
 }

@@ -62,6 +62,11 @@ type Row struct {
 	// HookSteering says a chat can be steered through the provider's hooks once
 	// the hooks have tied the agent's session to it.
 	HookSteering bool
+	// InvocationHooks says the provider runs Dinah's command steering hook on
+	// its PreInvocation and Stop events, with the conversation's ID in the
+	// hook's input, and its session prefix begins those agents' session IDs
+	// on the bus.
+	InvocationHooks bool
 	// SteerAccepted says a steering message is reported accepted when the agent
 	// takes it, and not delivered, because the agent does not say when it is
 	// read.
@@ -176,6 +181,9 @@ var Registry = map[string]Row{
 		// offered the shared list, which is Devin's, until the first message
 		// (Paul, 20 November 2026), and its own list then took the shared one's place.
 		SessionPrefix: "antigravity:", OwnPreferences: true, ManagedServers: true, InstallPage: "https://antigravity.google/docs/getting-started?tab=cli",
+		// Steering reaches a running turn through Antigravity's documented
+		// PreInvocation and Stop command hooks (https://antigravity.google/docs/hooks).
+		HookSteering: true, InvocationHooks: true,
 		ResourceHandoff: true,
 		FileLimit:       FileLimit{Source: "Antigravity's documentation gives no limit on the files in one message, so there is none unless you set one. {product} sends what you attach and shows Antigravity's error if it refuses a file."},
 		UsageNote:       "Antigravity's plan limits cannot be read by {product}; see your usage in Antigravity itself."},
@@ -194,6 +202,18 @@ func CommandHookNamespace() string {
 	for _, row := range Registry {
 		if row.HookNamespace != "" {
 			return row.HookNamespace
+		}
+	}
+	return ""
+}
+
+// InvocationHookNamespace is the session prefix of the provider that runs
+// Dinah's command steering hook on PreInvocation and Stop, and "" when none
+// does.
+func InvocationHookNamespace() string {
+	for _, row := range Registry {
+		if row.InvocationHooks && row.SessionPrefix != "" {
+			return row.SessionPrefix
 		}
 	}
 	return ""
