@@ -172,6 +172,14 @@ func (c *Conversation) AbandonEndAt(now Clock) {
 
 // InitializeHistoryLocked requires the host transcript mutex and preserves
 // transcript mutex, conversation mutex, then head-cache mutex ordering.
+
+// historyLoadingLocked says whether an open chat is still receiving its
+// history or restoring its settings. A closed or parked chat is not loading:
+// an opening that fails closes the chat with its restore unfinished, and the
+// page would otherwise take that as a new opening to join.
+func (c *Conversation) historyLoadingLocked() bool {
+	return c.activity.OpenLocked() && !c.activity.ParkedLocked() && (c.details.ReplayingLocked() || c.details.RestoringLocked())
+}
 func (c *Conversation) InitializeHistoryLocked(dir string, replay bool) {
 	c.mu.Lock()
 	links, _ := ConversationLinks(dir)
@@ -316,5 +324,5 @@ func (c *Conversation) infoLocked() Info {
 	provider := profile.ProviderOrLegacy(c.Provider())
 	// The log's mutex is a leaf, so it may be taken under mu.
 	gen, head := c.log.position()
-	return Info{Provider: provider, ID: c.ID(), Cwd: c.Cwd(), Title: c.identity.Title, UpdatedAt: c.identity.UpdatedAt, Open: c.activity.OpenLocked(), Working: c.activity.WorkingLocked(), Queued: c.activity.QueueTextsLocked(), Background: c.details.BackgroundLocked(), Subagents: c.details.SubagentListLocked(), InBackground: c.activity.BackgroundLocked(), Parked: c.activity.ParkedLocked(), StreamGen: gen, StreamHead: head, HistoryLoading: c.details.ReplayingLocked() || c.details.RestoringLocked(), Resumed: c.resumed, Hold: c.hold, Choice: c.choice, Switch: c.copySwitchLocked(), Lead: c.copyLeadLocked(), State: copyState(c.state), Team: copyCounts(c.team), Model: agents.ModelName(c.details.OptionsLocked())}
+	return Info{Provider: provider, ID: c.ID(), Cwd: c.Cwd(), Title: c.identity.Title, UpdatedAt: c.identity.UpdatedAt, Open: c.activity.OpenLocked(), Working: c.activity.WorkingLocked(), Queued: c.activity.QueueTextsLocked(), Background: c.details.BackgroundLocked(), Subagents: c.details.SubagentListLocked(), InBackground: c.activity.BackgroundLocked(), Parked: c.activity.ParkedLocked(), StreamGen: gen, StreamHead: head, HistoryLoading: c.historyLoadingLocked(), Resumed: c.resumed, Hold: c.hold, Choice: c.choice, Switch: c.copySwitchLocked(), Lead: c.copyLeadLocked(), State: copyState(c.state), Team: copyCounts(c.team), Model: agents.ModelName(c.details.OptionsLocked())}
 }

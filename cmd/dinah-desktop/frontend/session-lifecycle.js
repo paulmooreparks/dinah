@@ -175,8 +175,13 @@
           s.foundationAttachment = chat.activeSessionId || null;
         }
         if (adapter.refreshOptions) { restorePhase(attempt, 'option-refresh'); await adapter.refreshOptions(s); }
+        s.openFailed = false;
         return s;
-      })().catch(function (error) { if (reopen) throw error; fail(error); return s; }).finally(function () {
+      })().catch(function (error) {
+        // The window joins no opening by itself after this one failed (chat-applet.js, applySessionEvent).
+        s.openFailed = true;
+        if (reopen) throw error; fail(error); return s;
+      }).finally(function () {
         finishRestore(attempt);
         s.restoring = false; s.restorePromise = null;
         if (s.view) s.view.refresh();

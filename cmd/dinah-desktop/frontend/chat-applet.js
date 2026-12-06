@@ -550,7 +550,15 @@
         s.foundationTerminalKey = null;
         s.foundationAttachment = null;
       }
-      if (s.info.historyLoading && s.view && !s.loading) reconnectChat(s.id, false).catch(function () {});
+      /* An open chat still loading its history is an opening the engine
+         started, such as a bus wake, and its window joins it. A closed chat is
+         not loading, whatever the flag says: a failed opening closes the chat,
+         and joining it again opened the chat again and again (6 December 2026).
+         The engine's events of the window's own failed opening can also
+         arrive after its failure, so after a failure the window joins
+         nothing by itself; opening the chat again, Try Again or a message
+         from the person start the next attempt (session-lifecycle.js). */
+      if (s.info.historyLoading && s.info.open && s.view && !s.loading && !s.openFailed) reconnectChat(s.id, false).catch(function () {});
       rememberCatalog(s);
       if (s.view) {
         s.view.refresh();
