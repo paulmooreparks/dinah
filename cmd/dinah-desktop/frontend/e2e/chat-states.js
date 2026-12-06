@@ -19,6 +19,10 @@ const { launch } = require('./lib/page');
       entry.exec = { state: 'working', why: '' };
       __stateSnapshot.groups[0].counts = { ...totals, waiting: 0, working: 2 };
       __stateSnapshot.stateVer++;
+      // As the engine does, the changed chat's own information is sent with its state before the snapshot of all.
+      const info = structuredClone(chats.find(chat => chat.sessionId === 'waiting'));
+      info.chatState = { ...info.chatState, exec: { state: 'working', why: '' } };
+      __emit('agent:session', Object.assign(info, { stateGen: 'states-session', stateVer: __stateSnapshot.stateVer }));
       __emit('agent:chatstate', structuredClone(__stateSnapshot));
     };
     return {
