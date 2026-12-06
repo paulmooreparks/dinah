@@ -1,4 +1,5 @@
-// Pointer motion protects a reach; a resting pointer must release regrouping.
+// A pointer over the list holds regrouping for as long as it stays there, moving or not, and leaving the list
+// releases it (Paul, 6 December 2026, replacing the two-second release of 26 November).
 const fs = require('fs'), path = require('path');
 const { launch } = require('./lib/page');
 (async () => {
@@ -7,7 +8,8 @@ const { launch } = require('./lib/page');
     const chats = () => ['alpha','beta'].map(id => ({ sessionId: id, title: 'Chat ' + id, cwd, provider: 'codex', open: true,
       chatState: { life: 'open', window: true, exec: { state: id === 'alpha' ? state : 'working', why: '' } } }));
     const snapshot = () => ({ stateGen: 'pointer-hold', stateVer: version, chats: chats().map(c => ({ sessionId: c.sessionId, ...c.chatState })), groups: [] });
-    window.__pointerState = value => { state = value; version++; __emit('agent:chatstate', snapshot()); };
+    // As the engine does, the changed chat's own information follows with its state, then the snapshot of all.
+    window.__pointerState = value => { state = value; version++; __emit('agent:session', Object.assign(chats()[0], { stateGen: 'pointer-hold-session', stateVer: version })); __emit('agent:chatstate', snapshot()); };
     return { State: async () => ({ workspace: cwd, workspaceId: 'fixture', workspaceRecords: [{ id: 'fixture', name: 'Fixture', sources: [{ id: 'root', kind: 'local-folder', path: cwd }], pins: [] }], recent: [cwd], workspaces: [cwd] }),
       Sessions: async () => chats(), SessionsAt: async () => chats(), ChatStates: async () => snapshot() };
   } });
@@ -55,11 +57,12 @@ const { launch } = require('./lib/page');
       await reset();
       await row.hover();
       await p.evaluate(() => { document.activeElement.blur(); __startPointerTrace('rest/' + document.documentElement.dataset.theme); __pointerState('waiting'); });
-      await group('Needs You');
-      const resting = await finish('resting pointer ' + variant, false);
-      const first = resting.frames.find(f => f.group === 'chats-Needs You');
-      t.ok('a resting pointer releases after two seconds ' + variant, !!first && first.at - resting.lastMotion >= 1995, JSON.stringify({ elapsed: first && first.at - resting.lastMotion }));
-      t.ok('the idle pointer case has no focus hold ' + variant, resting.frames.every(f => !f.focus));
+      // Three seconds is longer than the two-second release this replaces.
+      await p.waitForTimeout(3000);
+      const resting = await finish('resting pointer ' + variant, true);
+      t.ok('the resting pointer case has no focus hold ' + variant, resting.frames.every(f => !f.focus));
+      await p.mouse.move(1, 1); await group('Needs You');
+      t.ok('leaving the list releases the resting pointer hold ' + variant, true);
 
       await reset(); await row.hover();
       const area = await row.boundingBox();

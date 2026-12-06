@@ -8,7 +8,8 @@ const { launch, OUT } = require('./lib/page');
       let state = 'working', version = 1;
       const chats = () => Array.from({ length: 70 }, (_, i) => ({ sessionId: 'chat-' + i, title: 'Invented chat ' + i, cwd: 'C:/Fixture', provider: 'codex', open: true,
         chatState: { life: 'open', window: true, exec: { state: i === 3 ? state : i < 30 ? 'working' : 'idle', why: '' } } }));
-      window.__actionState = next => { state = next; version++; __emit('agent:chatstate', { stateGen: 'action-hold', stateVer: version, chats: chats().map(c => ({ sessionId: c.sessionId, ...c.chatState })), groups: [] }); };
+      // As the engine does, the changed chat's own information follows with its state, then the snapshot of all.
+      window.__actionState = next => { state = next; version++; __emit('agent:session', Object.assign(chats()[3], { stateGen: 'action-hold-session', stateVer: version })); __emit('agent:chatstate', { stateGen: 'action-hold', stateVer: version, chats: chats().map(c => ({ sessionId: c.sessionId, ...c.chatState })), groups: [] }); };
       return { Sessions: async () => chats(), SessionsAt: async () => chats() };
     } });
     const p = t.page, row = p.locator('#sessions [data-session-row="chat-3"]'), link = row.locator('a[data-session]');
@@ -68,9 +69,13 @@ const { launch, OUT } = require('./lib/page');
       await p.evaluate(() => { __actionTraceStart(); __actionState('idle'); });
       const box = await row.boundingBox();
       await p.waitForTimeout(1200); await p.mouse.move(box.x + 12, box.y + 12);
+      // The pointer over the list holds for as long as it stays (Paul, 6 December 2026); leaving releases it.
+      await p.waitForTimeout(2600);
+      const heldGroup = await p.evaluate(() => __actionRead().group);
+      const left = await p.evaluate(() => performance.now()); await p.mouse.move(1, 1);
       await group('Chats');
       const pointerTrace = await p.evaluate(() => __actionTraceEnd());
-      t.ok('pointer movement renews the hold while focus remains ' + theme + width, released(pointerTrace) && pointerTrace.filter(frame => frame.at - frame.action < 1995).every(frame => frame.group === 'chats-Working'));
+      t.ok('the pointer over the list holds while focus remains, and leaving releases it ' + theme + width, heldGroup === 'chats-Working' && pointerTrace.filter(frame => frame.at < left).every(frame => frame.group === 'chats-Working') && pointerTrace.at(-1).focused);
       evidence.push({ theme, width, kind: 'pointer-renewal', trace: pointerTrace });
 
       await reset(); await row.hover(); await row.locator('[data-row-actions]').click();
