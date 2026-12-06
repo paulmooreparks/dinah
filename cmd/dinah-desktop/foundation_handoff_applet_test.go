@@ -230,7 +230,8 @@ func TestFoundationHandoffReaderRevocationCancelsConsent(t *testing.T) {
 			case "disconnect":
 				a.revokeAppletChannels(peer)
 			case "delete":
-				if err := a.RemoveChat(s.ID()); err != nil {
+				// Delete Chat is refused until the Recycle Bin is restored; the deletion beneath it is the same.
+				if err := a.foundationRemoveChat(s.ID()); err != nil {
 					t.Fatal(err)
 				}
 			case "switch", "retired-switch":

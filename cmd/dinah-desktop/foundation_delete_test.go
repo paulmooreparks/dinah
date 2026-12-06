@@ -16,6 +16,9 @@ import (
 	"studio/internal/foundation"
 )
 
+// Delete Chat itself is refused on a foundation profile until the Recycle Bin is
+// restored, so the tests of deletion call foundationRemoveChat, the foundation
+// deletion that Delete Chat used before.
 func openFoundationDeleteTestApp(t *testing.T) (*App, *foundation.Store, string) {
 	t.Helper()
 	a, _ := providerTestApp(t)
@@ -85,7 +88,7 @@ func TestFoundationDeleteStopsDetachesAndPreservesSharedPicture(t *testing.T) {
 	}
 
 	// RemoveChat must detach live runtime, delete rows + unique picture, and keep shared picture.
-	if err = a.RemoveChat(s1.ID()); err != nil {
+	if err = a.foundationRemoveChat(s1.ID()); err != nil {
 		t.Fatalf("RemoveChat failed: %v", err)
 	}
 	if a.session(s1.ID()) != nil {
@@ -110,7 +113,7 @@ func TestFoundationDeleteStopsDetachesAndPreservesSharedPicture(t *testing.T) {
 	}
 
 	// Repeated RemoveChat is idempotent.
-	if err = a.RemoveChat(s1.ID()); err != nil {
+	if err = a.foundationRemoveChat(s1.ID()); err != nil {
 		t.Fatalf("repeated RemoveChat failed: %v", err)
 	}
 }
@@ -169,7 +172,7 @@ func TestFoundationDeleteInterruptedRetryAfterRestart(t *testing.T) {
 	if err = os.WriteFile(obstruct, []byte("obstruct export dir"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err = a.RemoveChat(s.ID()); err == nil {
+	if err = a.foundationRemoveChat(s.ID()); err == nil {
 		t.Fatal("expected obstructed deletion to fail")
 	}
 	if err = store.Close(); err != nil {
@@ -237,6 +240,10 @@ func TestFoundationDeleteInterruptedRetryAfterRestart(t *testing.T) {
 }
 
 func TestFoundationDeleteSessionAndHideSessionDelegate(t *testing.T) {
+	// Delete Chat, DeleteSession and HideSession are refused on a foundation profile
+	// until the Recycle Bin is restored (foundationRecycleUnavailable). They refuse
+	// alike and leave the chat in place; the deletion itself is covered through
+	// foundationRemoveChat by the tests around this one.
 	a, store, _ := openFoundationDeleteTestApp(t)
 	ctx := context.Background()
 
@@ -248,17 +255,15 @@ func TestFoundationDeleteSessionAndHideSessionDelegate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err = a.DeleteSession(info1.ID); err != nil {
-		t.Fatalf("DeleteSession failed: %v", err)
-	}
-	if err = a.HideSession(info2.ID); err != nil {
-		t.Fatalf("HideSession failed: %v", err)
-	}
-	if _, err = store.Chat(ctx, info1.ID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("DeleteSession did not delete chat: %v", err)
-	}
-	if _, err = store.Chat(ctx, info2.ID); !errors.Is(err, sql.ErrNoRows) {
-		t.Fatalf("HideSession did not delete chat: %v", err)
+	for name, remove := range map[string]func(string) error{"DeleteSession": a.DeleteSession, "HideSession": a.HideSession, "RemoveChat": a.RemoveChat} {
+		for _, id := range []string{info1.ID, info2.ID} {
+			if err = remove(id); err == nil || err.Error() != foundationRecycleUnavailable {
+				t.Fatalf("%s on a foundation profile: %v, want the Recycle Bin refusal", name, err)
+			}
+			if _, err = store.Chat(ctx, id); err != nil {
+				t.Fatalf("%s's refusal did not leave the chat: %v", name, err)
+			}
+		}
 	}
 }
 
@@ -334,7 +339,7 @@ func TestFoundationDeleteWaitsForAdmittedHandlerBarrier(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- a.RemoveChat(s.ID())
+		done <- a.foundationRemoveChat(s.ID())
 	}()
 
 	// Wait until deletion marks live switching; deletion must remain blocked behind the handler lease.
@@ -438,7 +443,7 @@ func TestFoundationDeleteWaitsForActiveProviderRunnerBarrier(t *testing.T) {
 
 	done := make(chan error, 1)
 	go func() {
-		done <- a.RemoveChat(s.ID())
+		done <- a.foundationRemoveChat(s.ID())
 	}()
 
 	// Wait until deletion marks switching; deletion must block on WaitProviderRuns until runner exits.
@@ -507,7 +512,7 @@ func TestFoundationNormalDeleteExcludesConcurrentSwitchAndPendingAdmission(t *te
 
 	deleteDone := make(chan error, 1)
 	go func() {
-		deleteDone <- a.RemoveChat(s.ID())
+		deleteDone <- a.foundationRemoveChat(s.ID())
 	}()
 
 	deadline := time.Now().Add(2 * time.Second)
