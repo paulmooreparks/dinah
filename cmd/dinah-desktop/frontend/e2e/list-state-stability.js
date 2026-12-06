@@ -13,6 +13,8 @@ const { launch } = require('./lib/page');
     window.__listStep = kind => {
       version++;
       state = kind === 'closed' || kind === 'retired' ? { life: kind, window: false } : kind === 'unknown' ? { life: 'open', window: true } : kind === 'elsewhere' ? { life: 'open', window: false, elsewhere: 'Running in another Dinah window' } : { life: 'open', window: true, exec: { state: kind, why: kind === 'waiting' || kind === 'stuck' ? 'The full reason remains available while its visible line is clipped. '.repeat(12) : '' } };
+      // As the engine does, the changed chat's own information is sent with its state before the snapshot of all.
+      __emit('agent:session', Object.assign(structuredClone(chats()[0]), { stateGen: 'list-stability-session', stateVer: version }));
       __emit('agent:chatstate', structuredClone(snapshot()));
       __emit('team:state', structuredClone(team()));
     };

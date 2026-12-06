@@ -16,7 +16,10 @@ const { launch } = require('./lib/page');
     const states = () => ({ stateGen: 'chip', stateVer: version, chats: [{ sessionId: 'plain', ...state }, { sessionId: 'lead', ...lead }], groups: [] });
     window.__chipState = kind => {
       state = kind === 'closed' ? { life: 'closed', window: false } : { life: 'open', window: true, exec: kind === 'unknown' ? null : { state: kind, why: '' } };
-      version++; __emit('agent:chatstate', states());
+      version++;
+      // As the engine does, the changed chat's own information is sent with its state before the snapshot of all.
+      __emit('agent:session', Object.assign(structuredClone(chats()[0]), { stateGen: 'chip-session', stateVer: version }));
+      __emit('agent:chatstate', states());
     };
     return { State: async () => ({ workspace: cwd, recent: [cwd] }), Sessions: async () => chats(), SessionsAt: async () => chats(),
       ChatStates: async () => states(), OpenSessionAt: async (_, id) => chats().find(c => c.sessionId === id),

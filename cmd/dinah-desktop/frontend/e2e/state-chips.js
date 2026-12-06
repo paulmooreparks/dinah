@@ -17,6 +17,8 @@ const { launch } = require('./lib/page');
     let ver = 1;
     window.__snapshot = () => ({ chats: [entry()], groups: [{ name: 'team', counts: { [__exec.state]: 1, top: __exec.state } }], stateGen: 'chips', stateVer: ++ver });
     const info = () => ({ sessionId: 'x', title: 'Release Chat', cwd, provider: 'claude', open: true, chatState: entry() });
+    // As the engine does, the changed chat's own information is sent with its state before the snapshot of all.
+    window.__sendSession = () => __emit('agent:session', Object.assign(info(), { stateGen: 'chips-session', stateVer: ++ver }));
     return { State: async () => ({ workspace: cwd, recent: [cwd], workspaceId: 'w1', workspaceRecords: [{ id: 'w1', name: 'Fixture', executionPath: cwd, sources: [] }] }),
       Sessions: async () => [info()], SessionsAt: async () => [info()], OpenSessionAt: async () => info(), SavedConversation: async () => ({ available: false }),
       ChatStates: async () => __snapshot(), ChatLead: async () => null, Team: async () => null,
@@ -66,7 +68,7 @@ const { launch } = require('./lib/page');
     // Each surface is read with its window in front, as a person sees it.
     const front = async key => { await p.evaluate(k => pudlWindows.raise(k), key); await p.waitForTimeout(400); return read(chatKey, groupKey); };
     for (const st of STATES) {
-      await p.evaluate(s => { window.__exec = s; __emit('agent:chatstate', __snapshot()); }, st.exec);
+      await p.evaluate(s => { window.__exec = s; __sendSession(); __emit('agent:chatstate', __snapshot()); }, st.exec);
       await p.waitForFunction(w => { const b = document.querySelector('.chat-working-chip .badge'); return b && b.textContent.trim() === w; }, st.word);
       await p.waitForTimeout(400);
       const fromChat = await front(chatKey), fromList = await front('chat-browser'), fromNotes = await front('needs-you'), fromPane = await front('bus');

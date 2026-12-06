@@ -10,7 +10,10 @@ const skins = JSON.parse(fs.readFileSync(path.join(FRONTEND, 'pudl/pudl-skins.js
     window.__layoutState = kind => {
       state = ['closed','retired','elsewhere'].includes(kind) ? {life:kind === 'elsewhere' ? 'open' : kind,window:false} : {life:'open',window:true,exec:kind === 'unknown' ? null : {state:kind,why:'Full accessible state reason'}};
       if (kind === 'elsewhere') state.elsewhere = 'Running in another Dinah window';
-      __emit('agent:chatstate',{stateGen:'layout',stateVer:++version,chats:[{sessionId:'layout',...state}],groups:[]});
+      version++;
+      // As the engine does, the changed chat's own information is sent with its state before the snapshot of all.
+      __emit('agent:session',Object.assign(chat(),{stateGen:'layout-session',stateVer:version}));
+      __emit('agent:chatstate',{stateGen:'layout',stateVer:version,chats:[{sessionId:'layout',...state}],groups:[]});
     };
     const snapshot = () => ({state:appearance,revision:String(version),skins});
     return {State:async()=>({workspace:cwd,recent:[cwd]}),Sessions:async()=>[chat()],SessionsAt:async()=>[chat()],
