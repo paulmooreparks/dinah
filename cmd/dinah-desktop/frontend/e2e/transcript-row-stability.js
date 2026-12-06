@@ -114,9 +114,13 @@ const { start, entry } = require('./lib/decision-answer-fixture');
       out.at(-1).groupIdentityRetained = root.contains(liveGroup);
       await probe('queued message becomes a transcript row', [...root.querySelectorAll('.msg-row')].at(-1), () => emit('agent:sent', { kind: 'queued', text: 'Queued fixture message now sent.' }));
       const count = session.log.querySelectorAll('.activity-row').length;
-      for (let i = count; i < 599; i++) chunk('agent_message', 'Retention fixture ' + i, 'retention-' + i);
-      for (let i = 0; i < 180 && session.log.querySelectorAll('.activity-row').length < 599; i++) await frame();
-      if (session.log.querySelectorAll('.activity-row').length !== 599) throw new Error('Retention fixture did not reach its boundary');
+      // A chat trims once it holds more than 200 rows (chat-applet.js, CHAT_MAX_ROWS, the
+      // bounded memory work of 30 November 2026), so the fixture fills to the boundary and
+      // the next message crosses it.
+      const boundary = 200;
+      for (let i = count; i < boundary; i++) chunk('agent_message', 'Retention fixture ' + i, 'retention-' + i);
+      for (let i = 0; i < 180 && session.log.querySelectorAll('.activity-row').length < boundary; i++) await frame();
+      if (session.log.querySelectorAll('.activity-row').length !== boundary) throw new Error('Retention fixture did not reach its boundary');
       const retained = session.log.lastElementChild;
       await probe('retention removes earlier rows', retained, () => chunk('agent_message', 'Message at the retention boundary.', 'retention-final'));
       out.at(-1).trimmed = session.trimmed;
