@@ -261,7 +261,9 @@ func (a *App) ReadChatDirectory(q foundation.DirectoryQuery) (SavedChatInventory
 			model = a.foundationModelName(c.Provider, c.Model)
 			models[key] = model
 		}
-		info := SessionInfo{ID: c.ID, Cwd: c.Workspace, Title: c.Title, Provider: c.Provider, Model: model, UpdatedAt: c.UpdatedAt}
+		// A chat with no session in this run is closed. The engine says so, because a
+		// row without a state is drawn as Unknown (docs/plans/chat-states.md).
+		info := SessionInfo{ID: c.ID, Cwd: c.Workspace, Title: c.Title, Provider: c.Provider, Model: model, UpdatedAt: c.UpdatedAt, State: &ChatState{Life: lifeClosed}}
 		if live := a.session(c.ID); live != nil {
 			info = live.InfoVersioned()
 		}
