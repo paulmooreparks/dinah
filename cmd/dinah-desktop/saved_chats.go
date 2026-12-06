@@ -414,7 +414,8 @@ func inventoryHash(value any) string {
 func inventoryRuntimeHash(rows map[string]SessionInfo) string {
 	stable := map[string]SessionInfo{}
 	for id, row := range rows {
-		row.StateGen, row.StateVer = "", 0
+		// The numbers that order snapshots are not part of a chat's state.
+		row.StateGen, row.StateVer, row.StateEpoch = "", 0, ""
 		stable[id] = row
 	}
 	return inventoryHash(stable)
