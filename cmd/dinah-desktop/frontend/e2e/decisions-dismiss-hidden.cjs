@@ -63,7 +63,7 @@ const UNCHECKED = 'The last send or dismissal has not been confirmed. Check its 
     await call('RenameSession', session, title);
     await call('Send', session, 'fixture ask', null, null);
     const request = await until(async () => (await decisions()).find(x => x.kind === 'request' && x.asker === title), 'the request of ' + title);
-    const tool = await until(() => records().find(x => x.tool === 'ask_person' && x.session === session), 'the ask_person result of ' + title);
+    const tool = await until(() => records().find(x => x.tool === 'ask_person' && (x.session === session || x.chat === session)), 'the ask_person result of ' + title);
     const notice = await until(async () => (await call('Notifications')).find(x => x.requestId === request.id), 'the notification of the request of ' + title);
     await idle(title + ' ending the turn in which it asked');
     if (tool.isError) throw Error('The bus helper refused the request of ' + title + ': ' + tool.text);

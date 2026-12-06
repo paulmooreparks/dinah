@@ -72,7 +72,8 @@ async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = f
   // Everything the stand-in agent has recorded so far.
   t.records = () => read('agent.jsonl').trim().split('\n').filter(Boolean).map(line => JSON.parse(line));
   // The prompts one chat's agent has been sent, in order.
-  t.prompts = session => t.records().filter(x => x.session === session && typeof x.prompt === 'string').map(x => x.prompt);
+  // A chat is found by the provider's session or by the chat ID the window gave in the prompt; on a foundation profile they differ.
+  t.prompts = session => t.records().filter(x => (x.session === session || x.chat === session) && typeof x.prompt === 'string').map(x => x.prompt);
   // Waits for a condition. It never waits for a fixed time: it asks again until the condition holds or the limit passes.
   t.until = async (fn, label, ms = WAIT) => {
     const end = Date.now() + ms;

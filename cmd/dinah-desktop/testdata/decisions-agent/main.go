@@ -114,7 +114,19 @@ func main() {
 				text = p.Prompt[0].Text
 			}
 			s := servers[p.Session]
-			record(map[string]any{"session": p.Session, "prompt": text})
+			// The window names its own chat in each prompt as "[Dinah chat: ID]". A
+			// foundation chat's ID differs from the provider's session, so both are
+			// recorded and a check can find a chat's records by the ID it knows.
+			chat := ""
+			for _, part := range p.Prompt {
+				if at := strings.Index(part.Text, "[Dinah chat: "); at >= 0 {
+					rest := part.Text[at+len("[Dinah chat: "):]
+					if end := strings.Index(rest, "]"); end >= 0 {
+						chat = rest[:end]
+					}
+				}
+			}
+			record(map[string]any{"session": p.Session, "chat": chat, "prompt": text})
 			go func(id json.RawMessage, session, text string, s server) {
 				if text == "fixture ask" || strings.HasPrefix(text, "fixture mention") {
 					ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -149,7 +161,7 @@ func main() {
 								contents = append(contents, v.Text)
 							}
 						}
-						record(map[string]any{"session": session, "tool": name, "isError": result.IsError, "text": strings.Join(contents, "\n")})
+						record(map[string]any{"session": session, "chat": chat, "tool": name, "isError": result.IsError, "text": strings.Join(contents, "\n")})
 					}
 				}
 				if text == "fixture helper" {
@@ -161,12 +173,12 @@ func main() {
 					cmd := s.command()
 					client, err := mcp.NewClient(&mcp.Implementation{Name: "decisions-stand-in", Version: "1"}, nil).Connect(ctx, &mcp.CommandTransport{Command: cmd}, nil)
 					if err != nil {
-						record(map[string]any{"session": session, "helperError": err.Error()})
+						record(map[string]any{"session": session, "chat": chat, "helperError": err.Error()})
 						reply(id, map[string]string{"stopReason": "end_turn"})
 						return
 					}
 					defer client.Close()
-					record(map[string]any{"session": session, "helper": cmd.Process.Pid, "program": filepath.Base(s.Command)})
+					record(map[string]any{"session": session, "chat": chat, "helper": cmd.Process.Pid, "program": filepath.Base(s.Command)})
 					for {
 						if _, err := os.Stat(filepath.Join(os.Getenv("DECISIONS_FIXTURE"), "finish-helpers")); err == nil {
 							break
