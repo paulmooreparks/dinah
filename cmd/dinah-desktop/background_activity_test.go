@@ -33,7 +33,9 @@ func TestBackgroundActivityAgreesWithExitAndSharedState(t *testing.T) {
 	}
 	feed(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"tests","taskType":"shell","name":"Run tests"}`)
 	feed(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"build","taskType":"shell","name":"Build"}`)
-	check(execWorking, 2)
+	// The chat holds an admission reservation and no provider prompt, so it is
+	// not Working (docs/review/provider-activity-status.md); its tasks show.
+	check(execBackground, 2)
 	s.ReleaseWork()
 	check(execBackground, 2)
 	s.ConnectedBackground(time.Now().Add(-time.Hour))

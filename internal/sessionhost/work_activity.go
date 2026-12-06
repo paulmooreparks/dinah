@@ -8,9 +8,12 @@ import (
 // WorkActivity is the shared observation used by status and exit readiness.
 type WorkActivity struct {
 	Foreground string
-	Tasks      int
-	Subagents  int
-	Detail     string
+	// OwnTurn says the agent reports a turn of its own running, one Dinah sent
+	// no prompt for (the adapter's async task of type turn).
+	OwnTurn   bool
+	Tasks     int
+	Subagents int
+	Detail    string
 }
 
 func (a WorkActivity) Busy() bool { return a.Foreground != "" || a.Tasks > 0 || a.Subagents > 0 }
@@ -23,7 +26,7 @@ func (s State) WorkActivity() WorkActivity {
 			break
 		}
 		if task.Type == "turn" && task.State == "running" {
-			out.Foreground = "Agent's own turn in progress"
+			out.Foreground, out.OwnTurn = "Agent's own turn in progress", true
 			continue
 		}
 		if task.Type == "subagent" {
