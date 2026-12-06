@@ -29,7 +29,7 @@ param(
 
     [string]$PreservedFreshPath,
 
-    [int]$MarkerVersion = 4,
+    [int]$MarkerVersion = 5,
 
     [string[]]$WatchedProcessNames = @(
         'dinah',
@@ -657,8 +657,10 @@ $resolvedProfile = Normalize-LiteralPath $ProfilePath 'ProfilePath'
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 
 if ($Action -eq 'Reset') {
-    if ($MarkerVersion -ne 4) {
-        Fail "MarkerVersion must be 4 for the fresh storage foundation (got $MarkerVersion)."
+    # A fresh profile is created at the current format. Format 4 now opens only after the
+    # separately authorized offline upgrade, which a fresh profile has no need of.
+    if ($MarkerVersion -ne 5) {
+        Fail "MarkerVersion must be 5 for the fresh storage foundation (got $MarkerVersion)."
     }
     if ([string]::IsNullOrWhiteSpace($BackupPath)) {
         $BackupPath = "$resolvedProfile-backup-$stamp"

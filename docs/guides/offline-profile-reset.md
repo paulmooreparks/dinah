@@ -1,6 +1,6 @@
 # Offline Profile Reset and Rollback
 
-This guide explains how to reset a Dinah profile to the fresh storage foundation (`foundation.db` with format marker version 4) and how to roll back to the preserved backup if needed. The procedure is strictly offline and lives outside the profile in `scripts/reset-foundation-profile.ps1`.
+This guide explains how to reset a Dinah profile to the fresh storage foundation (`foundation.db` with format marker version 5) and how to roll back to the preserved backup if needed. The procedure is strictly offline and lives outside the profile in `scripts/reset-foundation-profile.ps1`.
 
 ## Prerequisites
 
@@ -31,7 +31,7 @@ The script performs five steps in order:
    - **Registered extensions**: validated `extensions/registry.json` metadata and each registered `extensions/<id>/<version>/dinah-extension.json`, plus only its declared program files. Registry/package manifest metadata must agree, backend/view paths must belong to the inventory, and declared SHA-256 hashes must match. Unlisted files, `.hosts/`, `<id>/data/`, other versions, logs, queues, authorizations and unknown metadata are excluded or refused. The normal extension host retains signature verification.
    - **Private terms**: raw byte copy of `forbidden-terms.txt` when present, without reading, printing or logging its contents.
 4. Validate all seeded JSON files and confirm no reparse points exist in the fresh folder.
-5. Write `foundation-format.json` last with `{"format":"dinah-foundation","version":4}`.
+5. Write `foundation-format.json` last with `{"format":"dinah-foundation","version":5}`. A fresh profile is made at the current format; a format-4 profile opens only after the separately authorized offline upgrade.
 
 If any seeding or validation step fails, the script stops immediately without writing `foundation-format.json`. The backup remains intact, and the unmarked fresh folder is refused by Dinah on startup. Unknown files, `bus.db`, `conversations/`, `history.db`, `history.jsonl`, `history-archives/`, `logs/` and caches remain untouched in the backup.
 

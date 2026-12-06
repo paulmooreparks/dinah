@@ -232,12 +232,12 @@ func TestResetAllowlistExclusionsAndUnchangedBackup(t *testing.T) {
 		t.Fatalf("external workspace was modified")
 	}
 
-	// Marker must be written with version 4.
+	// Marker must be written with version 5, the current format.
 	markerBytes, err := os.ReadFile(filepath.Join(profile, "foundation-format.json"))
 	if err != nil {
 		t.Fatalf("missing foundation-format.json: %v", err)
 	}
-	if string(markerBytes) != "{\"format\":\"dinah-foundation\",\"version\":4}\n" {
+	if string(markerBytes) != "{\"format\":\"dinah-foundation\",\"version\":5}\n" {
 		t.Fatalf("unexpected marker contents: %q", string(markerBytes))
 	}
 
@@ -683,18 +683,21 @@ func TestPathAndReparsePointRefusal(t *testing.T) {
 	}
 }
 
-func TestResetProfileOpensAtFormatFourAndRefusesFormatThree(t *testing.T) {
+// A fresh profile is reset at the current format 5. Format 4 opens only after the
+// separately authorized offline upgrade, so a reset that wrote 4 made a profile the
+// window refused.
+func TestResetProfileOpensAtFormatFiveAndRefusesFormatThree(t *testing.T) {
 	if runtime.GOOS != "windows" {
 		t.Skip("reset script is Windows PowerShell")
 	}
 	tmp := t.TempDir()
-	profile := filepath.Join(tmp, "profile-v4")
-	backup := filepath.Join(tmp, "backup-v4")
+	profile := filepath.Join(tmp, "profile-v5")
+	backup := filepath.Join(tmp, "backup-v5")
 	externalWS := filepath.Join(tmp, "external-ws")
 	seedInventedProfile(t, profile, externalWS)
 
-	// Explicit -MarkerVersion 3 and -MarkerVersion 5 must be refused before any rename or mutation.
-	for _, badVer := range []string{"3", "5"} {
+	// Explicit -MarkerVersion 3 and -MarkerVersion 4 must be refused before any rename or mutation.
+	for _, badVer := range []string{"3", "4"} {
 		badProfile := filepath.Join(tmp, "profile-bad-"+badVer)
 		badBackup := filepath.Join(tmp, "backup-bad-"+badVer)
 		seedInventedProfile(t, badProfile, externalWS)
@@ -713,17 +716,17 @@ func TestResetProfileOpensAtFormatFourAndRefusesFormatThree(t *testing.T) {
 
 	out, err := runScript(t, "-Action", "Reset", "-ProfilePath", profile, "-BackupPath", backup, "-WatchedProcessNames", "dinah-reset-test-sentinel")
 	if err != nil {
-		t.Fatalf("v4 Reset failed: %v\n%s", err, out)
+		t.Fatalf("v5 Reset failed: %v\n%s", err, out)
 	}
-	if !strings.Contains(out, "marker_version=4") {
-		t.Fatalf("expected marker_version=4 in output, got:\n%s", out)
+	if !strings.Contains(out, "marker_version=5") {
+		t.Fatalf("expected marker_version=5 in output, got:\n%s", out)
 	}
 
-	// Freshly reset v4 profile must open cleanly through foundation.Open.
+	// Freshly reset v5 profile must open cleanly through foundation.Open.
 	ctx := context.Background()
 	store, err := foundation.Open(ctx, profile)
 	if err != nil {
-		t.Fatalf("foundation.Open failed on freshly reset v4 profile: %v", err)
+		t.Fatalf("foundation.Open failed on freshly reset v5 profile: %v", err)
 	}
 	_ = store.Close()
 
