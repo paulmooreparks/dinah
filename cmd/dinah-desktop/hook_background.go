@@ -120,6 +120,12 @@ func (a *App) turnSubagentsEnded(s *Session) {
 		nativeID := s.NativeID()
 		if err := observer.RefreshBackgroundWork(ctx, nativeID); err != nil {
 			logf("agent", "error", "reading background work at turn end: chat=%q native=%q errorType=%T", s.ID(), nativeID, err)
+			// A failed read keeps the last task list. The connection's own poll corrects
+			// it, so a failure switches that poll on rather than waiting for the bus's
+			// reconcile round, which never comes while the bus is closed.
+			if poll, ok := observer.(interface{ ObserveBackgroundWork(string) }); ok {
+				poll.ObserveBackgroundWork(nativeID)
+			}
 		}
 		cancel()
 	}
