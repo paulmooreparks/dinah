@@ -19,6 +19,9 @@ func TestNextHumanTurnWithPendingToolRemainsWorkingAcrossProjections(t *testing.
 	second := sessionhost.NewPrompt("Approved", nil)
 	s.AdmitSend(second)
 	s.StartTurn(&second)
+	// The turn runner brackets the provider prompt with BeginPromptStatus; while it is
+	// outstanding the chat is Working (docs/review/provider-activity-status.md).
+	endPrompt := s.BeginPromptStatus()
 	s.ReleaseWork()
 	a.newAgentHandler().Notify("session/update", json.RawMessage(`{"sessionId":"claude:foreground","update":{"sessionUpdate":"tool_call","toolCallId":"long-command","title":"Run tests","kind":"execute","status":"pending"}}`))
 	a.sendChatStates()
@@ -33,6 +36,8 @@ func TestNextHumanTurnWithPendingToolRemainsWorkingAcrossProjections(t *testing.
 			t.Fatal("chat directory disagrees", entry)
 		}
 	}
+	// The prompt returns, then the turn ends.
+	endPrompt()
 	s.NextTurn(nil, nil, true)
 	if st := chatStateOf(a, s.ID()); st.Exec.State != execIdle || a.ExitStatus().Chats != 0 {
 		t.Fatal("completed second turn stayed busy", st)

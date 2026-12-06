@@ -59,8 +59,12 @@ func TestDecisionActiveBroadcastUsesRuntimeWorkingState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	conv := sessionhost.NewConversation(sessionhost.Identity{ID: native, Provider: "codex"}, sessionhost.InitialActivity{Open: true, Working: true}, false, false)
+	// Working is an outstanding provider prompt (docs/review/provider-activity-status.md),
+	// which the turn runner brackets with BeginPromptStatus around the call.
+	defer conv.BeginPromptStatus()()
 	a.mu.Lock()
-	a.runtime.PutConversationLocked(native, sessionhost.NewConversation(sessionhost.Identity{ID: native, Provider: "codex"}, sessionhost.InitialActivity{Open: true, Working: true}, false, false))
+	a.runtime.PutConversationLocked(native, conv)
 	a.mu.Unlock()
 	preview, err := a.PreviewDecisionBroadcast("active", "Current work only")
 	if err != nil || preview.Count != 1 || preview.Targets[0].Session != session {
