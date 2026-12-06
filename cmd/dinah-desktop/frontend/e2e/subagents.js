@@ -131,7 +131,8 @@ const { launch } = require('./lib/page');
   const chips = () => p.evaluate(w => { const el = document.querySelector(w), c = el.querySelector('.chat-subagents-chip'), wk = el.querySelector('.chat-working-chip .chat-state-working'); return { subagents: c && !c.hidden ? c.textContent : '', working: !!wk && !wk.hidden, line: el.querySelector('.chat-working-chip').title }; }, win);
   // The engine's execution state counts the running subagents (exec.subagents,
   // docs/design/background-activity.md).
-  const engineState = exec => p.evaluate(exec => { window.__stateVer = (window.__stateVer || 0) + 1; window.__emit('agent:chatstate', { chats: [{ sessionId: 'sa', bus: '', life: 'open', window: true, exec }], groups: [], stateGen: 'subagents', stateVer: window.__stateVer }); }, exec);
+  // As the engine does, the chat's own information is sent with its state before the snapshot of all.
+  const engineState = exec => p.evaluate(exec => { window.__stateVer = (window.__stateVer || 0) + 1; window.__emit('agent:session', { sessionId: 'sa', open: true, chatState: { life: 'open', window: true, exec }, stateGen: 'subagents-session', stateVer: window.__stateVer }); window.__emit('agent:chatstate', { chats: [{ sessionId: 'sa', bus: '', life: 'open', window: true, exec }], groups: [], stateGen: 'subagents', stateVer: window.__stateVer }); }, exec);
   await engineState({ state: 'working', why: 'Turn in progress', subagents: 2 });
   let c = await t.until(chips, c => c.working && c.line.includes('2 subagents'));
   ok('the chat head shows Working while they run, with no count chip of its own', !c.subagents && c.working, JSON.stringify(c));
