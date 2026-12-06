@@ -139,6 +139,15 @@
       }
       s.restoring = true;
       var attempt = beginRestore(s);
+      /* A refused opening is recorded on the chat, as openResolvedSession does for a chat
+         without the foundation, and the note over the prompt says so (sessionNote). Where the
+         failure happened decides what is said: before the opening call nothing was asked of
+         the provider and the failure stays an error notice; a failure of the call is the
+         provider's refusal; after the call returned, the chat opened and its current history
+         could not be read. advice is the one sentence the provider sent with a refusal. */
+      var advice = '', stage = 'before';
+      function outcome(o) { advice = (o && o.error && o.advice) || ''; }
+      if (!reopen) { s.failed = ''; s.failedAdvice = ''; s.failedHistory = false; s.unoffered = null; s.notFound = null; s.timedOut = false; s.moved = null; }
       return s.restorePromise = (async function () {
         restorePhase(attempt, 'metadata-read');
         var chat = await app().FoundationChat(s.id);
@@ -161,9 +170,16 @@
         // exposed chat still reconnects and reads its current composer options.
         if (reopen || !s.info.open) {
           restorePhase(attempt, reopen ? 'ReopenSessionWith' : 'OpenSessionAt');
+          // Open With… opens the chat with the value the person chose in place of its saved
+          // one (option_substitutions.go); OpenSessionWith is the route for a chat that failed to open.
+          var openWith = reopen ? null : s.openWith; s.openWith = null;
+          stage = 'opening';
           var info = reopen
             ? await chatOpen('ReopenSessionWith', [s.info.cwd || workspace(), s.id, reopen.option, reopen.value])
-            : await chatOpen('OpenSessionAt', [s.info.cwd || workspace(), s.id]);
+            : openWith
+              ? await chatOpen('OpenSessionWith', [s.info.cwd || workspace(), s.id, openWith.option, openWith.value, openWith.always], outcome)
+              : await chatOpen('OpenSessionAt', [s.info.cwd || workspace(), s.id], outcome);
+          stage = 'opened';
           s.loadFull = false;
           restorePhase(attempt, 'event-drain');
           await drainAgentEvents();
@@ -180,12 +196,31 @@
       })().catch(function (error) {
         // The window joins no opening by itself after this one failed (chat-applet.js, applySessionEvent).
         s.openFailed = true;
-        if (reopen) throw error; fail(error); return s;
+        if (reopen) throw error;
+        if (stage === 'before') fail(error); else recordOpenFailure(s, error, stage === 'opened', advice);
+        return s;
       }).finally(function () {
         finishRestore(attempt);
         s.restoring = false; s.restorePromise = null;
         if (s.view) s.view.refresh();
       });
+    }
+    /* A failed opening is the chat's own state and not a notice: its failure text, the values the
+       provider offers in place of a saved one it no longer offers (for Open With…), and the other
+       refusals the note knows how to say are kept on the chat, and the note over the prompt draws
+       them. opened says the opening call returned, so the chat opened but its current history
+       could not be read. */
+    function recordOpenFailure(s, error, opened, advice) {
+      if (sessions[s.id] !== s) return;
+      var detail = !opened && error && error.detail;
+      s.failed = String(error); s.failedHistory = !!opened; s.failedAdvice = opened ? '' : advice || '';
+      s.unoffered = detail && detail.kind === 'unoffered-option' && (detail.offered || []).length ? detail : null;
+      s.notFound = detail && (detail.kind === 'session-not-found' || detail.kind === 'session-unverified') ? detail : null;
+      s.timedOut = !!(detail && detail.kind === 'open-timeout');
+      s.moved = detail && detail.kind === 'moved-chat' ? detail : null;
+      if (s.moved && !s.moved.providerMissing) s.failed = '';
+      sessionNote();
+      if (s.view) { s.view.stateLine(); s.view.sessionNote(); }
     }
     function restoreChat(s) {
       if (app().FoundationChat) return restoreFoundation(s);
