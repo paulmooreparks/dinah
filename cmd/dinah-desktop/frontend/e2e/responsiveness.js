@@ -61,9 +61,11 @@ const { launch } = require('./lib/page');
     ok('saved history reconstruction eventually reaches its final entry', true);
     const historyWin = p.locator('[data-win="' + history + '"]');
     await historyWin.locator('.msg-text').last().waitFor();
-    // A saved copy draws its latest 400 messages (drawSaved); those are kept
-    // on the page and rendered offscreen rather than removed.
-    ok('messages use offscreen rendering without removing DOM', await historyWin.locator('.activity-row:not(.trimmed-row)').first().evaluate(el => getComputedStyle(el).contentVisibility === 'auto') && await historyWin.locator('.msg-text').count() >= 400);
+    // A chat keeps at most 200 rows on the page (CHAT_MAX_ROWS, the bounded memory
+    // work of 30 November 2026); the rows it keeps render offscreen rather than
+    // being removed.
+    const kept = await historyWin.locator('.activity-row:not(.trimmed-row)').evaluateAll(rows => rows.map(el => getComputedStyle(el).contentVisibility));
+    ok('kept messages use offscreen rendering, within the row bound', kept.length > 0 && kept.length <= 200 && kept.every(v => v === 'auto'), JSON.stringify({ rows: kept.length, values: [...new Set(kept)] }));
     ok('offscreen message text remains selectable', await historyWin.locator('.msg-text').first().evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); const matches = selection.toString().includes('Saved row'); selection.removeAllRanges(); return matches; }));
     await historyWin.locator('.msg-head .msg-copy').first().focus();
     ok('offscreen message controls remain focusable', await historyWin.locator('.msg-head .msg-copy').first().evaluate(el => el === document.activeElement));
