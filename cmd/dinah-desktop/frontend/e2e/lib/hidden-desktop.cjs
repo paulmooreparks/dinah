@@ -18,7 +18,7 @@ const EDGE = 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe';
 // Other test runs may be using the machine, so a wait is given far longer than the program needs when it is alone.
 const WAIT = 180000;
 
-async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = false, profiling = false, nativeStartupProbe = false, initTrace = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE' }) {
+async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = false, profiling = false, nativeStartupProbe = false, initTrace = false, command, commandName = 'dinah.exe', windowName = 'dinah-desktop.exe', homeVar = 'DINAH_HOME', entryVar = 'DINAH_SHELL_ENTRY_FILE', settings = {}, extraEnv = {} }) {
   if (!desktop || !agent || !out || fs.existsSync(out)) throw Error('Supply the desktop program, the stand-in agent and a fresh output folder.');
   if (preparedHome && (!path.isAbsolute(preparedHome) || !fs.statSync(preparedHome).isDirectory())) throw Error('Supply an absolute prepared test home directory.');
   fs.mkdirSync(out, { recursive: true });
@@ -47,7 +47,7 @@ async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = f
     }
   }
   // The operating system's notifications are off from the first start, so a request shows nothing on the screen.
-  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify({ hostNotificationsOff: true, setupShown }));
+  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(Object.assign({ hostNotificationsOff: true, setupShown }, settings)));
   // The program is given none of the person's own folders. Everything it reads or writes is under the output folder.
   const env = {
     SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, COMSPEC: process.env.COMSPEC, PATH: process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin',
@@ -60,6 +60,7 @@ async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = f
   if (process.platform === 'linux') for (const key of ['DISPLAY', 'WAYLAND_DISPLAY', 'XDG_RUNTIME_DIR', 'XAUTHORITY', 'DBUS_SESSION_BUS_ADDRESS']) {
     if (process.env[key]) env[key] = process.env[key];
   }
+  Object.assign(env, extraEnv);
   env[homeVar] = home; env[entryVar] = entry;
   if (profiling) env[homeVar.replace(/HOME$/, 'DESKTOP_PROFILE')] = '1';
   if (nativeStartupProbe) env[homeVar.replace(/HOME$/, 'NATIVE_STARTUP_PROBE')] = '1';
