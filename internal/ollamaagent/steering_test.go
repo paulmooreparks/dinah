@@ -17,7 +17,6 @@ import (
 	"studio/internal/acp"
 )
 
-
 // steeringTestWait bounds how long these tests wait for the model fixture. It is a
 // failure bound, not a measurement: the hosted runner, running every package at
 // once, took more than the five seconds these tests once allowed (6 December 2026).
