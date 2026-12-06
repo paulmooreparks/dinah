@@ -2,9 +2,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"studio/internal/foundation"
 	"testing"
 
 	"studio/internal/bus"
@@ -239,33 +242,38 @@ func TestExportWorkspaceLeavesOutUntickedChats(t *testing.T) {
 	}
 }
 
-// The command line's export with chats, which the window program carries
-// out with no window, takes every chat of the workspace from the state on
-// disk and leaves the settings as they were.
-func TestWorkspaceExportOptionReadsTheStateWithoutChangingIt(t *testing.T) {
-	a, harbor, _ := harborFixture(t)
+// The command line's export with chats is unavailable on the foundation
+// storage: the state folder must be a marked foundation profile, and on such a
+// profile legacy workspace chat archives are refused. Either way it writes
+// nothing and leaves the settings as they were.
+func TestWorkspaceExportOptionRefusesWithoutChangingTheState(t *testing.T) {
+	_, harbor, _ := harborFixture(t)
+	t.Cleanup(func() { foundationProfileSelected = false })
 	before, err := readSettingsForExport()
 	if err != nil {
 		t.Fatal(err)
 	}
 	file := filepath.Join(t.TempDir(), "Harbor"+workspaces.ExportExtension)
-	if err := workspaceExportCommand([]string{"--workspace", harbor.ID, "--out", file}); err != nil {
+	unchanged := func(when string) {
+		t.Helper()
+		if _, err := os.Stat(file); !os.IsNotExist(err) {
+			t.Fatalf("%s: the export wrote a file: %v", when, err)
+		}
+		after, err := readSettingsForExport()
+		if err != nil || savedChatsSettingsStamp(before) != savedChatsSettingsStamp(after) {
+			t.Fatalf("%s: the export changed the settings: %v", when, err)
+		}
+	}
+	if err := workspaceExportCommand([]string{"--workspace", harbor.ID, "--out", file}); !errors.Is(err, foundation.ErrProfileFormat) {
+		t.Fatalf("an unmarked state folder: %v, want the profile refusal", err)
+	}
+	unchanged("unmarked")
+	marker := filepath.Join(configDir(), foundation.MarkerName)
+	if err := os.WriteFile(marker, []byte(`{"format":"dinah-foundation","version":5}`+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	archive, err := workspaces.OpenArchive(file)
-	if err != nil {
-		t.Fatal(err)
+	if err := workspaceExportCommand([]string{"--workspace", harbor.ID, "--out", file}); err == nil || !strings.Contains(err.Error(), "unavailable for foundation chats") {
+		t.Fatalf("a foundation profile: %v, want the legacy archive refusal", err)
 	}
-	defer archive.Close()
-	if len(archive.Export.Chats) != 2 || len(archive.Export.Groups) != 2 || len(archive.Export.Teams) != 1 {
-		t.Fatalf("export: %+v", archive.Export)
-	}
-	after, err := readSettingsForExport()
-	if err != nil || savedChatsSettingsStamp(before) != savedChatsSettingsStamp(after) {
-		t.Fatalf("the export changed the settings: %v", err)
-	}
-	if err := workspaceExportCommand([]string{"--workspace", "ws_none", "--out", file}); err == nil {
-		t.Fatal("an unknown workspace was exported")
-	}
-	_ = a
+	unchanged("foundation profile")
 }
