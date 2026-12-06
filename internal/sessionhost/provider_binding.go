@@ -39,9 +39,16 @@ func (c *Conversation) WriteNativeAttachment() func() { c.binding.Lock(); return
 
 // ActivateNativeAttachment changes only the provider address and capture generation.
 // The host has already committed the attachment and holds WriteNativeAttachment.
+// Background tasks and subagents belong to the native session that reported them.
+// When the new attachment is another session, the old one's updates are refused
+// from now on, so its tasks could never end; they are dropped, and the new session
+// reports its own. Reattaching the same session keeps them.
 func (c *Conversation) ActivateNativeAttachment(current NativeAttachment) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if previous := c.attachment.Load(); previous != nil && (previous.Provider != current.Provider || previous.NativeID != current.NativeID) {
+		c.details.ClearBackgroundLocked()
+	}
 	c.foundationGeneration = current.Generation
 	c.pendingOptions = nil
 	c.attachment.Store(&current)
