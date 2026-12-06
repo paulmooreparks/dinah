@@ -92,8 +92,13 @@ const { launch } = require('./lib/page');
     await front().locator('[data-view-id="session-note-title"]').getByText('Codex could not open this session.', { exact: true }).waitFor();
     await front().getByText('Long message 999', { exact: true }).waitFor();
     const marker = (await front().locator('.trimmed-row .trimmed-words').textContent()).trim();
-    ok('a long saved chat draws only its latest 400 messages and counts the rest at the top', marker.startsWith('600 earlier entries') &&
-      await front().getByText('Long message 600', { exact: true }).count() === 1 && await front().getByText('Long message 599', { exact: true }).count() === 0);
+    // A chat keeps at most 200 rows on the page and trims back to its latest 160
+    // (chat-applet.js, CHAT_MAX_ROWS and CHAT_KEEP_ROWS, the bounded memory work of
+    // 30 November 2026); the marker counts every message that is not drawn.
+    const drawn = await front().evaluate(w => Array.from(w.querySelectorAll('*')).filter(el => el.children.length === 0 && /^Long message [0-9]+$/.test(el.textContent)).map(el => Number(el.textContent.slice(13))), null);
+    const oldest = Math.min(...drawn);
+    ok('a long saved chat draws only its latest messages and counts the rest at the top', drawn.length > 0 && drawn.length <= 200 && drawn.includes(999) && !drawn.includes(0) &&
+      new Set(drawn).size === 1000 - oldest && marker.startsWith(oldest + ' earlier entries'), JSON.stringify({ marker, drawn: drawn.length, oldest }));
     ok('a chat cut off mid-turn says so and can still be recovered', (await front().locator('[data-view-id="session-note-body"]').innerText()).includes('cut off') && !(await front().locator('[data-view-id="session-recover"]').isDisabled()));
 
     // A chat whose provider adds no advice has the note as it was, with no line for one.
