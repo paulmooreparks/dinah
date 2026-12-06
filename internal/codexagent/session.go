@@ -84,10 +84,13 @@ type session struct {
 	baseApprovals       string
 	appletApprovals     string
 	completion          chan turn
-	cancelRequested     bool
-	streamed            map[string]bool
-	requestContext      context.Context
-	cancelRequests      context.CancelFunc
+	// ownTurn is the turn Codex started on its own, with no prompt of Dinah's
+	// waiting for it, while it runs (events.go).
+	ownTurn         string
+	cancelRequested bool
+	streamed        map[string]bool
+	requestContext  context.Context
+	cancelRequests  context.CancelFunc
 	// ephemeral says the thread was started in memory only, and name is the
 	// thread's title as Codex last returned it or as it was last set here
 	// (threads.go).

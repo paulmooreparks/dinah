@@ -56,18 +56,32 @@ func (c *Conn) notification(method string, params json.RawMessage) {
 	id := "codex:" + p.ThreadID
 	switch method {
 	case "turn/started":
+		// A turn that starts while no prompt of Dinah's waits for one is Codex's own.
+		// It is reported as a running task of type turn, as the Claude adapter reports
+		// its own turns, so the chat shows Working until the turn completes.
+		own := false
 		c.mu.Lock()
 		s := c.sessions[id]
 		if s != nil {
 			s.turn = p.Turn.ID
 			s.textTurn = p.Turn.ID
+			if s.completion == nil && p.Turn.ID != "" {
+				s.ownTurn, own = p.Turn.ID, true
+			}
 		}
 		c.mu.Unlock()
+		if own {
+			c.update(id, map[string]any{"sessionUpdate": "async_task_spawned", "asyncTaskId": ownTurnTask(p.Turn.ID), "name": "Codex turn", "taskType": "turn", "state": "running", "canStop": false})
+		}
 	case "turn/completed":
+		ended := false
 		c.mu.Lock()
 		s := c.sessions[id]
 		if s != nil && s.textTurn == p.Turn.ID {
 			s.textTurn = ""
+		}
+		if s != nil && s.ownTurn != "" && s.ownTurn == p.Turn.ID {
+			s.ownTurn, ended = "", true
 		}
 		if s != nil && s.completion != nil && (s.turn == "" || s.turn == p.Turn.ID) {
 			select {
@@ -76,6 +90,9 @@ func (c *Conn) notification(method string, params json.RawMessage) {
 			}
 		}
 		c.mu.Unlock()
+		if ended {
+			c.update(id, map[string]any{"sessionUpdate": "async_task_state_update", "asyncTaskId": ownTurnTask(p.Turn.ID), "state": "completed"})
+		}
 	case "item/agentMessage/delta", "item/reasoning/summaryTextDelta", "item/plan/delta":
 		c.mu.Lock()
 		s := c.sessions[id]
@@ -339,3 +356,6 @@ func (c *Conn) request(ctx context.Context, method string, params json.RawMessag
 	}
 	return map[string]string{"decision": "cancel"}, nil
 }
+
+// ownTurnTask is the task ID under which a turn Codex started on its own is reported.
+func ownTurnTask(turnID string) string { return "codex-turn:" + turnID }

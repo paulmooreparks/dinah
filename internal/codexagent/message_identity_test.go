@@ -3,6 +3,7 @@ package codexagent
 import (
 	"context"
 	"encoding/json"
+	"strings"
 	"testing"
 	"time"
 
@@ -58,8 +59,16 @@ func TestAdapterRejectsRetiredTurnAndRemovedSessionDeltas(t *testing.T) {
 	delete(c.sessions, "codex:thread")
 	notify("item/agentMessage/delta", map[string]string{"threadId": "thread", "turnId": "new", "itemId": "item", "delta": "rejected"})
 	notify("item/completed", map[string]any{"threadId": "thread", "turnId": "new", "item": map[string]string{"id": "item", "type": "agentMessage", "text": "rejected"}})
-	if len(h.events) != 2 {
-		t.Fatalf("retired updates escaped: %s", h.events)
+	// These turns have no prompt of Dinah's, so each is also reported as Codex's own
+	// turn (own_turn_test.go); only the message updates are counted here.
+	var messages []json.RawMessage
+	for _, e := range h.events {
+		if !strings.Contains(string(e), `"async_task_`) {
+			messages = append(messages, e)
+		}
+	}
+	if len(messages) != 2 {
+		t.Fatalf("retired updates escaped: %s", messages)
 	}
 	var event struct {
 		Update struct {
@@ -67,7 +76,7 @@ func TestAdapterRejectsRetiredTurnAndRemovedSessionDeltas(t *testing.T) {
 			acp.MessageIdentity
 		} `json:"update"`
 	}
-	_ = json.Unmarshal(h.events[1], &event)
+	_ = json.Unmarshal(messages[1], &event)
 	if event.Update.Kind != "agent_thought_chunk" || event.Update.TurnID != "new" || event.Update.ContentMode != "append" {
 		t.Fatalf("reasoning envelope %+v", event)
 	}
