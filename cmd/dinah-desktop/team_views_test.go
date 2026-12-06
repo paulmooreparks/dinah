@@ -286,7 +286,9 @@ func TestMemberInformationPublishesLeadAndChatStateChangesSeparately(t *testing.
 		}
 	}
 	publishStates()
-	if len(infos.Snapshot()) != 2 || infos.Snapshot()[0].Lead == nil || infos.Snapshot()[0].State != nil || infos.Snapshot()[1].State == nil {
+	// Since 2 December every published chat information carries a state, a minimal
+	// one before the first pass records it, so the first event is told apart by its lead.
+	if len(infos.Snapshot()) != 2 || infos.Snapshot()[0].Lead == nil || infos.Snapshot()[1].State == nil {
 		t.Fatalf("expected separate lead and initial chat state changes: %+v", infos.Snapshot())
 	}
 	if *infos.Snapshot()[0].Lead != *infos.Snapshot()[1].Lead || infos.Snapshot()[1].StateVer <= infos.Snapshot()[0].StateVer {
