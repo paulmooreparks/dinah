@@ -26,3 +26,20 @@ func TestASwitchToAnotherProviderDropsTheOldProvidersTasks(t *testing.T) {
 		t.Fatalf("after a switch the old provider's task remains: %+v", got)
 	}
 }
+
+// A chat made in this run has no attachment until it is reopened or switched;
+// its identity says which session reported its tasks.
+func TestTheFirstSwitchOfANewChatDropsItsProvidersTasks(t *testing.T) {
+	c := NewConversation(Identity{ID: "new", Provider: "codex", NativeID: "codex-thread", Cwd: t.TempDir()}, InitialActivity{Open: true}, false, false)
+	c.BackgroundUpdate(json.RawMessage(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"build","taskType":"shell","name":"Build"}`))
+	c.ActivateNativeAttachment(NativeAttachment{Provider: "codex", NativeID: "codex-thread", Generation: 1})
+	if got := c.State().WorkActivity().Tasks; got != 1 {
+		t.Fatalf("attaching the session the chat already runs dropped its task: %d", got)
+	}
+	d := NewConversation(Identity{ID: "new2", Provider: "codex", NativeID: "codex-thread-2", Cwd: t.TempDir()}, InitialActivity{Open: true}, false, false)
+	d.BackgroundUpdate(json.RawMessage(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"build","taskType":"shell","name":"Build"}`))
+	d.ActivateNativeAttachment(NativeAttachment{Provider: "antigravity", NativeID: "antigravity-session", Generation: 1})
+	if got := d.State().WorkActivity().Tasks; got != 0 {
+		t.Fatalf("the first switch of a new chat kept its old provider's task: %d", got)
+	}
+}

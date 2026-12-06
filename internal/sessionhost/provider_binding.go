@@ -46,7 +46,8 @@ func (c *Conversation) WriteNativeAttachment() func() { c.binding.Lock(); return
 func (c *Conversation) ActivateNativeAttachment(current NativeAttachment) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if previous := c.attachment.Load(); previous != nil && (previous.Provider != current.Provider || previous.NativeID != current.NativeID) {
+	// A chat made in this run has no attachment yet; its identity says which session it runs.
+	if c.Provider() != current.Provider || c.NativeID() != current.NativeID {
 		c.details.ClearBackgroundLocked()
 	}
 	c.foundationGeneration = current.Generation
