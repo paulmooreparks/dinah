@@ -23,7 +23,9 @@ const { launch } = require('./lib/page');
       await t.settled();
     }
     const before = await read();
-    t.ok('the fixture has sixteen populated bounded transcripts', before.rows > 16 * 400 && before.rows <= 16 * 600, JSON.stringify(before));
+    // Each chat keeps between 160 and 200 rows (chat-applet.js, CHAT_KEEP_ROWS and
+    // CHAT_MAX_ROWS, the bounded memory work of 30 November 2026).
+    t.ok('the fixture has sixteen populated bounded transcripts', before.rows >= 16 * 160 && before.rows <= 16 * 200, JSON.stringify(before));
     await p.evaluate(() => [...document.querySelectorAll('.win[data-win-kind="chat-session"]')].slice(0, 8).forEach(win => pudlWindows.close(win.dataset.win)));
     await t.settled();
     const closed = await read();
