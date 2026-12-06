@@ -14,6 +14,8 @@ const path = require('path');
   window.__memberStep=(kind)=>{
    version++;
    state=kind==='closed'||kind==='retired'?{life:kind,window:false}:kind==='elsewhere'?{life:'open',window:false,elsewhere:'Running in another Dinah window'}:kind==='unknown'?{life:'open',window:true}:{life:'open',window:kind!=='background',exec:{state:kind==='background'?'idle':kind,why:(kind==='waiting'||kind==='stuck'?'A long reason that must stay available without changing any chip width. '.repeat(6):'Turn state changed')}};
+   // As the engine does, each changed chat's own information is sent with its state before the snapshot of all.
+   chats().forEach(c=>__emit('agent:session',Object.assign(c,{stateGen:'member-stability-session',stateVer:version})));
    __emit('agent:chatstate',structuredClone(snapshot())); __emit('bus:changed',{});
   };
   window.__memberBudget=(n)=>{used=20-n;__emit('bus:changed',{});};
