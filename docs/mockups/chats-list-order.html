@@ -1,0 +1,196 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chats List Order: mockup</title>
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/pudl/pudl.css">
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/pudl/pudl-windows.css">
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/brand.css">
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/dinah.css">
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/app.css">
+  <link rel="stylesheet" href="../../cmd/dinah-desktop/frontend/chat-state.css">
+  <style>
+    /* Only the frame around the list is styled here. The list itself uses the
+       shipped row, group and state-chip markup and classes. */
+    * { box-sizing: border-box; }
+    body { margin: 0; color: var(--text); background: var(--bg); font-family: var(--font); font-size: var(--text-base); }
+    .mock-header { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+    .mock-header h1 { margin: 0; font-size: var(--text-md); font-weight: 700; }
+    .mock-controls { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4) 0; }
+    .mock-controls .btn[aria-pressed="true"] { font-weight: 700; }
+    .mock-body { display: flex; flex-wrap: wrap; gap: var(--space-5); padding: var(--space-4); align-items: flex-start; }
+    .mock-pane { inline-size: 360px; max-inline-size: 100%; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); }
+    .mock-pane-head { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); font-weight: 700; }
+    .mock-said { margin: 0; padding: var(--space-2) var(--space-3); border-top: 1px solid var(--border); min-block-size: 3em; color: var(--text-muted); font-size: var(--text-sm); }
+    .mock-notes { flex: 1 1 22rem; max-inline-size: 40rem; font-size: var(--text-sm); }
+    .mock-notes h2 { margin: 0 0 var(--space-2); font-size: var(--text-base); }
+    .mock-notes li { margin-block-end: var(--space-1); }
+    .mock-summary { display: flex; gap: var(--space-2); padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); }
+  </style>
+</head>
+<body>
+  <header class="mock-header">
+    <h1>Chats List Order</h1>
+    <span class="text-muted">Mockup for Paul. Nothing here talks to Dinah.</span>
+  </header>
+  <div class="mock-controls" role="group" aria-label="Choice">
+    <button type="button" class="btn btn-sm" data-choice="today" aria-pressed="false">A. Today</button>
+    <button type="button" class="btn btn-sm" data-choice="hold" aria-pressed="true">B. Hold While Pointing</button>
+    <button type="button" class="btn btn-sm" data-choice="fixed" aria-pressed="false">C. One Fixed Order</button>
+    <span aria-hidden="true">|</span>
+    <button type="button" class="btn btn-sm" id="mock-live" aria-pressed="true">Live Changes On</button>
+    <button type="button" class="btn btn-sm" id="mock-theme">Dark</button>
+  </div>
+  <div class="mock-body">
+    <section class="mock-pane" aria-label="Chats">
+      <div class="mock-pane-head">Chats</div>
+      <div class="mock-summary" id="mock-summary" hidden></div>
+      <div class="session-list" id="sessions" role="list" aria-label="Chats"></div>
+      <p class="mock-said" id="mock-said" aria-live="polite">Click a chat. The line here says which chat the click opened.</p>
+    </section>
+    <div class="mock-notes">
+      <h2 id="mock-title"></h2>
+      <p id="mock-what"></p>
+      <h2>What to try</h2>
+      <ol>
+        <li>Leave the pointer still on one chat for a few seconds, then click it. The line under the list says which chat opened.</li>
+        <li>Move the pointer around the list while chats change, then take it away and watch what happens.</li>
+        <li>Find the chats that need you, and the ones working, without reading every row.</li>
+        <li>Turn Live Changes off to look at one moment, and try Dark.</li>
+      </ol>
+      <p>A chat changes state every two and a half seconds while Live Changes is on, as several busy agents do. The state chips and counts are the shipped ones.</p>
+    </div>
+  </div>
+  <script>
+    // The shipped list parts need only the page helpers' node().
+    window.dinahHelpers = { node: function (tag, className, text) { var el = document.createElement(tag); if (className) el.className = className; if (text != null) el.textContent = text; return el; } };
+  </script>
+  <script src="../../cmd/dinah-desktop/frontend/browser-list.js"></script>
+  <script src="../../cmd/dinah-desktop/frontend/chat-state.js"></script>
+  <script>
+  (function () {
+    'use strict';
+    var choices = {
+      today: { title: 'A. Today', what: 'Chats are grouped into Needs You, Working and Chats, newest first in each group. A chat that changes state moves to its group at once. The list holds still for two seconds after the pointer last moved over it, so a pointer resting on a chat does not hold it: a chat that changes state then can move another chat under the pointer, and the click opens that one. This is the fault seen on 6 December.' },
+      hold: { title: 'B. Hold While Pointing', what: 'The same groups. The list holds still for as long as the pointer is over it, moving or not, and regroups once the pointer leaves. State chips and group counts still change in place while it holds. A chat can sit in the wrong group while you point at the list.' },
+      fixed: { title: 'C. One Fixed Order', what: 'One list, in the order you last opened or wrote to each chat. A state change never moves a row; only your own use does. The counts above the list say how many chats need you and how many are working, and choosing one selects the next such chat.' }
+    };
+    var reasons = { working: 'Turn in progress', waiting: 'Needs your answer or approval', stuck: 'Last turn failed', idle: 'No work in progress', background: '1 background task' };
+    var names = ['Release Notes', 'Installer Review', 'Quality Pass', 'Payments Fix', 'Org Chart', 'Docs Cleanup', 'Laptop Upgrade', 'Search Index'];
+    var t0 = Date.now();
+    var chats = names.map(function (title, i) { return { id: 'c' + i, title: title, state: ['idle', 'working', 'waiting', 'idle', 'working', 'idle', 'stuck', 'idle'][i], activity: t0 - i * 60000, used: t0 - i * 90000 }; });
+    var choice = 'hold', live = true, held = false, pending = false, pointerAt = 0, inside = false, current = null;
+    var host = document.getElementById('sessions');
+    var groups = { 'Needs You': ['waiting', 'stuck'], Working: ['working', 'background'], Chats: ['idle'] };
+    function groupOf(c) { return Object.keys(groups).find(function (g) { return groups[g].indexOf(c.state) >= 0; }); }
+    function clock(ms) { var d = new Date(ms); return 'Today ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); }
+    var rows = {};
+    function row(c) {
+      var r = rows[c.id];
+      if (!r) {
+        r = rows[c.id] = document.createElement('div');
+        r.className = 'md-row browser-row'; r.setAttribute('role', 'listitem'); r.dataset.sessionRow = c.id;
+        r.innerHTML = '<a class="md-item" href="#"><span class="browser-row-line chat-state-line"><span class="browser-row-title session-title"></span><span class="session-attention-slot"></span></span><span class="session-reason"></span><span class="md-meta session-row-meta"></span></a>';
+        r.firstChild.addEventListener('click', function (e) { e.preventDefault(); open(c.id); });
+      }
+      var a = r.firstChild;
+      a.querySelector('.session-title').textContent = c.title;
+      a.querySelector('.session-reason').textContent = reasons[c.state];
+      a.querySelector('.md-meta').textContent = 'Claude · ' + clock(c.activity);
+      a.querySelectorAll('.session-badge').forEach(function (b) { b.remove(); });
+      a.querySelector('.browser-row-line').appendChild(window.dinahChatState.badge({ life: 'open', exec: { state: c.state, why: reasons[c.state] } }, { labelled: true, className: 'session-badge' }));
+      if (c.id === current) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+      return r;
+    }
+    var sections = {};
+    function section(name) {
+      if (!sections[name]) { var g = window.dinahBrowserList.group({ id: 'chats-' + name, title: name, count: 0 }); g.el.classList.add('session-browser-group'); sections[name] = g; }
+      return sections[name];
+    }
+    function holding() {
+      if (choice === 'fixed') return false;
+      if (choice === 'hold') return inside;
+      return inside && Date.now() - pointerAt < 2000;
+    }
+    function draw() {
+      chats.forEach(row);
+      var summary = document.getElementById('mock-summary');
+      summary.hidden = choice !== 'fixed';
+      if (choice === 'fixed') {
+        drawSummary(summary);
+        var order = chats.slice().sort(function (a, b) { return b.used - a.used; });
+        if (host.firstElementChild && host.firstElementChild.classList.contains('browser-group')) host.replaceChildren();
+        place(host, order.map(function (c) { return rows[c.id]; }));
+        return;
+      }
+      var wanted = {};
+      Object.keys(groups).forEach(function (g) { wanted[g] = chats.filter(function (c) { return groupOf(c) === g; }).sort(function (a, b) { return b.activity - a.activity; }); });
+      Object.keys(groups).forEach(function (g) { window.dinahBrowserList.setCount(section(g).el, wanted[g].length); });
+      if (holding()) { pending = true; return; }
+      pending = false;
+      var els = [];
+      Object.keys(groups).forEach(function (g) { if (!wanted[g].length) return; place(section(g).body, wanted[g].map(function (c) { return rows[c.id]; })); els.push(section(g).el); });
+      place(host, els);
+    }
+    function place(container, els) {
+      var same = container.childElementCount === els.length && els.every(function (el, i) { return container.children[i] === el; });
+      if (!same) container.replaceChildren.apply(container, els);
+    }
+    function drawSummary(summary) {
+      var need = chats.filter(function (c) { return c.state === 'waiting' || c.state === 'stuck'; }), work = chats.filter(function (c) { return c.state === 'working' || c.state === 'background'; });
+      summary.replaceChildren();
+      [['Needs You', need, 'warn'], ['Working', work, 'accent']].forEach(function (x) {
+        var b = document.createElement('button'); b.type = 'button'; b.className = 'btn btn-sm';
+        b.textContent = x[0] + ' ';
+        var n = window.dinahBrowserList.badge({ text: x[1].length, kind: x[2] }); b.appendChild(n);
+        b.disabled = !x[1].length;
+        b.addEventListener('click', function () {
+          var order = chats.slice().sort(function (a, c) { return c.used - a.used; }).filter(function (c) { return x[1].indexOf(c) >= 0; });
+          var at = order.findIndex(function (c) { return c.id === current; });
+          var next = order[(at + 1) % order.length]; if (next) { current = next.id; draw(); rows[next.id].scrollIntoView({ block: 'nearest' }); say('Selected ' + next.title + ' (' + x[0] + ').'); }
+        });
+        summary.appendChild(b);
+      });
+    }
+    function say(text) { document.getElementById('mock-said').textContent = text; }
+    function open(id) {
+      var c = chats.find(function (x) { return x.id === id; });
+      current = id; c.used = Date.now();
+      var aimed = host.dataset.aimed;
+      say('The click opened ' + c.title + '.' + (aimed && aimed !== c.title ? ' The pointer had rested on ' + aimed + ' before the list moved.' : ''));
+      draw();
+    }
+    function change() {
+      if (!live) return;
+      var c = chats[Math.floor(Math.random() * chats.length)], next = ['idle', 'working', 'waiting', 'idle', 'working', 'background', 'stuck'][Math.floor(Math.random() * 7)];
+      if (next === c.state) return change();
+      c.state = next; c.activity = Date.now();
+      draw();
+    }
+    setInterval(change, 2500);
+    setInterval(function () { if (pending && !holding()) draw(); }, 100);
+    host.addEventListener('pointerenter', function () { inside = true; pointerAt = Date.now(); });
+    host.addEventListener('pointermove', function (e) {
+      pointerAt = Date.now();
+      var r = e.target.closest && e.target.closest('.md-row'); host.dataset.aimed = r ? r.querySelector('.session-title').textContent : '';
+    });
+    host.addEventListener('pointerleave', function () { inside = false; host.dataset.aimed = ''; draw(); });
+    document.querySelectorAll('[data-choice]').forEach(function (b) {
+      b.addEventListener('click', function () {
+        choice = b.dataset.choice;
+        document.querySelectorAll('[data-choice]').forEach(function (x) { x.setAttribute('aria-pressed', String(x === b)); });
+        document.getElementById('mock-title').textContent = choices[choice].title;
+        document.getElementById('mock-what').textContent = choices[choice].what;
+        host.replaceChildren(); draw();
+      });
+    });
+    document.getElementById('mock-live').addEventListener('click', function () { live = !live; this.setAttribute('aria-pressed', String(live)); this.textContent = live ? 'Live Changes On' : 'Live Changes Off'; });
+    document.getElementById('mock-theme').addEventListener('click', function () { var dark = document.documentElement.dataset.theme !== 'dark'; document.documentElement.dataset.theme = dark ? 'dark' : 'light'; this.textContent = dark ? 'Light' : 'Dark'; });
+    document.getElementById('mock-title').textContent = choices[choice].title;
+    document.getElementById('mock-what').textContent = choices[choice].what;
+    draw();
+  })();
+  </script>
+</body>
+</html>
