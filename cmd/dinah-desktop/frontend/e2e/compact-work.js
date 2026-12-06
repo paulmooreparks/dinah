@@ -75,7 +75,9 @@ const { launch } = require('./lib/page');
     await p.waitForFunction(() => document.querySelectorAll('.work-group').length === 2);
     t.ok('next turn gets its own work disclosure', await win.locator('.work-group').count() === 2);
     await p.waitForFunction(() => [...document.querySelectorAll('.tool-outcome')].some(el => el.textContent === 'Status: failed'));
-    t.ok('failed command uses the same finished label', await win.locator('.tool-detail summary .badge').last().textContent() === 'finished');
+    // A failed command is labelled error since the bounded tool groups of 3 December
+    // (foundation-tool-display.cjs asserts the same label).
+    t.ok('a failed command is labelled error', await win.locator('.tool-detail summary .badge').last().textContent() === 'error');
     t.ok('failed command status remains inspectable', (await win.locator('.tool-outcome').last().textContent()) === 'Status: failed');
     await p.evaluate(id => __emit('agent:session', { sessionId:id, provider:'codex', open:true, working:false }),id);
     await emit({ sessionUpdate:'tool_call', toolCallId:'restored', title:'restored command', kind:'execute', status:'in_progress' });
