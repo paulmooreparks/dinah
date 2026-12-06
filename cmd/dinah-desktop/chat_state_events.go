@@ -240,9 +240,15 @@ func (a *App) chatStateClock() *sessionhost.StateClock {
 }
 
 // ChatStates is every chat's state, numbered, for a page that loads or has missed an event.
+// Working the states out records them on the chats, so the chats whose state changed are
+// sent here as the pass sends them; the pass that follows finds them unchanged, and a row,
+// which reads its chat's own information first, would otherwise keep the old state.
 func (a *App) ChatStates() ChatStatesView {
 	gen, ver := a.chatStateClock().Next()
-	view, _ := a.computeChatStates()
+	view, changed := a.computeChatStates()
+	for _, c := range changed {
+		sessionhost.EmitSession(a.emit, c)
+	}
 	view.StateGen, view.StateVer = gen, ver
 	return view
 }
