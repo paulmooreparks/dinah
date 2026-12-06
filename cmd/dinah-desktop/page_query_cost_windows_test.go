@@ -109,7 +109,10 @@ func measurePageQueryCosts(t *testing.T, enforce bool) {
 			cpuLimit, byteLimit := uint64(35*time.Millisecond), uint64(3<<20)
 			wantRows := 128
 			if result.Name == "BusGroupMessages" {
-				cpuLimit, byteLimit, wantRows = uint64(8*time.Millisecond), 736<<10, 300
+				// Since 2 December an agent's group post keeps the snapshot of whom it
+				// reached, as the person's posts did, and each read returns it: 698 KB
+				// per call before that change, 1.14 MB after (6 December 2026).
+				cpuLimit, byteLimit, wantRows = uint64(8*time.Millisecond), 1280<<10, 300
 			}
 			if result.Rows != wantRows {
 				t.Errorf("%s rows = %d, want %d", result.Name, result.Rows, wantRows)
