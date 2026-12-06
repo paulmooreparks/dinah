@@ -17,6 +17,12 @@ import (
 	"studio/internal/acp"
 )
 
+
+// steeringTestWait bounds how long these tests wait for the model fixture. It is a
+// failure bound, not a measurement: the hosted runner, running every package at
+// once, took more than the five seconds these tests once allowed (6 December 2026).
+const steeringTestWait = 2 * time.Minute
+
 func TestSteeringIsInsertedAtTheNextModelExchange(t *testing.T) {
 	for _, scenario := range []string{"final response", "tool result", "save failure", "cancel"} {
 		t.Run(scenario, func(t *testing.T) {
@@ -65,7 +71,7 @@ func TestSteeringIsInsertedAtTheNextModelExchange(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer c.Close()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), steeringTestWait)
 			defer cancel()
 			var opened acp.NewSessionResult
 			if err := c.Call(ctx, "session/new", SessionParams{LoadSessionParams: acp.LoadSessionParams{Cwd: ws}}, &opened); err != nil {
@@ -212,7 +218,7 @@ func TestACancelDuringTheReplyLeavesQueuedSteeringUndelivered(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), steeringTestWait)
 	defer cancel()
 	var opened acp.NewSessionResult
 	if err := c.Call(ctx, "session/new", SessionParams{LoadSessionParams: acp.LoadSessionParams{Cwd: t.TempDir()}}, &opened); err != nil {
@@ -291,7 +297,7 @@ func TestSteeringDoesNotAnswerAnApproval(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), steeringTestWait)
 	defer cancel()
 	var opened acp.NewSessionResult
 	if err := c.Call(ctx, "session/new", SessionParams{LoadSessionParams: acp.LoadSessionParams{Cwd: t.TempDir()}}, &opened); err != nil {
