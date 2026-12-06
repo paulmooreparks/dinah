@@ -103,8 +103,52 @@
         return languagesReady;
     }
     function libs() {
-        if (!cmReady) { cmReady = loadScript(HERE + 'vendor/codemirror-6.43/codemirror.js?v=12').then(function () { cmLibrary = window.yavcCodeMirror; return cmLibrary; }).catch(function (e) { cmReady = null; throw e; }); }
+        if (!cmReady) { cmReady = loadScript(HERE + 'vendor/codemirror-6.43/codemirror.js?v=13').then(function () { cmLibrary = window.yavcCodeMirror; return cmLibrary; }).catch(function (e) { cmReady = null; throw e; }); }
         return cmReady.then(function (lib) { return languages().then(function () { return lib; }); });
+    }
+    /* Enter or Backspace on an empty list item in Markdown text leaves the list, as other editors do and as the visual view does (page-view.js
+       leaveEmptyItem). CodeMirror's own Markdown Enter first turned a tight list loose and wrote another empty item, and wrote a line that
+       Markdown read as part of the last item; its Backspace left the item's indent. A nested item moves out one level and becomes an item of
+       the list that holds it; an item at the top becomes an empty line with a blank line before it, and after it when text follows, so what
+       is typed there is a paragraph of its own. Only a list item the Markdown grammar sees counts, so a dash in a code block, or a list in a
+       quote, keeps CodeMirror's behaviour. The binding is put ahead of the one markdown() adds, and declines whatever it does not handle. */
+    var EMPTY_ITEM = /^([ \t]*)([-*+]|(\d{1,9})([.)]))([ \t]+\[[ xX]\])?[ \t]*$/, ANY_ITEM = /^([ \t]*)([-*+]|(\d{1,9})([.)]))[ \t]/;
+    function width(indent) { var w = 0; for (var i = 0; i < indent.length; i++) w = indent[i] === '\t' ? w + 4 - w % 4 : w + 1; return w; }
+    function leaveEmptyListItem(CM, view) {
+        var state = view.state, range = state.selection.main;
+        if (state.selection.ranges.length !== 1 || !range.empty) return false;
+        var line = state.doc.lineAt(range.head), m = EMPTY_ITEM.exec(line.text);
+        if (!m || range.head !== line.to) return false;
+        var inItem = false;
+        for (var node = CM.syntaxTree(state).resolveInner(range.head, -1); node; node = node.parent) {
+            if (node.name === 'Blockquote' || /^FencedCode|^CodeBlock|^HTMLBlock/.test(node.name)) return false;
+            if (node.name === 'ListItem') inItem = true;
+        }
+        if (!inItem) return false;
+        var own = width(m[1]), parent = null;
+        if (own > 0) {
+            for (var at = line.number - 1; at >= 1; at--) {
+                var text = state.doc.line(at).text, p = ANY_ITEM.exec(text);
+                if (p && width(p[1]) < own) { parent = p; break; }
+                // A line of text at the margin that is not an item is outside the list, so there is no item above to move into.
+                if (!p && /^\S/.test(text)) break;
+            }
+        }
+        var changes, cursor;
+        if (parent) {
+            var marker = parent[3] ? String(Number(parent[3]) + 1) + parent[4] : parent[2], insert = parent[1] + marker + (m[5] ? ' [ ]' : '') + ' ';
+            changes = { from: line.from, to: line.to, insert: insert }; cursor = line.from + insert.length;
+        } else {
+            var before = line.number > 1 && /\S/.test(state.doc.line(line.number - 1).text) ? '\n' : '';
+            var after = line.number < state.doc.lines && /\S/.test(state.doc.line(line.number + 1).text) ? '\n' : '';
+            changes = { from: line.from, to: line.to, insert: before + after }; cursor = line.from + before.length;
+        }
+        view.dispatch({ changes: changes, selection: { anchor: cursor }, scrollIntoView: true, userEvent: 'input' });
+        return true;
+    }
+    function markdownListKeys(CM) {
+        var run = function (view) { return leaveEmptyListItem(CM, view); };
+        return CM.Prec.highest(CM.keymap.of([{ key: 'Enter', run: run }, { key: 'Backspace', run: run }]));
     }
     var pagesReady = null;
     function pages() {
@@ -2181,7 +2225,7 @@
     window.yavcMdEditor = {
         here: HERE, stamp: STAMP, placeholder: PLACEHOLDER, pages: pages, pageSetup: pageSetup, styles: styles, macros: macros, exports: documentExports,
         colourRows: pickerRows, wireColours: wirePickers, formCurrent: formCurrent,
-        libs: libs, languageServices: languageServices, codeTheme: codeTheme, codeSearch: codeSearch, findBar: findBar, pageView: pageView, mermaid: mermaid, drawMermaid: drawDiagram, loadScript: loadScript,
+        libs: libs, markdownListKeys: markdownListKeys, languageServices: languageServices, codeTheme: codeTheme, codeSearch: codeSearch, findBar: findBar, pageView: pageView, mermaid: mermaid, drawMermaid: drawDiagram, loadScript: loadScript,
         FORMATS: FORMATS, STYLES: STYLES, INSERTS: INSERTS, SHORTCODES: SHORTCODES, MENU: MENU, STOCK_CLASSES: STOCK_CLASSES,
         tableCommand: tableCommand, quoteState: quoteState, wordCount: wordCount, readingMinutes: readingMinutes,
         commands: commands, editing: editing, apply: apply, classesOf: classesOf, insertItem: insertItem, inserts: inserts, textFormat: textFormat, textInsert: textInsert,

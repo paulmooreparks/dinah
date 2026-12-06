@@ -451,7 +451,7 @@
                 return colours[lang] || [];
             }
             /* A fenced block is coloured in the language it says, when that grammar has loaded. */
-            if (lang === 'markdown') { return [CM.markdown(window.yavcLanguages ? { codeLanguages: window.yavcLanguages.descriptions(CM) } : {}), shortcodeExtensions()]; }
+            if (lang === 'markdown') { return [window.yavcMdEditor && window.yavcMdEditor.markdownListKeys ? window.yavcMdEditor.markdownListKeys(CM) : [], CM.markdown(window.yavcLanguages ? { codeLanguages: window.yavcLanguages.descriptions(CM) } : {}), shortcodeExtensions()]; }
             if (lang === 'json') { return CM.json(); }
             if (lang === 'css') { return CM.css(); }
             if (lang === 'html') { return CM.html(); }
