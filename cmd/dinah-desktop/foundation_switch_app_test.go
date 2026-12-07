@@ -249,7 +249,7 @@ func TestFoundationProductionSwitchJoinsAdmittedHandler(t *testing.T) {
 			releaseHandler()
 		}
 	}()
-	host, release := a.foundationSwitchHost(t.Context(), s.ID(), nil)
+	host, release := a.foundationSwitchHost(t.Context(), s.ID(), nil, nil, true, nil)
 	defer release()
 	entered := make(chan struct{})
 	export := make(chan struct{}, 1)

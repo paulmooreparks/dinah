@@ -107,7 +107,7 @@ func (a *App) PreviewSessionContinuation(id, provider string) (SessionContinuati
 
 func (a *App) ContinueSessionWithProvider(id, provider, revision string) (SessionContinuationResult, error) {
 	if a.foundation != nil {
-		return a.foundationContinue(id, provider, revision)
+		return a.foundationContinue(id, provider, revision, nil, nil)
 	}
 	return a.continuations().ContinueSession(id, provider, revision)
 }

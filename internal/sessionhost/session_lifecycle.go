@@ -42,8 +42,8 @@ type SessionLifecycleHost struct {
 	BeginListing         func(string, string) (uint64, error)
 	FinishListing        func(string, string, uint64, []acp.SessionInfo, bool) error
 	RecordedActivity     func(string) string
-	BeforeOpen           func(string, string) (Info, bool, error)
-	MissingSession       func(string, string, error) (Info, error)
+	BeforeOpen           func(ws, id string, override map[string]json.RawMessage) (Info, bool, error)
+	MissingSession       func(ws, id string, override map[string]json.RawMessage, refused error) (Info, error)
 	NormalizeProvider    func(string) string
 	PrepareApplets       func(string, string) error
 	Live                 func(string) (Connection, acp.InitializeResult, error)
@@ -633,7 +633,7 @@ func (l *SessionLifecycle) openExact(ws, id string, override map[string]json.Raw
 		close(call.done)
 	}()
 	if l.host.BeforeOpen != nil {
-		if info, handled, err := l.host.BeforeOpen(ws, id); handled || err != nil {
+		if info, handled, err := l.host.BeforeOpen(ws, id, override); handled || err != nil {
 			call.info, call.err = info, err
 			return call.info, call.err
 		}
@@ -641,7 +641,7 @@ func (l *SessionLifecycle) openExact(ws, id string, override map[string]json.Raw
 	call.info, call.err = l.openOne(ws, id, override, full)
 	var missing *nativeReopenMissingError
 	if errors.As(call.err, &missing) && l.host.MissingSession != nil {
-		call.info, call.err = l.host.MissingSession(ws, id, call.err)
+		call.info, call.err = l.host.MissingSession(ws, id, override, call.err)
 	}
 	return call.info, call.err
 }
