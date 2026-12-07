@@ -212,8 +212,16 @@ func keepFoundationRestartAwaiting(r pausedRecord, entry pausedChat) error {
 	awaiting := pausedRecord{Run: r.Run, WithoutUpdate: r.WithoutUpdate}
 	data, err := statefile.ReadRegular(restartAwaitingPath())
 	if err == nil {
-		if json.Unmarshal(data, &awaiting) != nil || awaiting.Run != r.Run {
+		if json.Unmarshal(data, &awaiting) != nil {
 			return errors.New("an earlier restart outcome still needs review")
+		}
+		// A record whose chats have all been handled is finished, and this restart
+		// starts a new one. One that still has a chat awaiting its first open is kept.
+		if awaiting.Run != r.Run {
+			if len(awaiting.Chats) != 0 {
+				return errors.New("an earlier restart outcome still needs review")
+			}
+			awaiting = pausedRecord{Run: r.Run, WithoutUpdate: r.WithoutUpdate}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
