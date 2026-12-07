@@ -114,8 +114,12 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 					latest = &workspaceops.RoleReceipt{}
 				}
 				latest.NotCreated = true
-				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role.", Role: latest}, nil
+				// The record keeps only Dinah's own words, since a program's
+				// error text may contain a credential; the cause goes to the log.
+				logf("workspace", "error", "operation %s could not make a chat for role %s with %s (asked the program: %t): %v", r.ID, item.ID, item.Desired, latest.Dispatched, err)
+				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role. Dinah's log has the cause.", Role: latest}, nil
 			}
+			logf("workspace", "error", "operation %s does not know whether a chat was made for role %s with %s: %v", r.ID, item.ID, item.Desired, err)
 			// The outcome is unknown, unless the chat was received; then a
 			// resumed operation places it without asking for another one.
 			return workspaceops.StepResult{}, err
