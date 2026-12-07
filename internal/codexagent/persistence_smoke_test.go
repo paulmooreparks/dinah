@@ -3,11 +3,11 @@ package codexagent
 import (
 	"context"
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/places"
 )
 
 // This uses only new fixture threads and sends no model turn. It tests the
@@ -16,7 +16,7 @@ func TestInstalledEmptyThreadPersistence(t *testing.T) {
 	if os.Getenv("DINAH_CODEX_PERSISTENCE_SMOKE") != "1" {
 		t.Skip("set DINAH_CODEX_PERSISTENCE_SMOKE=1 for the isolated installed check")
 	}
-	path, err := exec.LookPath("codex")
+	path, err := places.LookPath("codex")
 	if err != nil {
 		t.Fatal(err)
 	}

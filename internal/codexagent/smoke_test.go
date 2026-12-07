@@ -3,11 +3,11 @@ package codexagent
 import (
 	"context"
 	"os"
-	"os/exec"
 	"testing"
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/places"
 )
 
 // This opt-in compatibility check makes no inference requests and uses an
@@ -22,7 +22,7 @@ func TestInstalledProtocolSmoke(t *testing.T) {
 }
 
 func installedProtocolSmoke(t *testing.T, mode string) {
-	path, err := exec.LookPath("codex")
+	path, err := places.LookPath("codex")
 	if err != nil {
 		t.Fatal(err)
 	}
