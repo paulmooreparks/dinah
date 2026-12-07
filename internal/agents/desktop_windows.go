@@ -6,6 +6,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows/registry"
+
+	"studio/internal/places"
 )
 
 // DevinDesktop is the installed Devin Desktop's name and version as Windows
@@ -15,6 +17,11 @@ import (
 // the machine and for the person, and starts nothing. It only shapes what
 // DevinMissing says; nothing is found through it.
 func DevinDesktop() string {
+	// The installed programs are the machine's and the account's, which no
+	// variable redirects, so a guarded process does not read them.
+	if places.AccountState("the installed programs") != nil {
+		return ""
+	}
 	roots := []struct {
 		key  registry.Key
 		path string

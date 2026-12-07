@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/tailscale/hujson"
+	"studio/internal/places"
 	"studio/internal/statefile"
 )
 
@@ -55,7 +55,7 @@ func commandProgramDir() (string, error) {
 			return dir, nil
 		}
 	}
-	if _, err := exec.LookPath(product.CommandProgram); err != nil {
+	if _, err := places.LookPath(product.CommandProgram); err != nil {
 		return "", fmt.Errorf("Devin steering requires the %s command beside %s or on PATH: %w", product.CommandProgram, product.Name, err)
 	}
 	return "", nil
