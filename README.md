@@ -26,6 +26,12 @@ DESIGN.md explains how sessions identify themselves using only documented Claude
 
 ## Setting Up
 
+A clean clone builds on its own: Go fetches the extension library, [dinah-extension-go](https://github.com/paulmooreparks/dinah-extension-go), at the release `go.mod` requires. Only taking an upstream release with `scripts/adopt-upstream.ps1` reads the library from a folder beside this one, to regenerate the third-party notices:
+
+```bash
+git clone https://github.com/paulmooreparks/dinah-extension-go ../dinah-extension-go
+```
+
 Install from this folder:
 
 ```bash
