@@ -239,7 +239,8 @@ func (a *App) keepFoundationRestartRefusal(run string, c pausedChat) error {
 	sum := sha256.Sum256([]byte(run + "\x00" + c.Chat))
 	n, fresh, err := a.saveNotification(Notification{
 		ID: fmt.Sprintf("restart-review-%x", sum[:12]), Kind: "app", Severity: "warning",
-		Title: "A paused chat needs review", Body: "The saved restart request could not be matched to the current chat attachment. It was retained without sending a continuation message. Open the chat to review its state.",
+		// Paul's wording, approved 7 December 2026 (docs/design/restart-any-time.md).
+		Title: "Not Resumed After Restart", Body: "This chat was working when " + product.Name + " restarted and was not told to carry on.",
 		Chats: []BusChatRef{{ID: c.Chat, Cwd: c.Cwd, Title: c.Title}},
 	})
 	if err == nil && fresh {

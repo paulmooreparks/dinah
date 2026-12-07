@@ -39,3 +39,26 @@ func TestAFinishedRestartRecordDoesNotHoldTheNextRestart(t *testing.T) {
 		t.Fatal("an unresolved earlier record was overwritten")
 	}
 }
+
+// The card for a paused chat that was not resumed says so plainly, with its chat
+// (Paul's wording, approved 7 December 2026).
+func TestTheNotResumedCardSaysWhatHappenedPlainly(t *testing.T) {
+	a, _ := providerTestApp(t)
+	if err := a.keepFoundationRestartRefusal("20261206T160931.903415300", pausedChat{Chat: "window-paused", Title: "Paused Chat", Cwd: t.TempDir()}); err != nil {
+		t.Fatal(err)
+	}
+	store, err := readNotifications()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range store.Items {
+		if len(n.Chats) == 1 && n.Chats[0].ID == "window-paused" {
+			want := "This chat was working when " + product.Name + " restarted and was not told to carry on."
+			if n.Title != "Not Resumed After Restart" || n.Body != want || n.Chats[0].Title != "Paused Chat" {
+				t.Fatalf("card %q / %q, want %q / %q", n.Title, n.Body, "Not Resumed After Restart", want)
+			}
+			return
+		}
+	}
+	t.Fatal("no card for the chat that was not resumed")
+}

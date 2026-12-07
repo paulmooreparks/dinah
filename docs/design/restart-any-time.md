@@ -8,6 +8,12 @@ The durable pause record adds withoutUpdate. An absent field retains the interpr
 
 The program is restarted by its executable path with the existing --after process wait. This does not promise preservation of arbitrary launch arguments or of an old executable image if somebody replaces its file while it runs. Neither was part of the existing restart contract. Native storage persistence remains outside this change.
 
+## A paused chat that was not resumed
+
+A chat that was working when the window restarted is told to carry on once the window is back. When that cannot be done, the window raises one card for the chat. Paul approved its wording on 7 December 2026: the title "Not Resumed After Restart", the chat's title shown on the card as other chat cards show it, the body "This chat was working when Dinah restarted and was not told to carry on.", and the buttons Open Chat and Dismiss. The product's own name takes the place of "Dinah". The card replaces "A paused chat needs review", whose body blamed the chat's attachment whatever the cause and whose chat the page did not show.
+
+A paused chat that is not open when the window starts waits in the restart-awaiting record for its first open. A record whose chats have all been handled is finished, and the next restart starts a new one. Until 7 December a finished record from an earlier restart refused every new entry, so every restart that paused a chat not yet open left it unresumed behind a card.
+
 ## Verification
 
 The implementation is on engine/restart-any-time, based on master 5db16def. Product source is committed at 8b443882. Commit 1f398dcf corrects the menu test's row lookup; 358a43ab adds the hidden harness's optional installed-browser path. The branch has not been merged, pushed or installed.
