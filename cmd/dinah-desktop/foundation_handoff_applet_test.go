@@ -219,7 +219,7 @@ func TestFoundationHandoffReaderRevokedAsConsentCompletes(t *testing.T) {
 }
 
 func TestFoundationHandoffReaderRevocationCancelsConsent(t *testing.T) {
-	for _, transition := range []string{"close", "disconnect", "delete", "switch", "retired-switch", "replacement"} {
+	for _, transition := range []string{"close", "disconnect", "delete", "erase", "switch", "retired-switch", "replacement"} {
 		t.Run(transition, func(t *testing.T) {
 			a, s, peer, _, client := handoffReaderFixture(t)
 			inv := startTestHandoffRead(t, a, client, "cancel", `{}`)
@@ -230,7 +230,22 @@ func TestFoundationHandoffReaderRevocationCancelsConsent(t *testing.T) {
 			case "disconnect":
 				a.revokeAppletChannels(peer)
 			case "delete":
-				// Delete Chat is refused until the Recycle Bin is restored; the deletion beneath it is the same.
+				// The chat is working, so Delete is refused with a sentence and disturbs
+				// nothing: the question is still pending. The session is then revoked. The run that
+				// the fixture started may end just before Delete is pressed, and a chat that is not
+				// working is moved to the Recycle Bin, so that outcome is accepted only when the chat
+				// is no longer working.
+				err := a.RemoveChat(s.ID())
+				if err == nil && s.Working() || err != nil && !strings.Contains(err.Error(), "Wait for this chat") {
+					t.Fatalf("a working chat was not refused: %v", err)
+				}
+				if err != nil && len(a.permissions().Pending()) != 1 {
+					t.Fatal("a refused deletion disturbed the pending question")
+				}
+				a.revokeAppletSession(s.ID())
+			case "erase":
+				// The erasure beneath Delete Chat leaves the pending question to the revocation that
+				// follows.
 				if err := a.foundationRemoveChat(s.ID()); err != nil {
 					t.Fatal(err)
 				}

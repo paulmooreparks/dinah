@@ -12,6 +12,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/foundation"
 )
 
 func (a *App) cleanupDeleteProvider(member LogicalChatMember) (bool, error) {
@@ -41,6 +42,14 @@ func (a *App) cleanupDeleteProvider(member LogicalChatMember) (bool, error) {
 func (a *App) DeleteRemovedChat(id string) ChatCleanupResult {
 	a.chatCleanupMu.Lock()
 	defer a.chatCleanupMu.Unlock()
+	if a.foundation != nil {
+		result, err := a.finalizeClosedFoundationRecycle(id, foundation.RecycleDeleteNow)
+		result.SessionID = id
+		if err != nil {
+			return a.cleanupResult(id, "deleted", err)
+		}
+		return result
+	}
 	record, ok := a.cleanupRecord(id)
 	if !ok || record.Group == "" || record.Stage != "retained" && record.Stage != "finalizing" {
 		return a.cleanupResult(id, "deleted", refuseChatCleanup("Only a Recycle Bin entry can be permanently deleted."))

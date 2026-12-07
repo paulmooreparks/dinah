@@ -4,7 +4,9 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"path/filepath"
 	"testing"
+	"time"
 
 	"studio/internal/bus"
 	"studio/internal/foundation"
@@ -97,8 +99,11 @@ func TestClosedFoundationRecyclePinsQueueAndResumableDisplayNotification(t *test
 		}
 		return nil
 	}
-	if err = mutate(a.restoreClosedFoundationRecycle); !errors.Is(err, inventedFailure) {
-		t.Fatal(err)
+	if listing, e := a.cleanupRowFor(chat.ID); e != nil || len(listing.Removed) != 1 || !listing.Removed[0].Restorable {
+		t.Fatal(listing, e)
+	}
+	if result := a.RestoreRemovedChat(chat.ID); result.OK || result.Error != inventedFailure.Error() || result.Row == nil || !result.Row.Restorable {
+		t.Fatal(result)
 	}
 	if restoredEvents != 0 {
 		t.Fatal("restore event preceded pending notification completion")
@@ -115,8 +120,8 @@ func TestClosedFoundationRecyclePinsQueueAndResumableDisplayNotification(t *test
 	}
 	defer store.Close()
 	a.foundation = store
-	if err = mutate(a.restoreClosedFoundationRecycle); err != nil {
-		t.Fatal(err)
+	if result := a.RestoreRemovedChat(chat.ID); !result.OK || result.Row == nil || result.Row.Restorable {
+		t.Fatal(result)
 	}
 	if refreshes != 2 || restoredEvents != 1 || len(conn.calls.Snapshot()) != beforeCalls || a.session(chat.ID) != nil {
 		t.Fatal("closed lifecycle contacted provider or failed notification replay", refreshes, conn.calls.Snapshot())
@@ -134,7 +139,7 @@ func TestClosedFoundationRecyclePinsQueueAndResumableDisplayNotification(t *test
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err = mutate(a.restoreClosedFoundationRecycle); err == nil {
+	if result := a.RestoreRemovedChat(chat.ID); result.OK {
 		t.Fatal("ordinary active chat accepted as a new Restore")
 	}
 }
@@ -181,5 +186,78 @@ func TestClosedFoundationRecycleTeamLeadRefusalRestoresEmptyReservation(t *testi
 		return nil
 	}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestFoundationPublicRestoreAndRecoveryGuards(t *testing.T) {
+	for _, scenario := range []string{"retained", "restoring", "restored_cleanup", "notification", "expired", "missing-workspace", "retaining"} {
+		t.Run(scenario, func(t *testing.T) {
+			a, store, _ := openFoundationDeleteTestApp(t)
+			now := time.Now().UTC()
+			a.chatCleanupHooks.Now = func() time.Time { return now }
+			ws := t.TempDir()
+			if scenario == "missing-workspace" {
+				ws = filepath.Join(ws, "absent")
+			}
+			chat, err := store.CreateChat(t.Context(), foundation.Chat{Workspace: ws, Title: "Invented recovery"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			removed := now
+			if scenario == "expired" {
+				removed = now.Add(-31 * 24 * time.Hour)
+			}
+			entry, err := store.BeginRecycle(t.Context(), chat.ID, chat.Generation, removed)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if scenario != "retaining" {
+				if err = store.AdvanceRecycle(t.Context(), chat.ID, entry.Token, "retaining", "retained", removed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "restoring" || scenario == "restored_cleanup" || scenario == "notification" {
+				if err = store.AdvanceRecycle(t.Context(), chat.ID, entry.Token, "retained", "restoring", removed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "restored_cleanup" || scenario == "notification" {
+				if err = store.AdvanceRecycle(t.Context(), chat.ID, entry.Token, "restoring", "restored_cleanup", removed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if scenario == "notification" {
+				if err = store.PublishRecycleRestore(t.Context(), chat.ID, entry.Token, removed); err != nil {
+					t.Fatal(err)
+				}
+			}
+			expected := scenario == "retained" || scenario == "restoring" || scenario == "restored_cleanup" || scenario == "notification"
+			listing, err := a.cleanupRowFor(chat.ID)
+			if err != nil || len(listing.Removed) != 1 || listing.Removed[0].Restorable != expected {
+				t.Fatal(listing, err)
+			}
+			if scenario == "restoring" || scenario == "restored_cleanup" || scenario == "notification" {
+				if err = a.reconcileChatRemovals(); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				// A sweep cannot authorize a new restore, even for a valid retained entry.
+				if err = a.reconcileChatRemovals(); err != nil {
+					t.Fatal(err)
+				}
+				if _, err = store.RecycleEntry(t.Context(), chat.ID); err != nil {
+					t.Fatal("sweep changed unrequested restore", err)
+				}
+				if result := a.RestoreRemovedChat(chat.ID); result.OK != expected {
+					t.Fatal(result)
+				}
+			}
+			if a.session(chat.ID) != nil {
+				t.Fatal("restore contacted provider")
+			}
+			if _, err = store.Chat(t.Context(), chat.ID); (err == nil) != expected {
+				t.Fatal("incorrect visibility", err)
+			}
+		})
 	}
 }

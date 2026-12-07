@@ -8,11 +8,12 @@ import (
 	"sort"
 	"time"
 
+	"studio/internal/bus"
 	"studio/internal/foundation"
 )
 
 // Foundation listing uses local metadata only. It never reads message bodies,
-// provider history or legacy transcript archives. Mutations remain guarded.
+// provider history or legacy transcript archives.
 func (a *App) foundationCleanupListing(only string) (ChatCleanupListing, error) {
 	ctx := context.Background()
 	listing := ChatCleanupListing{Rows: []ChatCleanupRow{}, Removed: []ChatCleanupRow{}, RetentionDays: 30, GeneratedAt: a.cleanupNow().Format(time.RFC3339Nano), ProviderDeletionEnabled: true, FinalDeleteConfirmation: chatCleanupFinalConfirmation}
@@ -38,7 +39,7 @@ func (a *App) foundationCleanupListing(only string) (ChatCleanupListing, error) 
 		if chat.UpdatedAt == time.UnixMicro(0).UTC().Format(time.RFC3339Nano) {
 			chat.UpdatedAt = ""
 		}
-		row := ChatCleanupRow{SessionID: chat.ID, SessionIDs: []string{chat.ID}, Title: chat.Title, Workspace: chat.Workspace, LastActivity: chat.UpdatedAt, Provider: chat.Provider, ProviderName: providerName(chat.Provider), ProgramCopies: []ChatProgramCopy{}, ProviderDeletion: "unknown", FinalDeleteConfirmation: chatCleanupFinalConfirmation, Refusal: foundationRecycleUnavailable}
+		row := ChatCleanupRow{SessionID: chat.ID, SessionIDs: []string{chat.ID}, Title: chat.Title, Workspace: chat.Workspace, LastActivity: chat.UpdatedAt, Provider: chat.Provider, ProviderName: providerName(chat.Provider), ProgramCopies: []ChatProgramCopy{}, ProviderDeletion: "unknown", FinalDeleteConfirmation: chatCleanupFinalConfirmation}
 		for _, workspace := range saved.WorkspaceRecords {
 			if workspace.ExecutionPath == chat.Workspace {
 				row.WorkspaceID, row.WorkspaceName = workspace.ID, workspace.Name
@@ -86,10 +87,44 @@ func (a *App) foundationCleanupListing(only string) (ChatCleanupListing, error) 
 			}
 		}
 		if entry == nil {
-			listing.Rows = append(listing.Rows, row)
+			_, pending, e := a.foundation.RestoreNotification(ctx, chat.ID)
+			if e != nil {
+				return e
+			}
+			if pending {
+				row.RuntimeNote = "Restore has published this chat. Display refresh is still pending."
+				if _, e = a.foundationRestoreDisplayHook(); e != nil {
+					row.RestoreRefusal = e.Error()
+				} else {
+					row.Restorable = true
+				}
+				listing.Removed = append(listing.Removed, row)
+			} else {
+				row.Refusal = a.foundationCleanupBusyRefusal(chat.ID)
+				if row.Refusal == "" && chat.Head {
+					if root, _, cErr := a.foundation.ContinuationIdentity(ctx, chat.ID); cErr == nil && root != "" {
+						if bErr := a.busHost().With(func(b *bus.Bus) error {
+							return b.CheckRecipientRemoval(root)
+						}); bErr != nil {
+							var lead *bus.TeamLeadRefusal
+							if errors.As(bErr, &lead) {
+								row.Refusal = lead.Error()
+							} else {
+								return bErr
+							}
+						}
+					}
+				}
+				row.Eligible = row.Refusal == ""
+				listing.Rows = append(listing.Rows, row)
+			}
 		} else {
 			row.RemovedAt, row.ExpiresAt = time.Unix(0, entry.RemovedAt).UTC().Format(time.RFC3339Nano), time.Unix(0, entry.ExpiresAt).UTC().Format(time.RFC3339Nano)
-			row.RestoreRefusal = foundationRecycleUnavailable
+			if e := a.foundationRestoreEligibility(ctx, chat, *entry); e != nil {
+				row.RestoreRefusal = e.Error()
+			} else {
+				row.Restorable = true
+			}
 			listing.Removed = append(listing.Removed, row)
 		}
 		return nil

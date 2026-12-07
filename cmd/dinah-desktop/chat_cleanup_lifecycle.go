@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"database/sql"
 	"encoding/base64"
 	"errors"
 	"os"
@@ -52,11 +53,107 @@ func (a *App) RemoveChat(id string) error {
 	return a.stageChatCleanup(id)
 }
 
-const foundationRecycleUnavailable = "Delete Chat is unavailable until the Recycle Bin is restored."
+func (a *App) foundationCleanupBusyRefusal(id string) string {
+	if _, active := a.transferRunning.Load(id); active {
+		return "Wait for this chat's switch or recovery to finish."
+	}
+	if _, _, active := a.busCoordinator().CurrentDeliveryAttempt(id); active {
+		return "Wait for this chat's current opening to finish."
+	}
+	if live := a.session(id); live != nil {
+		if live.Working() || live.Receiving() {
+			return "Wait for this chat to finish working or opening."
+		}
+		if live.Switching() || live.FoundationSwitching() {
+			return "Wait for this chat's provider change to finish."
+		}
+		if live.QueueCount() != 0 || live.PendingCount() != 0 {
+			return "Wait for this chat's queued work to finish."
+		}
+	}
+	return ""
+}
+
+func (a *App) stageFoundationRecycle(id string) error {
+	if id == "" {
+		return refuseChatCleanup("A chat ID is required to delete a chat.")
+	}
+	ctx := context.Background()
+	entry, err := a.foundation.RecycleEntry(ctx, id)
+	if err == nil {
+		if entry.Phase == "retained" {
+			return nil
+		}
+		if entry.Phase != "retaining" {
+			return refuseChatCleanup("Another cleanup operation is in progress.")
+		}
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return err
+	} else {
+		chat, chatErr := a.foundation.Chat(ctx, id)
+		if errors.Is(chatErr, sql.ErrNoRows) {
+			tombstoned, tErr := a.foundation.ChatTombstoned(ctx, id)
+			if tErr != nil {
+				return tErr
+			}
+			if tombstoned {
+				return a.foundationStopAndDrain(ctx, id)
+			}
+			return refuseChatCleanup("This chat is not in the local inventory.")
+		}
+		if chatErr != nil {
+			return chatErr
+		}
+		if reason := a.foundationCleanupBusyRefusal(id); reason != "" {
+			return refuseChatCleanup(reason)
+		}
+		if chat.Head {
+			if root, _, cErr := a.foundation.ContinuationIdentity(ctx, id); cErr == nil && root != "" {
+				if bErr := a.busHost().With(func(b *bus.Bus) error {
+					return b.CheckRecipientRemoval(root)
+				}); bErr != nil {
+					var lead *bus.TeamLeadRefusal
+					if errors.As(bErr, &lead) {
+						return refuseChatCleanup(lead.Error())
+					}
+					return bErr
+				}
+			}
+		}
+		// The busy check, the stop and drain and the reservation run under the one
+		// per-chat serializer that switching and admission take, so nothing can start
+		// between them, and a chat that is busy is refused without being hidden. Both
+		// callbacks read only runtime state and call no serialized store method.
+		_, err = a.foundation.RecycleChatWithLifecycle(ctx, id, chat.Generation, a.cleanupNow(), func() error {
+			if reason := a.foundationCleanupBusyRefusal(id); reason != "" {
+				return refuseChatCleanup(reason)
+			}
+			return nil
+		}, func(drainCtx context.Context) error {
+			if a.session(id) == nil {
+				return nil
+			}
+			return a.foundationStopAndDrain(drainCtx, id)
+		})
+		if err != nil {
+			return err
+		}
+		return a.stageClosedFoundationRecycle(id)
+	}
+	if reason := a.foundationCleanupBusyRefusal(id); reason != "" {
+		return refuseChatCleanup(reason)
+	}
+	if a.session(id) != nil {
+		if err := a.foundationStopAndDrain(ctx, id); err != nil {
+			return err
+		}
+	}
+	return a.stageClosedFoundationRecycle(id)
+}
 
 func (a *App) stageChatCleanup(id string) error {
 	if a.foundation != nil {
-		return refuseChatCleanup(foundationRecycleUnavailable)
+		return a.stageFoundationRecycle(id)
 	}
 	if r, ok := a.cleanupRecord(id); ok {
 		switch r.Stage {
@@ -429,7 +526,12 @@ func (a *App) RemoveChats(ids []string) []ChatCleanupResult {
 func (a *App) RestoreRemovedChat(id string) ChatCleanupResult {
 	a.chatCleanupMu.Lock()
 	defer a.chatCleanupMu.Unlock()
-	err := a.restoreChatCleanup(id)
+	var err error
+	if a.foundation != nil {
+		err = a.restoreClosedFoundationRecycle(id)
+	} else {
+		err = a.restoreChatCleanup(id)
+	}
 	return a.cleanupResult(id, "restored", err)
 }
 
@@ -543,7 +645,7 @@ func removeChatCleanupArchive(id string) error {
 
 func (a *App) sweepChatCleanup() error {
 	if a.foundation != nil {
-		return nil
+		return a.reconcileFoundationRestores()
 	}
 	a.mu.Lock()
 	records := map[string]chatRemoval{}

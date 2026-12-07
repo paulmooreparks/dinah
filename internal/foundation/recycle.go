@@ -62,6 +62,54 @@ func (s *Store) BeginRecycle(ctx context.Context, id string, generation int64, n
 	}
 	release := switchLocks.Lock(s.root + "\x00" + id)
 	defer release()
+	return s.beginRecycleLocked(ctx, id, generation, now)
+}
+
+// RecycleChatWithLifecycle reserves a chat for the Recycle Bin after the host has
+// shown, under the per-chat serializer that switching, admission and deletion share,
+// that the chat is not busy and has stopped and drained it. busy returns the host's
+// refusal when a run, a switch, an opening or queued work is in progress; its error
+// is returned as it is and the chat is left as it was, visible and unchanged. drain
+// runs only when busy returned nil. Both run under the serializer without a SQL
+// transaction and must not reenter serialized store operations, and completion of
+// registered provider runs must not acquire the serializer held here (the rule of
+// DeleteChatWithLifecycle). The reservation is written under the same hold, so no
+// run or switch can be admitted between the check, the drain and the reservation.
+func (s *Store) RecycleChatWithLifecycle(ctx context.Context, id string, generation int64, now time.Time, busy func() error, drain func(context.Context) error) (RecycleEntry, error) {
+	if id == "" || !small(id) || generation < 1 || !validRecycleTime(now) || busy == nil || drain == nil {
+		return RecycleEntry{}, ErrInvalid
+	}
+	release := switchLocks.Lock(s.root + "\x00" + id)
+	defer release()
+	if err := ctx.Err(); err != nil {
+		return RecycleEntry{}, err
+	}
+	if _, err := recycleEntry(ctx, s.db, id); err == nil {
+		// A reservation already exists: it is resumed as BeginRecycle resumes it.
+		return s.beginRecycleLocked(ctx, id, generation, now)
+	} else if !errors.Is(err, sql.ErrNoRows) {
+		return RecycleEntry{}, err
+	}
+	if err := chatAvailable(ctx, s.db, id); err != nil {
+		return RecycleEntry{}, err
+	}
+	var current int64
+	if err := s.db.QueryRowContext(ctx, "SELECT generation FROM chats WHERE id=?", id).Scan(&current); err != nil {
+		return RecycleEntry{}, err
+	}
+	if current != generation {
+		return RecycleEntry{}, ErrSwitchChanged
+	}
+	if err := busy(); err != nil {
+		return RecycleEntry{}, err
+	}
+	if err := drain(ctx); err != nil {
+		return RecycleEntry{}, err
+	}
+	return s.beginRecycleLocked(ctx, id, generation, now)
+}
+
+func (s *Store) beginRecycleLocked(ctx context.Context, id string, generation int64, now time.Time) (RecycleEntry, error) {
 	s.writer.Lock()
 	defer s.writer.Unlock()
 	tx, err := s.db.BeginTx(ctx, nil)

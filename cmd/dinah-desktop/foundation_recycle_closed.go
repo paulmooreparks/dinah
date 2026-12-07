@@ -118,6 +118,27 @@ func (a *App) foundationRestoreDisplayHook() (func(context.Context, string) erro
 	return nil, errors.New("the reviewed display restore hook must be composed before Restore is enabled")
 }
 
+// foundationRestoreEligibility checks the same retained-entry boundary used by
+// the public command and the listing. The mutation still rechecks the token
+// and generation at each durable transition.
+func (a *App) foundationRestoreEligibility(ctx context.Context, chat foundation.Chat, entry foundation.RecycleEntry) error {
+	if _, err := a.foundationRestoreDisplayHook(); err != nil {
+		return err
+	}
+	if entry.ExpiresAt <= a.cleanupNow().UnixNano() {
+		return foundation.ErrRecycleExpired
+	}
+	switch entry.Phase {
+	case "retained", "restoring", "restored_cleanup":
+	default:
+		return refuseChatCleanup("This entry is not ready for Restore.")
+	}
+	if info, err := os.Stat(chat.Workspace); err != nil || !info.IsDir() {
+		return refuseChatCleanup("Restore requires this chat's workspace folder to exist.")
+	}
+	_, _, err := a.foundation.RecycleRestoreRecipient(ctx, chat.ID, entry.Token)
+	return err
+}
 func (a *App) restoreClosedFoundationRecycle(id string) error {
 	ctx := context.Background()
 	refresh, err := a.foundationRestoreDisplayHook()
@@ -141,15 +162,12 @@ func (a *App) restoreClosedFoundationRecycle(id string) error {
 	if err != nil {
 		return err
 	}
-	if entry.ExpiresAt <= a.cleanupNow().UnixNano() {
-		return foundation.ErrRecycleExpired
-	}
 	chat, err := a.foundation.RecycleChat(ctx, id, entry.Token)
 	if err != nil {
 		return err
 	}
-	if info, e := os.Stat(chat.Workspace); e != nil || !info.IsDir() {
-		return refuseChatCleanup("Restore requires this chat's workspace folder to exist.")
+	if err = a.foundationRestoreEligibility(ctx, chat, entry); err != nil {
+		return err
 	}
 	if entry.Phase == "retained" {
 		if err = a.foundation.AdvanceRecycle(ctx, id, entry.Token, "retained", "restoring", a.cleanupNow()); err != nil {
@@ -233,4 +251,25 @@ func (a *App) finishFoundationRestoreNotification(ctx context.Context, id string
 		return err
 	}
 	return a.foundation.AcknowledgeRestoreNotification(ctx, id, generation)
+}
+
+// Resume only durable, explicitly started restores. A failed attempt remains
+// retryable through the same public command and the next bounded sweep.
+func (a *App) reconcileFoundationRestores() error {
+	ctx := context.Background()
+	var result error
+	after := ""
+	for {
+		ids, err := a.foundation.ListRestoreWork(ctx, after, 100)
+		if err != nil {
+			return errors.Join(result, err)
+		}
+		for _, id := range ids {
+			result = errors.Join(result, a.restoreClosedFoundationRecycle(id))
+			after = id
+		}
+		if len(ids) < 100 {
+			return result
+		}
+	}
 }

@@ -333,10 +333,6 @@ func (a *App) orgChartActions(x orgChartActionSnapshot, chatID string) (OrgChart
 		}
 	}
 	if chatID != "" {
-		if a.foundation != nil {
-			out.Unavailable = append(out.Unavailable, OrgChartUnavailable{"delete_chat", foundationRecycleUnavailable})
-			return out, nil
-		}
 		listing, err := a.ListChatCleanup()
 		if err != nil {
 			return out, err

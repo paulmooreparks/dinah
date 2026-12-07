@@ -42,8 +42,9 @@ type testProviderConnection struct {
 	options []acp.ConfigOption
 	// closeErr is the answer to session/close.
 	closeErr error
-	// resumeErr is the answer to session/resume.
+	// resumeErr is the answer to session/resume, and onResume runs first, to hold it.
 	resumeErr error
+	onResume  func()
 	// onLoad runs when session/load is called, to replay messages.
 	onLoad func()
 	// onSetOption runs when session/set_config_option is called, before the
@@ -133,6 +134,9 @@ func (c *testProviderConnection) Call(_ context.Context, method string, params a
 		}
 		*result.(*ollamaagent.ImageInputResult) = ollamaagent.ImageInputResult{ImageInput: c.imageInput}
 	case "session/resume":
+		if c.onResume != nil {
+			c.onResume()
+		}
 		if c.resumeErr != nil {
 			return c.resumeErr
 		}

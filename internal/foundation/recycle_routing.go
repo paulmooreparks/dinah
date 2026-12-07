@@ -93,3 +93,25 @@ func (s *Store) CancelRecycleReservation(ctx context.Context, id, token string) 
 	}
 	return tx.Commit()
 }
+
+// ListRestoreWork returns only previously authorized, unfinished restorations.
+// A retained entry must still receive an explicit Restore command.
+func (s *Store) ListRestoreWork(ctx context.Context, after string, limit int) ([]string, error) {
+	if !small(after) || limit < 1 || limit > 100 {
+		return nil, ErrInvalid
+	}
+	rows, err := s.db.QueryContext(ctx, `SELECT chat_id FROM chat_recycle WHERE chat_id>? AND phase IN ('restoring','restored_cleanup') UNION SELECT chat_id FROM chat_restore_notifications WHERE chat_id>? ORDER BY chat_id LIMIT ?`, after, after, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err = rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
+}

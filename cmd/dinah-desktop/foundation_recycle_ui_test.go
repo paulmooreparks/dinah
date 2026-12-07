@@ -72,7 +72,7 @@ func TestFoundationRecycleDraftSurvivesStagingAndRejectsFinalizedStaleSave(t *te
 	}
 }
 
-func TestFoundationCleanupListingUsesClosedMetadataAndKeepsMutationGuard(t *testing.T) {
+func TestFoundationCleanupListingUsesClosedMetadataAndSupportsRemoval(t *testing.T) {
 	a, conn := providerTestApp(t)
 	root := t.TempDir()
 	if err := foundation.InitFresh(t.Context(), root); err != nil {
@@ -104,10 +104,10 @@ func TestFoundationCleanupListingUsesClosedMetadataAndKeepsMutationGuard(t *test
 		t.Fatal(listing, err)
 	}
 	row, removed := listing.Rows[0], listing.Removed[0]
-	if row.SessionID != first.ID || row.Provider != "codex" || len(row.ProgramCopies) != 1 || row.MessageCountKnown || row.Open || row.Eligible || row.Refusal != foundationRecycleUnavailable {
+	if row.SessionID != first.ID || row.Provider != "codex" || len(row.ProgramCopies) != 1 || row.MessageCountKnown || row.Open || !row.Eligible || row.Refusal != "" {
 		t.Fatal(row)
 	}
-	if removed.SessionID != entry.ChatID || removed.RemovedAt == "" || removed.ExpiresAt == "" || removed.Restorable || removed.RestoreRefusal != foundationRecycleUnavailable {
+	if removed.SessionID != entry.ChatID || removed.RemovedAt == "" || removed.ExpiresAt == "" || removed.Restorable || removed.RestoreRefusal != "This entry is not ready for Restore." {
 		t.Fatal(removed)
 	}
 	one, err := a.cleanupRowFor(first.ID)
@@ -122,9 +122,6 @@ func TestFoundationCleanupListingUsesClosedMetadataAndKeepsMutationGuard(t *test
 	if len(conn.calls.Snapshot()) != 0 {
 		t.Fatal("cleanup listing contacted a provider", conn.calls.Snapshot())
 	}
-	if err = a.RemoveChat(first.ID); err == nil {
-		t.Fatal("listing preparation enabled public removal")
-	}
 	if err = store.AdvanceRecycle(t.Context(), second.ID, entry.Token, "retaining", "retained", time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
@@ -137,8 +134,21 @@ func TestFoundationCleanupListingUsesClosedMetadataAndKeepsMutationGuard(t *test
 	if err = store.PublishRecycleRestore(t.Context(), second.ID, entry.Token, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
+	if listing, e := a.cleanupRowFor(second.ID); e != nil || len(listing.Removed) != 1 || !listing.Removed[0].Restorable {
+		t.Fatal(listing, e)
+	}
+	if result := a.RestoreRemovedChat(second.ID); !result.OK {
+		t.Fatal(result)
+	}
 	listing, err = a.ListChatCleanup()
 	if err != nil || len(listing.Rows) != 2 || listing.Rows[0].SessionID != first.ID || listing.Rows[1].SessionID != second.ID {
 		t.Fatal("fractional timestamp sort is wrong", listing, err)
+	}
+	if err = a.RemoveChat(first.ID); err != nil {
+		t.Fatalf("RemoveChat(first) failed: %v", err)
+	}
+	listing, err = a.ListChatCleanup()
+	if err != nil || len(listing.Rows) != 1 || listing.Rows[0].SessionID != second.ID || len(listing.Removed) != 1 || listing.Removed[0].SessionID != first.ID || !listing.Removed[0].Restorable {
+		t.Fatalf("listing after RemoveChat(first) = %+v, %v", listing, err)
 	}
 }

@@ -16,9 +16,8 @@ import (
 	"studio/internal/foundation"
 )
 
-// Delete Chat itself is refused on a foundation profile until the Recycle Bin is
-// restored, so the tests of deletion call foundationRemoveChat, the foundation
-// deletion that Delete Chat used before.
+// Delete Chat moves a chat to the Recycle Bin. These tests cover the erasure beneath
+// it, foundationRemoveChat, which the Recycle Bin's final deletion uses.
 func openFoundationDeleteTestApp(t *testing.T) (*App, *foundation.Store, string) {
 	t.Helper()
 	a, _ := providerTestApp(t)
@@ -240,10 +239,6 @@ func TestFoundationDeleteInterruptedRetryAfterRestart(t *testing.T) {
 }
 
 func TestFoundationDeleteSessionAndHideSessionDelegate(t *testing.T) {
-	// Delete Chat, DeleteSession and HideSession are refused on a foundation profile
-	// until the Recycle Bin is restored (foundationRecycleUnavailable). They refuse
-	// alike and leave the chat in place; the deletion itself is covered through
-	// foundationRemoveChat by the tests around this one.
 	a, store, _ := openFoundationDeleteTestApp(t)
 	ctx := context.Background()
 
@@ -255,15 +250,17 @@ func TestFoundationDeleteSessionAndHideSessionDelegate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name, remove := range map[string]func(string) error{"DeleteSession": a.DeleteSession, "HideSession": a.HideSession, "RemoveChat": a.RemoveChat} {
-		for _, id := range []string{info1.ID, info2.ID} {
-			if err = remove(id); err == nil || err.Error() != foundationRecycleUnavailable {
-				t.Fatalf("%s on a foundation profile: %v, want the Recycle Bin refusal", name, err)
-			}
-			if _, err = store.Chat(ctx, id); err != nil {
-				t.Fatalf("%s's refusal did not leave the chat: %v", name, err)
-			}
-		}
+	if err = a.DeleteSession(info1.ID); err != nil {
+		t.Fatalf("DeleteSession failed: %v", err)
+	}
+	if err = a.HideSession(info2.ID); err != nil {
+		t.Fatalf("HideSession failed: %v", err)
+	}
+	if _, err = store.Chat(ctx, info1.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("DeleteSession did not delete chat: %v", err)
+	}
+	if _, err = store.Chat(ctx, info2.ID); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("HideSession did not delete chat: %v", err)
 	}
 }
 
@@ -664,5 +661,223 @@ func TestFoundationSwitchWinningBeforeDeletePreservesLiveRuntime(t *testing.T) {
 	}
 	if s.Switching() {
 		t.Fatal("stale deletion left Switching set on intact runtime")
+	}
+}
+
+// The same checks of deletion as above, through Delete Chat, which on this branch moves
+// the chat to the Recycle Bin.
+
+// Removing a chat moves it to the Recycle Bin: a file where the export folder of the
+// earlier erasure was kept does not matter, the chat is retained and hidden, the
+// retention survives a restart, and the chat can be restored.
+func TestFoundationRemoveRetainsTheChatAcrossARestartAndCanRestoreIt(t *testing.T) {
+	a, store, root := openFoundationDeleteTestApp(t)
+	ctx := context.Background()
+
+	info, err := a.NewSessionAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.session(info.ID)
+	if err = os.WriteFile(filepath.Join(root, "history-exports"), []byte("obstruct export dir"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err = a.RemoveChat(s.ID()); err != nil {
+		t.Fatalf("removal failed: %v", err)
+	}
+	if entry, err := store.RecycleEntry(ctx, s.ID()); err != nil || entry.Phase != "retained" {
+		t.Fatalf("the chat was not retained: %+v, %v", entry, err)
+	}
+	if _, err = store.Chat(ctx, s.ID()); !errors.Is(err, sql.ErrNoRows) {
+		t.Fatalf("a removed chat stayed visible: %v", err)
+	}
+	if err = store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// A fresh App and Store on the same root: the Recycle Bin entry is still there.
+	a2, _ := providerTestApp(t)
+	store2, err := foundation.Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store2.Close()
+	a2.foundation = store2
+	if entry, err := store2.RecycleEntry(ctx, s.ID()); err != nil || entry.Phase != "retained" {
+		t.Fatalf("the retention did not survive the restart: %+v, %v", entry, err)
+	}
+	if result := a2.RestoreRemovedChat(s.ID()); result.Error != "" {
+		t.Fatalf("the removed chat was not restored: %+v", result)
+	}
+	if _, err = store2.Chat(ctx, s.ID()); err != nil {
+		t.Fatalf("the restored chat is not visible: %v", err)
+	}
+}
+
+// A chat whose provider run is active is refused at once, with a sentence, and is
+// left as it was: visible, with its session live and the run going. Once the run
+// has ended, removing it moves it to the Recycle Bin.
+func TestFoundationRemoveRefusesAChatWithAnActiveProviderRunAndLeavesItAlone(t *testing.T) {
+	a, conn := providerTestApp(t)
+	root := t.TempDir()
+	ctx := context.Background()
+	if err := foundation.InitFresh(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	store, err := foundation.Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	a.foundation = store
+
+	blocker := &blockingPromptConn{testProviderConnection: conn, entered: make(chan struct{}, 1), release: make(chan struct{})}
+	initial := a.runtime.ProviderLocked("codex").Initialization()
+	a.runtime.PutProviderLocked("codex", newTestProvider(blocker, initial))
+
+	info, err := a.NewSessionAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.session(info.ID)
+	if s == nil {
+		t.Fatal("expected live session")
+	}
+	if err = a.Send(s.ID(), "invented prompt held by barrier", nil, nil); err != nil {
+		t.Fatalf("Send failed: %v", err)
+	}
+	// No wait for the provider to start: a run the admission registered is seen by the
+	// busy check as soon as Send has returned.
+	err = a.RemoveChat(s.ID())
+	if err == nil || !strings.Contains(err.Error(), "Wait for this chat") {
+		close(blocker.release)
+		t.Fatalf("a chat with an active run was not refused with a sentence: %v", err)
+	}
+	if _, err = store.Chat(ctx, s.ID()); err != nil {
+		close(blocker.release)
+		t.Fatalf("a refused chat was hidden: %v", err)
+	}
+	if _, err = store.RecycleEntry(ctx, s.ID()); !errors.Is(err, sql.ErrNoRows) {
+		close(blocker.release)
+		t.Fatalf("a refusal left a reservation: %v", err)
+	}
+	if live := a.session(s.ID()); live == nil || !live.Open() {
+		close(blocker.release)
+		t.Fatal("a refusal closed the chat")
+	}
+
+	close(blocker.release)
+	deadline := time.Now().Add(5 * time.Second)
+	for s.Working() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if err = a.RemoveChat(s.ID()); err != nil {
+		t.Fatalf("RemoveChat failed after the run ended: %v", err)
+	}
+	if entry, err := store.RecycleEntry(ctx, s.ID()); err != nil || entry.Phase != "retained" {
+		t.Fatalf("the chat was not retained: %+v, %v", entry, err)
+	}
+}
+
+func TestFoundationRecycleExcludesConcurrentSwitchAndPendingAdmission(t *testing.T) {
+	a, conn := providerTestApp(t)
+	root := t.TempDir()
+	ctx := context.Background()
+	if err := foundation.InitFresh(ctx, root); err != nil {
+		t.Fatal(err)
+	}
+	store, err := foundation.Open(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = store.Close() })
+	a.foundation = store
+
+	info, err := a.NewSessionAt(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := a.session(info.ID)
+	if s == nil {
+		t.Fatal("expected live session")
+	}
+
+	// Hold an admitted incoming handler lease so deletion blocks inside DeleteChatWithLifecycle's drain callback.
+	_, releaseHandler, ok := a.foundationAcquireIncoming(conn, s.NativeID())
+	if !ok {
+		t.Fatal("expected incoming handler admission")
+	}
+
+	deleteDone := make(chan error, 1)
+	go func() {
+		deleteDone <- a.RemoveChat(s.ID())
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	for !s.FoundationSwitching() && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	if !s.FoundationSwitching() {
+		releaseHandler()
+		t.Fatal("deletion did not enter drain under shared serializer")
+	}
+
+	// Competing Store.Switch and pending runner admission must both block behind deletion's serializer.
+	switchDone := make(chan error, 1)
+	go func() {
+		_, swErr := store.Switch(ctx, foundation.SwitchRequest{
+			ChatID:   s.ID(),
+			Provider: "codex",
+			Model:    "gpt-test",
+		}, foundation.SwitchHost{
+			EndTurn:     func(context.Context, foundation.Chat, bool) (func(), error) { return func() {}, nil },
+			WriteExport: func(context.Context, foundation.Chat, int64, io.Writer) error { return nil },
+			Allocate: func(context.Context, foundation.SwitchTarget) (foundation.ProviderSession, error) {
+				return foundation.ProviderSession{ID: "ps-new", ChatID: s.ID(), Provider: "codex", NativeID: "native-new"}, nil
+			},
+			Activated: func(foundation.SwitchAttachment) {},
+			Send: func(context.Context, foundation.SwitchDelivery) (foundation.SwitchSendStatus, error) {
+				return foundation.SwitchSendAccepted, nil
+			},
+		})
+		switchDone <- swErr
+	}()
+
+	admitDone := make(chan error, 1)
+	admitted := false
+	go func() {
+		okAdmit, admErr := a.registerFoundationProviderRun(s, func() bool {
+			admitted = true
+			return true
+		})
+		if okAdmit {
+			admitted = true
+		}
+		admitDone <- admErr
+	}()
+
+	select {
+	case err := <-switchDone:
+		releaseHandler()
+		t.Fatalf("Store.Switch bypassed deletion serializer: %v", err)
+	case err := <-admitDone:
+		releaseHandler()
+		t.Fatalf("pending runner admission bypassed deletion serializer: %v", err)
+	case <-time.After(60 * time.Millisecond):
+	}
+
+	// Release handler lease; deletion completes and both competing operations are refused.
+	releaseHandler()
+	if err := <-deleteDone; err != nil {
+		t.Fatalf("RemoveChat failed: %v", err)
+	}
+	if swErr := <-switchDone; !errors.Is(swErr, foundation.ErrChatDeleting) && !errors.Is(swErr, sql.ErrNoRows) {
+		t.Fatalf("expected Store.Switch refusal after deletion, got %v", swErr)
+	}
+	if admErr := <-admitDone; !errors.Is(admErr, foundation.ErrChatDeleting) && !errors.Is(admErr, sql.ErrNoRows) {
+		t.Fatalf("expected pending admission refusal after deletion, got %v", admErr)
+	}
+	if admitted {
+		t.Fatal("pending runner admission should not have registered after deletion")
 	}
 }
