@@ -26,6 +26,12 @@ DESIGN.md explains how sessions identify themselves using only documented Claude
 
 ## Setting Up
 
+Dinah builds against its extension library, [dinah-extension-go](https://github.com/paulmooreparks/dinah-extension-go), from a folder beside this one, because `go.mod` replaces the module with `../dinah-extension-go`. Clone it there before building or testing:
+
+```bash
+git clone https://github.com/paulmooreparks/dinah-extension-go ../dinah-extension-go
+```
+
 Install from this folder:
 
 ```bash
