@@ -72,5 +72,7 @@ func LocalAppData() string { return placeString(os.Getenv("LOCALAPPDATA")) }
 func XDGDataHome() string { return placeString(os.Getenv("XDG_DATA_HOME")) }
 
 // ProgramFiles is the folder Windows gives in ProgramFiles, or "" when it is
-// not set.
-func ProgramFiles() string { return placeString(os.Getenv("ProgramFiles")) }
+// not set. It is the machine's, which a test cannot write to without
+// elevation, and its only callers look for the system's own programs (node and
+// the shells), so the guard does not refuse it.
+func ProgramFiles() string { return os.Getenv("ProgramFiles") }
