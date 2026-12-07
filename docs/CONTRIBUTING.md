@@ -36,6 +36,8 @@ cd cmd/dinah-desktop/frontend/e2e; npm ci; pwsh ./run.ps1
 
 Both take the machine-wide test lock, so runs started at the same time queue rather than overlap. The browser suites are headless and use Edge, and they are tested on Windows only.
 
+The Go gate takes `-Guard on`, which keeps the tests inside a test root. It makes a folder under the temporary folder, puts the person's home, configuration, application data, temporary and program folders and the product's home and program variables inside it, runs the tests, and removes the folder. A test that works out a folder outside it is refused by `internal/places`, with an error that matches `ErrOutsideTestRoot` or `ErrNotRedirectable`. `-Guard report` does the same without refusing, and prints how many tests asked for a folder outside the root and where the list is. A program started for a test is kept in the same root when the variable `DINAH_TEST_ROOT` is set in its environment, and it prints the root in its start-up log. Without `-Guard`, or with `-Guard off`, nothing is guarded yet.
+
 ## Writing browser checks
 
 Dinah draws transcripts, folds, replayed history and agent events a few at a time, one frame's budget after another, so a count taken as soon as the first element appears can catch a list half drawn. A check that counts elements uses `settled` or `settledCount` from `e2e/lib/settled.js`, which waits for the expected count, pauses, counts again and, on failure, prints each match's text, tag, enclosing row or view and whether it is shown. A check that something appears once, or not at all, is a count too and goes through the same helper.
