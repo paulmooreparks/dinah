@@ -1170,6 +1170,16 @@ var schemaCache = null;
         if (d && v) PM.goToNextCell(1)(v.state, v.dispatch);
         return true;
       }
+      /* Enter or Backspace in an empty list item leaves the list, as other editors do: a nested item moves out one level, and an item
+         at the top becomes an ordinary paragraph after the list. Left to ProseMirror, Backspace joined the empty item to the one
+         before it. An item is empty when its only block is an empty paragraph and the caret is in it. */
+      function leaveEmptyItem(state, d) {
+        var selection = state.selection, $c = selection.$from;
+        if (!selection.empty || $c.parent.type !== n.paragraph || $c.parent.content.size || $c.depth < 2) return false;
+        var item = $c.node($c.depth - 1);
+        if (item.type !== n.list_item || item.childCount !== 1) return false;
+        return PM.liftListItem(n.list_item)(state, d);
+      }
       // Enter in a task item starts another task item, not yet done.
       function splitItem(state, d) {
         var $c = state.selection.$from, task = false;
@@ -1251,7 +1261,8 @@ var schemaCache = null;
         PM.keymap({
           'Tab': PM.chainCommands(PM.goToNextCell(1), addRowAtEnd, sink),
           'Shift-Tab': PM.chainCommands(PM.goToNextCell(-1), lift),
-          'Enter': PM.chainCommands(ruleFromText, exitBox, splitItem),
+          'Enter': PM.chainCommands(ruleFromText, exitBox, leaveEmptyItem, splitItem),
+          'Backspace': leaveEmptyItem,
           'Shift-Enter': lineBreak,
           'Mod-z': PM.undo, 'Mod-y': PM.redo, 'Mod-Shift-z': PM.redo,
           'Mod-End': toEnd(false), 'Mod-Home': toEnd(true)

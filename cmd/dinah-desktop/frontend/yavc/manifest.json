@@ -1,5 +1,5 @@
 {
-  "digest": "dcd770c766cf8f9669e8a91032398125b0fd152d574d437ef604faf8edd14dcf",
+  "digest": "b317c820a48621d73a159fc14b7f3dd7200f91cc1f1bc0bb14b7c7a8b1c6813d",
   "entries": [
     "content/editor/applet.json",
     "content/docs/applet.json",
@@ -156,7 +156,7 @@
     {
       "path": "content/docs/applet.json",
       "bytes": 654,
-      "sha256": "82d19bb9fb5dcfb2295b26a76aa016f19b42c0ba9f71bb894c46dfd96b5adb3f"
+      "sha256": "6a2a0fe7996bddfee4d6f3c69ae6df8a179297b7d5e6f9f724665e7decd5427a"
     },
     {
       "path": "content/docs/docs.css",
@@ -186,7 +186,7 @@
     {
       "path": "content/editor/applet.json",
       "bytes": 687,
-      "sha256": "068c2c840924c2082d5b944b618e3b84092f2bd40f243e37f97412d37886dd0a"
+      "sha256": "c9cd9b4f27f58ad8a4e564bba594c383dbfe0bd6974cc383a9d7083d2d7e8220"
     },
     {
       "path": "content/editor/editor.css",
@@ -280,8 +280,8 @@
     },
     {
       "path": "content/md-editor/kit.js",
-      "bytes": 169677,
-      "sha256": "9ba37e00d08b40c1c9b88ff866f7bd3bb4db0e56dd3a2471f3b6442184136fa2"
+      "bytes": 173029,
+      "sha256": "43ac71b46a62ada7a0b74539c498a33eccce46c36ac286d5e0edd82afd6d02ff"
     },
     {
       "path": "content/md-editor/language-service/README.md",
@@ -321,7 +321,7 @@
     {
       "path": "content/md-editor/language-service/manifest.json",
       "bytes": 4851,
-      "sha256": "07007986e6b5cc9659f4b90e7c445bd04def3775220b03a0df3e16ee9f45f232"
+      "sha256": "075c442ea6e72eaf2de142a53ccd45e1a0dc0062af7ef0bab35262c66ee2e4df"
     },
     {
       "path": "content/md-editor/language-service/package-lock.json",
@@ -375,8 +375,8 @@
     },
     {
       "path": "content/md-editor/page-view.js",
-      "bytes": 176676,
-      "sha256": "13bb44c538dc9c58b3e75b5af71e135a4144df5c76a511f77f0389ff6ca16263"
+      "bytes": 177510,
+      "sha256": "b749c910845df7dfd91961343b5c408eb618b227069a342fe8b11d99b8ae0ee9"
     },
     {
       "path": "content/md-editor/pages.js",
@@ -415,8 +415,8 @@
     },
     {
       "path": "content/md-editor/vendor/codemirror-6.43/BUILD.md",
-      "bytes": 4532,
-      "sha256": "31d4a0e48d1c9c6c44e5ff7603e027092694a71e7af8a311cc4769b9025c2dcb"
+      "bytes": 5012,
+      "sha256": "24a6979a6402f75455c9e87fbeecae964663dead0faaaa24327f0134d4bad6b5"
     },
     {
       "path": "content/md-editor/vendor/codemirror-6.43/LICENSE.txt",
@@ -425,13 +425,13 @@
     },
     {
       "path": "content/md-editor/vendor/codemirror-6.43/codemirror.js",
-      "bytes": 687801,
-      "sha256": "006bfcbe90c0859079b626973e25a97f499492de7962b26f750bbab88990f7ea"
+      "bytes": 687830,
+      "sha256": "707b3c5376d73c08ed122741118e4ab0c454222a2307582712a812d76361ce15"
     },
     {
       "path": "content/md-editor/vendor/codemirror-6.43/entry.js",
-      "bytes": 2036,
-      "sha256": "8b186c2c5e1ff89446c36d7749c002d5d520df7202e98a3d1995e35661ef9048"
+      "bytes": 2054,
+      "sha256": "780518ad02714bb4221f5d0c1bc9f8f7c942d6c6f4982f0347915d829b137967"
     },
     {
       "path": "content/md-editor/vendor/codemirror-6.43/lang/LICENSE.txt",
@@ -1341,7 +1341,7 @@
     {
       "path": "content/slides/applet.json",
       "bytes": 777,
-      "sha256": "9b68d7a3021ce152f681fcf955db7b03b9d2d580561f9525c91d04f52a17086b"
+      "sha256": "a28fb18a3932d6dd43a0ea34dcc215e30d5e0bf2b40c34f32104d98d297d9e3e"
     },
     {
       "path": "content/slides/export-pdf.js",
@@ -1390,8 +1390,8 @@
     },
     {
       "path": "content/slides/slides.js",
-      "bytes": 167986,
-      "sha256": "ad91bcefae18f3eccd8f203a94b5aeda89bb3bfb806a190be7e130b10f70c1ad"
+      "bytes": 168028,
+      "sha256": "d8c11aff8b9bb9be53ef5c82959ae7a42f7187d6d8be2d2fb4b7f369c42bbfb0"
     },
     {
       "path": "content/slides/vendor/jszip-3.10.1/LICENSE.markdown",
@@ -1435,8 +1435,8 @@
     },
     {
       "path": "content/text-workspace/workspace.js",
-      "bytes": 297877,
-      "sha256": "c6bc8a06d8434484845303a76172ac82d0592875605856b2ff492a23bc3fc879"
+      "bytes": 297986,
+      "sha256": "e3ad8d5bb1d80eab5db4efdd7698bf5a95a75565b9d618d6cbcc27a27bf8ec14"
     },
     {
       "path": "go.mod",

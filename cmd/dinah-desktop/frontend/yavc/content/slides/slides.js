@@ -513,7 +513,7 @@
                     CM.EditorState.transactionFilter.of(function (tr) { return tr.docChanged && readOnly() ? [] : tr; }),
                     CM.EditorView.lineWrapping, CM.EditorView.contentAttributes.of({ 'aria-label': 'The Slide\'s Markdown' }),
                     CM.EditorView.updateListener.of(function (u) { if (u.docChanged && !fromPage) { var typing=u.transactions.every(function(tr){return tr.isUserEvent('input.type') || tr.isUserEvent('delete.backward') || tr.isUserEvent('delete.forward');});takeText(u.state.doc.toString(), 'text',typing?'text:'+at:'command'); } if (u.docChanged || u.selectionSet) commandsChanged(); })];
-                if (CM.markdown) { try { ext.push(CM.markdown()); } catch (err) { } }
+                if (CM.markdown) { try { ext.push(window.yavcMdEditor.markdownListKeys(CM), CM.markdown()); } catch (err) { } }
                 ext.push(window.yavcMacroTools.completions(CM, currentMacroEngine));
                 if (CM.EditorView.theme) { ext.push(CM.EditorView.theme({ '&': { height: '100%', fontSize: 'var(--text-sm)' }, '.cm-scroller': { fontFamily: 'var(--mono)' }, '.cm-content': { caretColor: 'var(--text)' } })); }
                 cmLibs = CM; cmExtensions = ext; cmSlide = current();
