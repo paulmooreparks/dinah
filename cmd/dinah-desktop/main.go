@@ -348,29 +348,35 @@ func main() {
 
 // instanceID is the single-instance lock's name. The lock keeps one window
 // per state folder, since it exists so that a second window cannot save
-// over the first's settings: the person's own folder keeps the name it has
-// always had, and a window with the profile's home variable (DINAH_HOME)
-// set to another folder, such as one under test, gets a name of its own for
-// that folder.
+// over the first's settings. The account's own state folder keeps the name
+// it has always had, so an old and a new window share it across an update,
+// and every other state folder, such as one under test, gets a name of its
+// own for that folder, the same name an older window gave it.
+//
+// The account's own folder is the one the system keeps for the account
+// (places.AccountHome), not the one HOME or USERPROFILE give: a test that
+// moves those variables writes to a state folder of its own and must not meet
+// the person's window (6 December 2026). The home variable may say the
+// account's own folder, as it does for every program an agent starts from the
+// window (devinEnvironment); that is the same folder and so the same lock.
 func instanceID() string {
 	base := product.InstanceLock
-	home := os.Getenv(product.HomeVar())
-	if home == "" {
-		return base
+	home, err := places.StateHome(product)
+	if err != nil {
+		// No state folder can be worked out, so no window can be sharing
+		// one; the name is kept apart from the account's.
+		return base + "-unresolved"
 	}
 	folder := strings.ToLower(filepath.Clean(home))
-	// The variable may say the person's own folder, as it does for every
-	// program an agent starts from the window (devinEnvironment). That is
-	// the same folder and so the same lock.
-	if own, err := userHomeDir(); err == nil && folder == strings.ToLower(filepath.Join(own, product.HomeFolder)) {
+	if own, err := accountHome(); err == nil && own != "" && folder == strings.ToLower(filepath.Join(own, product.HomeFolder)) {
 		return base
 	}
 	sum := sha256.Sum256([]byte(folder))
 	return base + "-" + hex.EncodeToString(sum[:6])
 }
 
-// userHomeDir is places.UserHome; a test replaces it.
-var userHomeDir = places.UserHome
+// accountHome is places.AccountHome; a test replaces it.
+var accountHome = places.AccountHome
 
 // unknownOption reports the first of the window program's arguments when it
 // is an option. The program's own options and a product's have been handled
