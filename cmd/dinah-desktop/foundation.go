@@ -291,8 +291,14 @@ type foundationTextSource struct {
 	Offset string `json:"offset"`
 	Bytes  string `json:"bytes"`
 }
+
+// foundationImage is a saved picture. Its address carries the history's
+// fence, which moves on as the chat adds rows; its key says which picture it
+// is (source chat, sequence and content hash) whatever the fence, so the page
+// can keep a picture it has already drawn.
 type foundationImage struct {
 	URL      string `json:"url"`
+	Key      string `json:"key,omitempty"`
 	MimeType string `json:"mimeType"`
 	Width    int    `json:"width,omitempty"`
 	Height   int    `json:"height,omitempty"`

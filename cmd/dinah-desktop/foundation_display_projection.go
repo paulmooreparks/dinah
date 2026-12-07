@@ -165,7 +165,7 @@ func (a *App) foundationProjectedPage(id string, cursor foundationProjectedCurso
 		imageBudget := min(128<<10, (250<<10)-pageBytes-len(rowBody)-2048)
 		var last foundation.DisplayPicture
 		for _, p := range pictures {
-			ref := foundationImage{URL: "/foundation/picture?chat=" + url.QueryEscape(id) + "&source=" + url.QueryEscape(p.ChatID) + "&seq=" + strconv.FormatInt(p.Seq, 10) + "&fence=" + strconv.FormatInt(item.Fence, 10) + "&hash=" + p.Hash, MimeType: p.MediaType}
+			ref := foundationImage{URL: "/foundation/picture?chat=" + url.QueryEscape(id) + "&source=" + url.QueryEscape(p.ChatID) + "&seq=" + strconv.FormatInt(p.Seq, 10) + "&fence=" + strconv.FormatInt(item.Fence, 10) + "&hash=" + p.Hash, Key: p.ChatID + ":" + strconv.FormatInt(p.Seq, 10) + ":" + p.Hash, MimeType: p.MediaType}
 			body, _ := json.Marshal(ref)
 			if imageBytes+len(body) > imageBudget {
 				more = true
