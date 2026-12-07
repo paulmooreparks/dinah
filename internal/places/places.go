@@ -20,18 +20,12 @@ import (
 
 // UserHome is the person's own folder.
 func UserHome() (string, error) {
-	if dir, ok := redirected("home"); ok {
-		return dir, nil
-	}
-	return place(os.UserHomeDir())
+	return placeOrRedirect("home", os.UserHomeDir)
 }
 
 // UserConfig is the person's folder for the applications' configuration.
 func UserConfig() (string, error) {
-	if dir, ok := redirected("config"); ok {
-		return dir, nil
-	}
-	return place(os.UserConfigDir())
+	return placeOrRedirect("config", os.UserConfigDir)
 }
 
 // StateHome is the folder where the product p keeps its state: the profile's

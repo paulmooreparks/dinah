@@ -224,6 +224,9 @@ func TestTheSearchPathAndLookPathSeeOnlyTheRoot(t *testing.T) {
 
 func TestTheAccountIsOutOfReachUnderTheGuard(t *testing.T) {
 	t.Setenv(testRootVar(), "")
+	was := guardedUnderTest
+	guardedUnderTest = false
+	defer func() { guardedUnderTest = was }()
 	if err := AccountState("the user's Path"); err != nil {
 		t.Fatal(err)
 	}

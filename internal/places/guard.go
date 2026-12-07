@@ -169,6 +169,21 @@ func place(path string, err error) (string, error) {
 	return "", &refusal{kind: ErrOutsideTestRoot, path: path, root: root, function: callerName()}
 }
 
+// placeOrRedirect is place for a folder that the environment sets. Under the
+// redirect the folder is kept when a test has set it inside the temporary
+// folder, and otherwise it is the folder called name in the process's own
+// root.
+func placeOrRedirect(name string, ask func() (string, error)) (string, error) {
+	if !redirecting() {
+		return place(ask())
+	}
+	if path, err := ask(); err == nil && path != "" && within(canonical(os.TempDir()), path) {
+		return path, nil
+	}
+	dir, _ := redirected(name)
+	return dir, nil
+}
+
 // placeFixed asks for a location that the documented interfaces do not let a
 // variable redirect, such as a Windows known folder. While the guard is active
 // it is refused without asking, since the answer would be the person's own
