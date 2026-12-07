@@ -35,19 +35,10 @@ const { launch } = require('./lib/page');
         if (mode === 'document') t.ok('an unresolved document preview does not hold the cover', await p.evaluate(() => __previewPending === true));
       }
       // Command menus update in the next gathered redraw after loading changes.
+      // The provider menu follows a saved chat that starts reconnecting: its
+      // drawn row is disabled with the live command's reason (7 December 2026;
+      // the audit was filtered for this case until then).
       await t.settled();
-      if (mode === 'saved' || mode === 'document') {
-        // Known master defect: docs/backlog/reconnect-provider-command-audit.md.
-        // Keep all other command audits, including other provider differences.
-        console.log('FLAG known master provider-command audit in ' + mode);
-        await p.evaluate(() => {
-          const audit = dinahCommands.audit;
-          dinahCommands.audit = () => audit().filter(entry => !(entry.command === 'chat-provider' && entry.menu === 'chat' && !entry.control && (
-            entry.field === 'disabled' && entry.drawn === false && entry.live === true ||
-            entry.field === 'reason' && entry.drawn === '' && entry.live === 'Not while the agent is working or messages wait.' ||
-            entry.field === 'items' && entry.drawn === 'Codex | false | true' && entry.live === undefined)));
-        });
-      }
       failures.push(...t.failures);
     } catch (error) {
       failures.push(mode + ': ' + error); console.error(mode, error);
