@@ -212,8 +212,16 @@ func keepFoundationRestartAwaiting(r pausedRecord, entry pausedChat) error {
 	awaiting := pausedRecord{Run: r.Run, WithoutUpdate: r.WithoutUpdate}
 	data, err := statefile.ReadRegular(restartAwaitingPath())
 	if err == nil {
-		if json.Unmarshal(data, &awaiting) != nil || awaiting.Run != r.Run {
+		if json.Unmarshal(data, &awaiting) != nil {
 			return errors.New("an earlier restart outcome still needs review")
+		}
+		// A record whose chats have all been handled is finished, and this restart
+		// starts a new one. One that still has a chat awaiting its first open is kept.
+		if awaiting.Run != r.Run {
+			if len(awaiting.Chats) != 0 {
+				return errors.New("an earlier restart outcome still needs review")
+			}
+			awaiting = pausedRecord{Run: r.Run, WithoutUpdate: r.WithoutUpdate}
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
@@ -231,7 +239,8 @@ func (a *App) keepFoundationRestartRefusal(run string, c pausedChat) error {
 	sum := sha256.Sum256([]byte(run + "\x00" + c.Chat))
 	n, fresh, err := a.saveNotification(Notification{
 		ID: fmt.Sprintf("restart-review-%x", sum[:12]), Kind: "app", Severity: "warning",
-		Title: "A paused chat needs review", Body: "The saved restart request could not be matched to the current chat attachment. It was retained without sending a continuation message. Open the chat to review its state.",
+		// Paul's wording, approved 7 December 2026 (docs/design/restart-any-time.md).
+		Title: "Not Resumed After Restart", Body: "This chat was working when " + product.Name + " restarted and was not told to carry on.",
 		Chats: []BusChatRef{{ID: c.Chat, Cwd: c.Cwd, Title: c.Title}},
 	})
 	if err == nil && fresh {

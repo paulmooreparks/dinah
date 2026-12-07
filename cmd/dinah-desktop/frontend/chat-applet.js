@@ -764,7 +764,11 @@
       providerStates[st.provider || ''] = st;
       drawAgentState();
       if (st.state === 'ready') loadModelPrices(st.provider);
-      if (st.state === 'failed' && !quiet) fail(st.detail);
+      /* A provider that failed to start is shown on the Agents status item and in
+         the state of its chats, and what started it reports the failure: the chat
+         that was opening, the held-messages card of a chat woken for its messages,
+         or the Agent menu's own action. It raises no card of its own, which made
+         two cards of one failed open (7 December 2026). */
       if (st.state === 'stopped') {
         providerStopped(st.provider || '');
       }

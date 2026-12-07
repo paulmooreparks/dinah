@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"testing"
 )
@@ -34,5 +35,34 @@ func TestClaudeACPTraceLaunchOptIn(t *testing.T) {
 	t.Setenv(key, "")
 	if a.claudeACPTrace() != nil {
 		t.Fatal("later disabled launch retained trace selection")
+	}
+}
+
+// The settings key claudeProtocolTrace turns the Claude trace on as well, read
+// when a Claude connection starts, so it needs no launch environment. Absent or
+// false leaves the launch opt-in as the only switch.
+func TestClaudeACPTraceSettingsKey(t *testing.T) {
+	isolateWorkspaceSettings(t)
+	a := &App{}
+	t.Cleanup(a.closeAgentLogs)
+	t.Setenv(product.EnvPrefix+"CLAUDE_ACP_TRACE", "")
+	if a.claudeACPTrace() != nil {
+		t.Fatal("trace on with neither switch")
+	}
+	a.mu.Lock()
+	a.settings.ClaudeProtocolTrace = true
+	a.mu.Unlock()
+	if w := a.claudeACPTrace(); w == nil || w != a.logs().trace {
+		t.Fatal("the settings key did not turn the trace on")
+	}
+	a.mu.Lock()
+	a.settings.ClaudeProtocolTrace = false
+	a.mu.Unlock()
+	if a.claudeACPTrace() != nil {
+		t.Fatal("the trace stayed on after the key was turned off")
+	}
+	var s Settings
+	if err := json.Unmarshal([]byte(`{"claudeProtocolTrace":true}`), &s); err != nil || !s.ClaudeProtocolTrace {
+		t.Fatalf("the settings file key is not read: %v", err)
 	}
 }

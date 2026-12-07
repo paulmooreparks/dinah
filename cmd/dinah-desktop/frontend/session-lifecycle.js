@@ -56,6 +56,13 @@
        once and the view is left at its end. If Devin cannot open the session,
        the reason and what to do stay in sight above the prompt, and whatever
        history arrived stays readable. */
+    // The windows of a chat that has gone to the Recycle Bin close, and nothing is reported.
+    function closeRemovedChatWindows(id) {
+      if (typeof window.pudlWindows?.state === 'function' && typeof window.pudlWindows.close === 'function' && window.dinahWorkbench) window.pudlWindows.state().open.forEach(function (key) {
+        var item = window.dinahWorkbench.item(key);
+        if (item && item.kind === 'chat-session' && item.path === id) window.pudlWindows.close(key);
+      });
+    }
     function openSession(id, reveal) {
       if (app().ResolveSessionContinuation) return app().ResolveSessionContinuation(id).then(function (head) {
         if (head && head !== id && reveal === false) {
@@ -83,10 +90,7 @@
            gone; its windows then close and nothing is reported. */
         return Promise.resolve(app().ChatRemoved ? app().ChatRemoved(id) : false).then(function (gone) {
           if (!gone) { fail(error); return null; }
-          if (typeof window.pudlWindows?.state === 'function' && typeof window.pudlWindows.close === 'function' && window.dinahWorkbench) window.pudlWindows.state().open.forEach(function (key) {
-            var item = window.dinahWorkbench.item(key);
-            if (item && item.kind === 'chat-session' && item.path === id) window.pudlWindows.close(key);
-          });
+          closeRemovedChatWindows(id);
           return null;
         }, function () { fail(error); return null; });
       });
@@ -197,8 +201,16 @@
         // The window joins no opening by itself after this one failed (chat-applet.js, applySessionEvent).
         s.openFailed = true;
         if (reopen) throw error;
-        if (stage === 'before') fail(error); else recordOpenFailure(s, error, stage === 'opened', advice);
-        return s;
+        function report(e) { if (stage === 'before') fail(e); else recordOpenFailure(s, e, stage === 'opened', advice); }
+        /* A window of the saved layout can be of a chat that has since gone to the
+           Recycle Bin, as openSession says; the host says whether it is gone, and
+           then its windows close and nothing is reported. */
+        return Promise.resolve().then(function () {
+          return app().ChatRemoved ? app().ChatRemoved(s.id) : false;
+        }).then(function (gone) {
+          if (gone) closeRemovedChatWindows(s.id); else report(error);
+          return s;
+        }, function () { report(error); return s; });
       }).finally(function () {
         finishRestore(attempt);
         s.restoring = false; s.restorePromise = null;

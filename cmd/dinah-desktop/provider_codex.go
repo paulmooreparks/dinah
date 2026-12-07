@@ -232,8 +232,10 @@ var codexAdapter = &providerAdapter{
 	starting:    "Starting Codex",
 	stopped:     "Codex stopped",
 	readyDetail: connectedDetail("Codex"),
-	initWithin:  20 * time.Second,
-	initError:   "initialize Codex",
+	// Codex's app-server can take ten seconds to answer a cold start, and longer while
+	// other chats start too; it has the minute the other providers have.
+	initWithin: time.Minute,
+	initError:  "initialize Codex",
 	prepare: func(a *App) (providerStart, error) {
 		executable := a.providerInfoOf("codex").Path
 		if executable == "" {

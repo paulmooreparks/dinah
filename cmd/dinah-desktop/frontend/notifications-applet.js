@@ -270,9 +270,19 @@
         return Promise.resolve().then(function () { return app().GetDraft(item.draftId); }).then(function (v) { return window.dinahEditor.open(v); })
           .catch(function () { toast('The document\'s draft no longer exists, so it cannot be opened from here.', 'warn'); });
       } }] : [];
-      return { id: item.id, type: item.severity, title: item.title, body: item.body || '', description: item.title + (item.body ? ' ' + item.body : ''),
-        time: item.created || null, actions: actions, dismissible: true, announced: true, className: 'notification-report',
-        data: { notificationId: item.id, reportKey: item.severity + '|' + item.title + '|' + (item.body || '') } };
+      /* A card about chats says which ones, as the card's source, and opens them:
+         Open Chat for one, Open and its title for each of several. */
+      var chats = (item.chats || []).filter(function (chat) { return chat && chat.id; });
+      chats.forEach(function (chat) {
+        actions.push({ label: chats.length === 1 ? 'Open Chat' : 'Open ' + chat.title, run: function () {
+          var session = S(chat.id); if (chat.cwd) session.info.cwd = chat.cwd; if (chat.title) session.info.title = chat.title;
+          return openSession(chat.id);
+        } });
+      });
+      var source = chats.map(function (chat) { return chat.title; }).filter(Boolean).join(', ');
+      return { id: item.id, type: item.severity, title: item.title, body: item.body || '', description: item.title + (source ? ', ' + source : '') + (item.body ? ' ' + item.body : ''),
+        time: item.created || null, source: source || undefined, actions: actions, dismissible: true, announced: true, className: 'notification-report',
+        data: { notificationId: item.id, reportKey: item.severity + '|' + item.title + '|' + (item.body || '') + (source ? '|' + source : '') } };
     }
     /* A turn that ended in an error, about its chat. It needs the person, but
        nothing in the chat waits on it. */

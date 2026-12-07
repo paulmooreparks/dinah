@@ -104,9 +104,13 @@ type Settings struct {
 	// ProviderDiscovery, when present, limits which providers are offered and
 	// where their programs are looked for (provider_discovery.go). Absent
 	// means no limit.
-	ProviderDiscovery    *ProviderDiscovery `json:"providerDiscovery,omitempty"`
-	DefaultProvider      string             `json:"defaultProvider,omitempty"`
-	CodexAppletApprovals string             `json:"codexAppletApprovals,omitempty"`
+	ProviderDiscovery *ProviderDiscovery `json:"providerDiscovery,omitempty"`
+	// ClaudeProtocolTrace turns the protocol trace of Claude connections on, read
+	// when a connection starts (claude_acp_trace.go). It is read from the file and
+	// has no control in Settings.
+	ClaudeProtocolTrace  bool   `json:"claudeProtocolTrace,omitempty"`
+	DefaultProvider      string `json:"defaultProvider,omitempty"`
+	CodexAppletApprovals string `json:"codexAppletApprovals,omitempty"`
 	// AppletGrants are the applet actions the person allowed always, by
 	// workspace path, so a chat there runs them without asking
 	// (applet_consent.go).
