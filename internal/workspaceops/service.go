@@ -537,6 +537,9 @@ func (s *Service) Resume(ctx context.Context, id, digest, token string) (View, e
 				item.Resource = result.Resource
 				item.Code = result.Code
 				item.Reason = result.Reason
+				if result.Role != nil {
+					item.Role = result.Role.clone()
+				}
 				if result.Workspace != "" {
 					if current.Workspace != "" && current.Workspace != result.Workspace {
 						return errors.New("the recovered workspace identity conflicts with the record")

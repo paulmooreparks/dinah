@@ -215,11 +215,9 @@ var devinAdapter = &providerAdapter{
 				return providerStart{}, fmt.Errorf("start the window's relay: %w", err)
 			}
 		}
-		if ws != "" {
-			if err := a.prepareProviderApplets("devin", ws); err != nil {
-				return providerStart{}, fmt.Errorf("prepare the managed applet integration: %w", err)
-			}
-		}
+		// No workspace is prepared here: every new or opened session
+		// prepares its own workspace (sessionhost), so a start never writes
+		// into a selected workspace that no chat uses.
 		args := []string{"acp"}
 		cfg, err := devinConfig(level, managedRoots...)
 		if err != nil {
