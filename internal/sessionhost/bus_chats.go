@@ -72,6 +72,10 @@ type BusChats struct {
 	// background, each noted in the log once; mu guards it.
 	waiting      map[string]bool
 	waitNotified map[string]map[string]bool
+	// skips are the chats a message asking them to answer waits for that the
+	// wake pass did not open, each written in the log once per reason after
+	// WakeSkipWait (wake_skips.go); mu guards it.
+	skips wakeSkips
 }
 
 type BusChatsHost struct {
@@ -181,23 +185,39 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 	a.mu.Lock()
 	a.runtime.ExpireWakeLocked(now)
 	a.mu.Unlock()
+	waitingChats := map[string]bool{}
+	var skipLines []string
+	skip := func(chat, reason string, s *Conversation, status string) {
+		if line, ok := a.skips.note(now, chat, reason, wakeState(s, status)); ok {
+			skipLines = append(skipLines, line)
+		}
+	}
 	for _, w := range wakes {
 		chat := a.host.ChatOfBus(w.Session)
 		if chat == "" {
 			continue
 		}
+		waitingChats[chat] = true
 		if a.host.DeliveryHeld != nil && a.host.DeliveryHeld(chat, w.Session) {
+			a.mu.Lock()
+			skip(chat, "its delivery is held while the chat switches provider or recovers", a.runtime.ConversationLocked(chat), "")
+			a.mu.Unlock()
 			continue
 		}
 		if a.host.WakeAttempts != nil && a.host.WakeAttempts.DeliveryHeld(chat, w.Session) {
+			a.mu.Lock()
+			skip(chat, "its delivery is held because an earlier opening of the chat was not confirmed", a.runtime.ConversationLocked(chat), "")
+			a.mu.Unlock()
 			continue
 		}
 		a.mu.Lock()
 		hidden := a.host.HiddenLocked(chat)
-		open := false
-		if current := a.runtime.ConversationLocked(chat); current != nil {
+		open, working := false, false
+		current := a.runtime.ConversationLocked(chat)
+		if current != nil {
 			state := current.State()
 			open = state.Open && !state.Parked
+			working = state.Working
 		}
 		if !hidden && !open {
 			paths[chat] = w.WorkspacePath
@@ -205,8 +225,34 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 		decision, connect := a.runtime.ConsiderWakeLocked(chat, w.WorkspacePath, w.Newest, hidden, now)
 		if connect {
 			reconnect = append(reconnect, bus.Wake{Session: decision.Chat, WorkspacePath: decision.Path})
+		} else {
+			status := a.runtime.WakeStatusLocked(chat, w.Newest)
+			switch {
+			case hidden:
+				skip(chat, "the chat is hidden", current, status)
+			case open && working:
+				skip(chat, "the chat is open and working, so the message waits for its turn to end or for steering", current, status)
+			case open:
+				skip(chat, "the chat is open and idle but has not taken the message", current, status)
+			case status == "opening":
+				skip(chat, "an opening of the chat is still running", current, status)
+			case status == "tried":
+				skip(chat, "an opening was made for this message and the chat has not taken it", current, status)
+			case status == "queued":
+				// Waiting for a place is written down by noteWaiting.
+			default:
+				skip(chat, "the chat was not considered for opening", current, status)
+			}
 		}
 		a.mu.Unlock()
+	}
+	a.mu.Lock()
+	a.skips.keep(waitingChats)
+	a.mu.Unlock()
+	if a.host.Log != nil {
+		for _, line := range skipLines {
+			a.host.Log("info", "%s", line)
+		}
 	}
 	for _, w := range reconnect {
 		a.AskToConnect(w.Session, w.WorkspacePath, false)

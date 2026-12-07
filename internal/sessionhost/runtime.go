@@ -215,6 +215,12 @@ func (r *Runtime) BackgroundLimitLocked() int         { return r.wake.Background
 // WaitingWakesLocked are the chats queued for a message that have not been
 // opened, in the order they queued.
 func (r *Runtime) WaitingWakesLocked(paths map[string]string) []string { return r.wake.Waiting(paths) }
+
+// WakeStatusLocked is where a chat stands for its newest waiting message
+// (bushost.Scheduler.Status).
+func (r *Runtime) WakeStatusLocked(chat string, newest int64) string {
+	return r.wake.Status(chat, newest)
+}
 func (r *Runtime) NextWakeLocked(paths map[string]string, now time.Time) (bushost.Decision, bool) {
 	live := r.BackgroundUsedLocked() - r.wake.BackgroundPending()
 	return r.wake.Next(paths, live, now)

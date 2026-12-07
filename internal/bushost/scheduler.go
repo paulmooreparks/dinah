@@ -192,6 +192,23 @@ func (s *Scheduler) Consider(chat, path string, newest int64, hidden, open bool,
 	return Decision{}, false
 }
 
+// Status says where a chat stands for the message numbered newest, for the log
+// of wakes not made: "opening" while an opening it asked for runs, "queued"
+// while it waits for a place, "tried" when an opening was already made for
+// this message, and "" otherwise.
+func (s *Scheduler) Status(chat string, newest int64) string {
+	if _, asked := s.connecting[chat]; asked {
+		return "opening"
+	}
+	if slices.ContainsFunc(s.queue, func(q queuedWake) bool { return q.chat == chat }) {
+		return "queued"
+	}
+	if s.tried[chat] >= newest && newest > 0 {
+		return "tried"
+	}
+	return ""
+}
+
 // Waiting are the queued chats that still have a message waiting for them, in
 // the order they queued. They are the chats that open when places free.
 func (s *Scheduler) Waiting(paths map[string]string) []string {
