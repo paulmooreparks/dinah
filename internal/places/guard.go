@@ -55,9 +55,8 @@ var ErrOutsideTestRoot = errors.New("a folder outside the test root")
 // account's registry, while the guard is active.
 var ErrNotRedirectable = errors.New("a location that cannot be redirected into the test root")
 
-// guardedUnderTest is whether go test redirects without the variable. It is
-// false until the tests are proved to run inside the redirect.
-var guardedUnderTest = false
+// guardedUnderTest is whether go test redirects without the variable.
+var guardedUnderTest = true
 
 const (
 	testRootSuffix   = "TEST_ROOT"
