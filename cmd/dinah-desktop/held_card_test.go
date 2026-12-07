@@ -9,23 +9,27 @@ import (
 	"studio/internal/sessionhost"
 )
 
-// The held card says how many messages wait and when the opening began.
+// The held card says plainly why the chat did not open and how many messages
+// wait, with no identifiers. Its sentences are all in held_card_text.go, where
+// Paul's final wording goes (proposed 6 December 2026, awaiting his ruling).
 func TestHeldOpeningBodyWording(t *testing.T) {
-	created := time.Date(2026, 11, 21, 12, 0, 0, 0, time.UTC)
-	day := created.Local().Format("2 Jan")
 	for _, c := range []struct {
-		count int
-		stage string
-		want  string
+		provider string
+		count    int
+		stage    string
+		want     string
 	}{
-		{1, "opening", "1 message is waiting. Opening this chat on " + day + " never finished."},
-		{8, "opening", "8 messages are waiting. Opening this chat on " + day + " never finished."},
-		{2, "failed", "2 messages are waiting. Opening this chat on " + day + " failed."},
-		{0, "opening", "No messages are waiting. Opening this chat on " + day + " never finished."},
+		{"codex", 1, "opening", "Codex did not answer when the chat was opened. 1 message is waiting."},
+		{"codex", 8, "failed", "Codex could not be started. Check that it is installed and signed in. 8 messages are waiting."},
+		{"claude", 0, "opening", "Claude did not answer when the chat was opened. No messages are waiting."},
+		{"", 2, "failed", "The agent could not be started. Check that it is installed and signed in. 2 messages are waiting."},
 	} {
-		if got := heldOpeningBody(c.count, c.stage, created); got != c.want {
-			t.Errorf("count %d, stage %s: got %q, want %q", c.count, c.stage, got, c.want)
+		if got := heldCardBody(c.provider, c.count, c.stage); got != c.want {
+			t.Errorf("%s, count %d, stage %s: got %q, want %q", c.provider, c.count, c.stage, got, c.want)
 		}
+	}
+	if got := heldCardTitle("Parser Team Lead"); got != "Messages Held for Parser Team Lead" {
+		t.Errorf("title %q", got)
 	}
 }
 
@@ -75,8 +79,9 @@ func TestHeldOpeningCardAndDismissUntilAnotherMessage(t *testing.T) {
 		t.Fatal(cards, err)
 	}
 	card := cards[0]
-	want := "1 message is waiting. Opening this chat on " + created.Local().Format("2 Jan") + " never finished."
-	if !card.HeldOpening || card.Title != "Messages held for Parser Team Lead" || card.Body != want || !card.RetryAllowed || len(card.Details) == 0 {
+	want := heldCardBody(card.OriginProvider, 1, "opening")
+	// The card carries no identifiers: no chat or recipient IDs, targets or stages.
+	if !card.HeldOpening || card.Title != "Messages Held for Parser Team Lead" || card.Body != want || !card.RetryAllowed || len(card.Details) != 0 {
 		t.Fatalf("held card: %+v", card)
 	}
 	again, err := a.Notifications()
@@ -103,7 +108,7 @@ func TestHeldOpeningCardAndDismissUntilAnotherMessage(t *testing.T) {
 		t.Fatal(err)
 	}
 	cards, err = a.Notifications()
-	if err != nil || len(cards) != 1 || cards[0].IncidentVersion == card.IncidentVersion || cards[0].Body[:24] != "2 messages are waiting. " {
+	if err != nil || len(cards) != 1 || cards[0].IncidentVersion == card.IncidentVersion || cards[0].Body != heldCardBody(card.OriginProvider, 2, "opening") {
 		t.Fatal("another held message did not bring the card back", cards, err)
 	}
 }
@@ -117,12 +122,12 @@ func TestHeldCardStagesFailedAndRoutingRecovery(t *testing.T) {
 	created := time.Date(2026, 11, 21, 8, 33, 0, 0, time.UTC)
 	holdChat(t, a, origin, recipient, cwd, "failed", created)
 	cards, err := a.Notifications()
-	if err != nil || len(cards) != 1 || !cards[0].HeldOpening || cards[0].Body != "1 message is waiting. Opening this chat on "+created.Local().Format("2 Jan")+" failed." {
+	if err != nil || len(cards) != 1 || !cards[0].HeldOpening || cards[0].Body != heldCardBody(cards[0].OriginProvider, 1, "failed") {
 		t.Fatal("failed opening", cards, err)
 	}
 	holdChat(t, a, origin, recipient, cwd, "routing-recovery", created)
 	cards, err = a.Notifications()
-	if err != nil || len(cards) != 1 || cards[0].HeldOpening || cards[0].Title == "Messages held for Parser Team Lead" || cards[0].Body != "1 message is waiting. Recover this original chat or remove it." {
+	if err != nil || len(cards) != 1 || cards[0].HeldOpening || cards[0].Title == heldCardTitle("Parser Team Lead") || cards[0].Body != "1 message is waiting. Recover this original chat or remove it." {
 		t.Fatal("routing recovery lost its card", cards, err)
 	}
 }

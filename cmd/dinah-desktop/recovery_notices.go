@@ -141,8 +141,10 @@ func (a *App) recoveryNotifications() ([]Notification, error) {
 		}
 		if record, ok := records[origin]; ok && heldOpening(record.Stage, hasTransfer, item.RetryAllowed) && queueErr == nil && readErr == nil {
 			item.HeldOpening = true
-			item.Title = "Messages held for " + item.OriginTitle
-			item.Body = heldOpeningBody(count, record.Stage, record.Created)
+			item.Title = heldCardTitle(item.OriginTitle)
+			item.Body = heldCardBody(item.OriginProvider, count, record.Stage)
+			// The card says what happened in plain words; the identifiers stay in the log.
+			item.Details = nil
 		}
 		// The newest message sent to the recipient is part of the version, so
 		// a dismissed card comes back when another message is held for the
@@ -162,20 +164,6 @@ func (a *App) recoveryNotifications() ([]Notification, error) {
 // record gets the short card that says what is held and offers Retry Opening.
 func heldOpening(stage string, hasTransfer, retryAllowed bool) bool {
 	return (stage == "opening" || stage == "failed") && !hasTransfer && retryAllowed
-}
-
-// heldOpeningBody says how many messages wait and when the opening began, in
-// local time.
-func heldOpeningBody(count int, stage string, created time.Time) string {
-	waiting := "No messages are waiting."
-	if count > 0 {
-		waiting = pendingWords(count)
-	}
-	opening := " Opening this chat on " + created.Local().Format("2 Jan")
-	if stage == "failed" {
-		return waiting + opening + " failed."
-	}
-	return waiting + opening + " never finished."
 }
 
 func pendingWords(count int) string {
