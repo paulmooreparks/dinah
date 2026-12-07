@@ -79,11 +79,7 @@ var antigravityAdapter = &providerAdapter{
 		if found.Path == "" {
 			return providerStart{}, errors.New(found.Detail)
 		}
-		if ws != "" {
-			if err := a.prepareProviderApplets(antigravityID, ws); err != nil {
-				return providerStart{}, err
-			}
-		}
+		// As for Devin: each session prepares its own workspace.
 		return providerStart{
 			launch: func(handler acp.Handler) (agentConnection, error) {
 				trace := a.traceWriter()
