@@ -8,10 +8,11 @@ import (
 // The facts the session code reads are what the providers do today.
 func TestTheFactsTheSessionCodeReads(t *testing.T) {
 	for id, want := range map[string]struct{ managed, own, hooks, accepted bool }{
-		"devin":  {managed: false, own: false, hooks: true, accepted: false},
-		"codex":  {managed: true, own: true, hooks: false, accepted: true},
-		"claude": {managed: true, own: true, hooks: true, accepted: false},
-		"ollama": {managed: true, own: true, hooks: false, accepted: false},
+		"devin":       {managed: false, own: false, hooks: true, accepted: false},
+		"codex":       {managed: true, own: true, hooks: false, accepted: true},
+		"claude":      {managed: true, own: true, hooks: true, accepted: false},
+		"antigravity": {managed: true, own: true, hooks: true, accepted: false},
+		"ollama":      {managed: true, own: true, hooks: false, accepted: false},
 	} {
 		row := For(id)
 		if row.ManagedServers != want.managed || row.OwnPreferences != want.own || row.HookSteering != want.hooks || row.SteerAccepted != want.accepted {
@@ -76,6 +77,9 @@ func TestOwnCommandsProviderIsTheOneWhoseRowSaysSo(t *testing.T) {
 func TestCommandHookNamespaceIsTheOneProviderThatRunsIt(t *testing.T) {
 	if got := CommandHookNamespace(); got != "devin:" {
 		t.Fatalf("the namespace is %q", got)
+	}
+	if got := InvocationHookNamespace(); got != "antigravity:" {
+		t.Fatalf("the invocation hook namespace is %q", got)
 	}
 	n := 0
 	for _, row := range Registry {

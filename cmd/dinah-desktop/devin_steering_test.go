@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -86,5 +87,49 @@ func TestDevinSteeringRegistrationPreservesHooksAndIsIdempotent(t *testing.T) {
 	after, _ := os.ReadFile(path)
 	if string(after) != string(broken) {
 		t.Fatal("failed registration changed the person's hooks")
+	}
+}
+
+func TestAntigravitySteeringRegistrationPreservesHooksAndIsIdempotent(t *testing.T) {
+	path := filepath.Join(t.TempDir(), ".agents", "hooks.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	initial := `{"my-lint":{"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./lint.sh"}]}]}}`
+	if err := os.WriteFile(path, []byte(initial), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerAntigravitySteeringHooks(path); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := os.ReadFile(path)
+	if !strings.Contains(string(first), "./lint.sh") || strings.Count(string(first), devinSteeringCommand) != 2 {
+		t.Fatalf("registered Antigravity hooks: %s", first)
+	}
+	var parsed map[string]map[string]json.RawMessage
+	if err := json.Unmarshal(first, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	hookEntry := parsed[product.CommandProgram+"-steering"]
+	if len(hookEntry["PreInvocation"]) == 0 || len(hookEntry["Stop"]) == 0 {
+		t.Fatalf("missing PreInvocation or Stop hook entry: %s", first)
+	}
+	if err := registerAntigravitySteeringHooks(path); err != nil {
+		t.Fatal(err)
+	}
+	second, _ := os.ReadFile(path)
+	if string(first) != string(second) {
+		t.Fatal("registration duplicated or changed existing Antigravity hooks")
+	}
+	broken := []byte(`{"dinah-steering":{"PreInvocation":42}}`)
+	if err := os.WriteFile(path, broken, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := registerAntigravitySteeringHooksFor(path, "dinah-steering", devinSteeringCommand, nil); err == nil {
+		t.Fatal("invalid Antigravity hooks were replaced")
+	}
+	after, _ := os.ReadFile(path)
+	if string(after) != string(broken) {
+		t.Fatal("failed Antigravity registration changed the person's hooks")
 	}
 }

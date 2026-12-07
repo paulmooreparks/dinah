@@ -941,6 +941,58 @@ func HostedTurnHook(ctx context.Context, b *bus.Bus, sessionID, event, prompt, p
 	return string(out)
 }
 
+// HostedInvocationHook implements the documented PreInvocation and Stop hook
+// outputs for an agent whose hooks report conversationId and lastUserInput.
+// Only those documented fields are read (https://antigravity.google/docs/hooks).
+// The first conversation bound to a host turn is the only one that takes the
+// chat's steering, so another conversation in the same turn, such as a
+// subagent's, takes nothing even when its input repeats the turn's marker.
+func HostedInvocationHook(ctx context.Context, b *bus.Bus, sessionID, conversationID, event, lastUserInput string) string {
+	if sessionID == "" || conversationID == "" || !strings.HasSuffix(sessionID, conversationID) {
+		return "{}"
+	}
+	if event != "PreInvocation" && event != "Stop" {
+		return "{}"
+	}
+	prefix := strings.TrimSuffix(sessionID, conversationID)
+	turn := bus.MarkedTurn(lastUserInput)
+	if marked := bus.MarkedSession(lastUserInput); marked != "" {
+		if other, err := b.OtherAgentOfTurn(ctx, marked, turn, prefix, sessionID); err != nil || other != "" {
+			return "{}"
+		}
+		if event == "PreInvocation" {
+			_ = b.BindAgentTurn(ctx, sessionID, marked, turn, turn)
+		}
+	}
+	chat, err := b.SessionOfAgent(ctx, sessionID)
+	if err != nil || chat == "" {
+		return "{}"
+	}
+	if marked := bus.MarkedSession(lastUserInput); marked != "" && marked != chat {
+		return "{}"
+	}
+	steers, err := b.TakeAgentSteers(ctx, sessionID, turn)
+	if err != nil || len(steers) == 0 {
+		return "{}"
+	}
+	body := bus.FormatSteers(steers, b.PersonName())
+	var v any
+	if event == "Stop" {
+		v = map[string]any{"decision": "continue", "reason": body}
+		_ = b.ReopenHookTurn(ctx, chat)
+	} else {
+		v = map[string]any{
+			"injectSteps": []any{
+				map[string]any{
+					"systemMessage": map[string]any{"systemMessage": body},
+				},
+			},
+		}
+	}
+	out, _ := json.Marshal(v)
+	return string(out)
+}
+
 // HookOutput writes the JSON a hook returns to Claude Code for an event,
 // calling the person person.
 func HookOutput(event string, msgs []bus.Message, block bool, person string) (string, error) {

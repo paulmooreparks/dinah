@@ -45,6 +45,28 @@ type pausedChat struct {
 	// its turn had ended before the window closed.
 	Told  bool `json:"told"`
 	Ended bool `json:"ended"`
+	// Run is the restart the chat was written down for, kept when its resume
+	// was refused and it stays for a later pass. Empty means the record's own.
+	Run string `json:"run,omitempty"`
+}
+
+// runOf is the restart a chat in the record was written down for.
+func (r pausedRecord) runOf(c pausedChat) string {
+	if c.Run != "" {
+		return c.Run
+	}
+	return r.Run
+}
+
+// keepLeft is the record after a resume pass: the chats left keep the run
+// they were written down for, and the record's own run is cleared, so that
+// the next restart writes its chats down under a run of its own.
+func keepLeft(r pausedRecord, left []pausedChat) pausedRecord {
+	for i := range left {
+		left[i].Run = r.runOf(left[i])
+	}
+	r.Chats, r.Run = left, ""
+	return r
 }
 
 // pausedRecord is the file the chats to resume are kept in.
@@ -279,7 +301,7 @@ func (a *App) resumePaused(restarted bool) {
 			logf("core", "warn", "%s was working before the restart and has no place on the bus, so it was not told to carry on", c.Title)
 			continue
 		}
-		key := "restart-resume:" + r.Run + ":" + c.Bus
+		key := "restart-resume:" + r.runOf(c) + ":" + c.Bus
 		var err error
 		// The bus may not be open in the first moments of a start.
 		for try := 0; try < 30; try++ {
@@ -299,8 +321,7 @@ func (a *App) resumePaused(restarted bool) {
 		}
 		told++
 	}
-	r.Chats = left
-	if err := writePaused(r); err != nil {
+	if err := writePaused(keepLeft(r, left)); err != nil {
 		logf("core", "warn", "the record of chats to resume could not be cleared: %v", err)
 	}
 	if told > 0 {

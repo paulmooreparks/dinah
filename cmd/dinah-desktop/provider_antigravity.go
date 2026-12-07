@@ -20,6 +20,7 @@ func init() {
 		HandoffReadUnattended: func(s Settings) bool { return s.Approvals == ApprovalsAll },
 		Info:                  antigravityInfoOf,
 		Adapter:               antigravityAdapter,
+		PrepareApplets:        ensureAntigravitySteeringHooks,
 		Judge:                 acpJudgeModule(),
 		SignInHelp:            "Antigravity signs in through its own command line. Run agy in a terminal and sign in there. This notice goes away when Antigravity next answers.",
 		SignIn: func(*App) error {
@@ -76,10 +77,13 @@ var antigravityAdapter = &providerAdapter{
 		if found.Path == "" {
 			return providerStart{}, errors.New(found.Detail)
 		}
+		if err := a.prepareProviderApplets(antigravityID, ws); err != nil {
+			return providerStart{}, err
+		}
 		return providerStart{
 			launch: func(handler acp.Handler) (agentConnection, error) {
 				trace := a.traceWriter()
-				conn, err := antigravityagent.Start(found.Path, ws, handler, trace)
+				conn, err := antigravityagent.Start(found.Path, ws, handler, trace, devinEnvironment()...)
 				if err != nil {
 					_ = trace.Flush()
 					return nil, err

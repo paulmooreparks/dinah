@@ -285,3 +285,107 @@ func registerDevinSteeringHooksFor(path, command string, earlier []string) error
 	}
 	return statefile.Write(path, out)
 }
+
+var antigravitySteeringEvents = []string{"PreInvocation", "Stop"}
+
+// Antigravity documents command hooks in .agents/hooks.json. Preserve the
+// person's existing hooks and add one owned hook entry for PreInvocation and
+// Stop.
+//
+// Steering is an addition to an Antigravity chat, which works without it, so a
+// hook that cannot be set up never stops the chat from opening: the reason is
+// logged, and messages sent while a turn runs wait for it to end, as they did
+// before the hooks. The hook names the command program, which resolves to the
+// one beside the window because agy is started with that folder first on its
+// PATH (devinEnvironment); a full path would have to be quoted for a shell
+// Antigravity's documentation does not name.
+func ensureAntigravitySteeringHooks(workspace string) error {
+	if _, err := commandProgramDir(); err != nil {
+		logf("agent", "warn", "Antigravity steering is off in %s, so a message sent while a turn runs waits for it to end: %v", workspace, err)
+		return nil
+	}
+	if err := registerAntigravitySteeringHooks(filepath.Join(workspace, ".agents", "hooks.json")); err != nil {
+		logf("agent", "warn", "Antigravity steering is off in %s, so a message sent while a turn runs waits for it to end: the hooks could not be written: %v", workspace, err)
+	}
+	return nil
+}
+
+func registerAntigravitySteeringHooks(path string) error {
+	return registerAntigravitySteeringHooksFor(path, product.CommandProgram+"-steering", devinSteeringCommand, earlierDevinSteeringCommands())
+}
+
+func hookCommandForAntigravity(hook map[string]json.RawMessage) string {
+	var kind, command string
+	if raw, ok := hook["type"]; ok {
+		if json.Unmarshal(raw, &kind) != nil || (kind != "" && kind != "command") {
+			return ""
+		}
+	}
+	_ = json.Unmarshal(hook["command"], &command)
+	return command
+}
+
+func registerAntigravitySteeringHooksFor(path, hookName, command string, earlier []string) error {
+	devinSteeringMu.Lock()
+	defer devinSteeringMu.Unlock()
+	file, original, err := readDevinHooks(path)
+	if err != nil {
+		return err
+	}
+	spec := map[string]json.RawMessage{}
+	if raw := file[hookName]; len(raw) > 0 {
+		if err := json.Unmarshal(raw, &spec); err != nil || spec == nil {
+			return fmt.Errorf("read Antigravity %s hook: %w", hookName, err)
+		}
+	}
+	isEarlier := func(c string) bool { return c != "" && c != command && slices.Contains(earlier, c) }
+	for _, event := range antigravitySteeringEvents {
+		var handlers []map[string]json.RawMessage
+		if b := spec[event]; len(b) > 0 {
+			if err := json.Unmarshal(b, &handlers); err != nil {
+				return fmt.Errorf("read Antigravity %s %s hooks: %w", hookName, event, err)
+			}
+		}
+		found := false
+		for _, h := range handlers {
+			if hookCommandForAntigravity(h) == command {
+				found = true
+				break
+			}
+		}
+		var kept []map[string]json.RawMessage
+		for _, h := range handlers {
+			if !isEarlier(hookCommandForAntigravity(h)) {
+				kept = append(kept, h)
+				continue
+			}
+			if !found {
+				h["command"], _ = json.Marshal(command)
+				kept = append(kept, h)
+				found = true
+			}
+		}
+		handlers = kept
+		if !found {
+			entry := map[string]json.RawMessage{}
+			entry["type"], _ = json.Marshal("command")
+			entry["command"], _ = json.Marshal(command)
+			entry["timeout"], _ = json.Marshal(10)
+			handlers = append(handlers, entry)
+		}
+		spec[event], _ = json.Marshal(handlers)
+	}
+	file[hookName], _ = json.Marshal(spec)
+	out, err := json.MarshalIndent(file, "", "  ")
+	if err != nil {
+		return err
+	}
+	out = append(out, '\n')
+	if bytes.Equal(original, out) {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		return err
+	}
+	return statefile.Write(path, out)
+}

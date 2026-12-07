@@ -255,6 +255,21 @@ func (b *Bus) EndHookTurn(ctx context.Context, session, token string) error {
 	})
 }
 
+// OtherAgentOfTurn is an agent session other than agent, beginning with
+// prefix, that is bound to the chat session for the host turn token, or ""
+// when there is none. A hook that reports only its own conversation uses it
+// so that the first conversation bound to a turn is the only one that takes
+// the chat's steering.
+func (b *Bus) OtherAgentOfTurn(ctx context.Context, session, token, prefix, agent string) (string, error) {
+	var other string
+	err := b.db.QueryRowContext(ctx, `SELECT agent_session FROM agent_sessions WHERE session=? AND turn_token=? AND agent_session<>? AND substr(agent_session, 1, ?)=? LIMIT 1`,
+		session, token, agent, len(prefix), prefix).Scan(&other)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return other, err
+}
+
 // BindAgentTurn refuses a delayed UserPromptSubmit from an older host turn.
 func (b *Bus) BindAgentTurn(ctx context.Context, agent, session, token, promptID string) error {
 	return b.tx(ctx, func(t *sql.Tx) error {
