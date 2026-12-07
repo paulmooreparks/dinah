@@ -52,7 +52,9 @@ const { launch } = require('./lib/page');
     ok('a newer build adds Restart When Chats Finish to the launcher\'s header', (await headerButtons()).includes('Restart When Chats Finish'), JSON.stringify(await headerButtons()));
     await p.waitForTimeout(7000);
     ok('the toast leaves by itself', !(await toast.isVisible()));
-    await p.evaluate(() => dinahHost.notices.get('dinah-update').actions[1].run());
+    // Restart Now's promise waits for the question to be answered, so it is
+    // not returned to the test, which answers the question next.
+    await p.evaluate(() => { dinahHost.notices.get('dinah-update').actions[1].run(); });
     await p.locator('#ask[open]').waitFor();
     ok('the card\'s Restart Now asks before restarting', (await p.locator('#ask-body').textContent()).includes('unfinished'));
     await p.locator('#ask-no').click();
