@@ -64,6 +64,15 @@ func connectedDetail(name string) func(acp.InitializeResult) string {
 	return func(acp.InitializeResult) string { return name + " is connected" }
 }
 
+// providerStartFolder is the selected workspace's folder, or the neutral
+// startup folder when no workspace is selected.
+func providerStartFolder(selected string) (string, error) {
+	if selected != "" {
+		return selected, nil
+	}
+	return agentStartupDir()
+}
+
 func agentStartupDir() (string, error) {
 	neutral := filepath.Join(configDir(), "agent-startup")
 	if err := os.MkdirAll(neutral, 0o700); err != nil {

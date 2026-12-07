@@ -70,20 +70,24 @@ var antigravityAdapter = &providerAdapter{
 		a.mu.Lock()
 		ws := a.settings.Workspace
 		a.mu.Unlock()
-		if ws == "" {
-			return providerStart{}, errors.New("choose a workspace first")
+		// As for Devin: the neutral folder when no workspace is selected.
+		startIn, err := providerStartFolder(ws)
+		if err != nil {
+			return providerStart{}, err
 		}
 		found := a.providerInfoOf(antigravityID)
 		if found.Path == "" {
 			return providerStart{}, errors.New(found.Detail)
 		}
-		if err := a.prepareProviderApplets(antigravityID, ws); err != nil {
-			return providerStart{}, err
+		if ws != "" {
+			if err := a.prepareProviderApplets(antigravityID, ws); err != nil {
+				return providerStart{}, err
+			}
 		}
 		return providerStart{
 			launch: func(handler acp.Handler) (agentConnection, error) {
 				trace := a.traceWriter()
-				conn, err := antigravityagent.Start(found.Path, ws, handler, trace, devinEnvironment()...)
+				conn, err := antigravityagent.Start(found.Path, startIn, handler, trace, devinEnvironment()...)
 				if err != nil {
 					_ = trace.Flush()
 					return nil, err

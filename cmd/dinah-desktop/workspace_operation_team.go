@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strconv"
 
+	"studio/internal/acp"
 	"studio/internal/bus"
 	"studio/internal/layout"
 	"studio/internal/sessionhost"
@@ -72,6 +73,25 @@ func (a *App) currentRoleReceipt(id, item string) *workspaceops.RoleReceipt {
 	return operationRoleReceipt(v.Record, item)
 }
 
+// roleChatDiagnostic says where making a role's chat stopped, in Dinah's own
+// words. A program's error text may contain a credential, so it never reaches
+// the record or the log: only the host step that refused, or the protocol
+// error code the program answered with, does.
+func roleChatDiagnostic(err error) string {
+	var stage *sessionhost.AllocationStageError
+	if errors.As(err, &stage) {
+		return "the host refused at its " + stage.Stage + " step, before the program was asked for a session"
+	}
+	var protocol *acp.Error
+	if errors.As(err, &protocol) {
+		return "the program answered with protocol error " + strconv.Itoa(protocol.Code)
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+		return "the request was cancelled or timed out"
+	}
+	return "the program was asked for a session and its answer could not be classified"
+}
+
 func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
 	role, ok := templateRole(pkg, item.ID)
 	if !ok {
@@ -114,8 +134,10 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 					latest = &workspaceops.RoleReceipt{}
 				}
 				latest.NotCreated = true
-				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role.", Role: latest}, nil
+				logf("workspace", "error", "operation %s could not make a chat for role %s with %s: %s", r.ID, item.ID, item.Desired, roleChatDiagnostic(err))
+				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role. The cause is in " + product.Name + "'s log.", Role: latest}, nil
 			}
+			logf("workspace", "error", "operation %s does not know whether a chat was made for role %s with %s: %s", r.ID, item.ID, item.Desired, roleChatDiagnostic(err))
 			// The outcome is unknown, unless the chat was received; then a
 			// resumed operation places it without asking for another one.
 			return workspaceops.StepResult{}, err
