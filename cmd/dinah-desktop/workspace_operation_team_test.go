@@ -11,6 +11,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/foundation"
 	"studio/internal/sessionhost"
 	"studio/internal/workspaceops"
 )
@@ -130,7 +131,7 @@ func checkCreatedTeam(t *testing.T, a *App, conn *testProviderConnection, view w
 // A confirmed create makes the workspace, a chat for each role, its nested
 // placement, its group and the lead's one brief, with no calling chat.
 func TestWorkspaceOperationCreatesWorkspaceWithItsTeam(t *testing.T) {
-	a, conn := providerTestApp(t)
+	a, conn := teamTestApp(t)
 	conn.newIDs = []string{"codex:lead", "codex:member", "codex:nested"}
 	a.mu.Lock()
 	a.settings.Workspace = t.TempDir()
@@ -149,21 +150,40 @@ func TestWorkspaceOperationCreatesWorkspaceWithItsTeam(t *testing.T) {
 	checkCreatedTeam(t, a, conn, view, 3)
 }
 
+// teamTestApp is the provider fixture with Dinah's chat store, so a new chat
+// has its own chat ID, distinct from the program's session ID, as in a real
+// window.
+func teamTestApp(t *testing.T) (*App, *testProviderConnection) {
+	t.Helper()
+	a, conn := providerTestApp(t)
+	root := t.TempDir()
+	if err := foundation.InitFresh(t.Context(), root); err != nil {
+		t.Fatal(err)
+	}
+	store, err := foundation.Open(t.Context(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { store.Close() })
+	a.foundation = store
+	return a, conn
+}
+
 type operationCrash struct{}
 
 // An operation interrupted after a step's effect but before its receipt is
 // resumed without a second chat, group or brief.
 func TestWorkspaceOperationResumesAfterACrashWithoutDuplicates(t *testing.T) {
-	for _, point := range []string{"role-received", "group-made", "brief-sent"} {
+	for _, point := range []string{"role-answered", "role-received", "group-made", "brief-sent"} {
 		t.Run(point, func(t *testing.T) {
-			a, conn := providerTestApp(t)
+			a, conn := teamTestApp(t)
 			conn.newIDs = []string{"codex:lead", "codex:member", "codex:nested"}
 			fired := false
 			previous := workspaceOperationCrash
 			workspaceOperationCrash = func(at string) {
 				// The member's chat is the second one made, so its placement
 				// is interrupted after the lead's has finished.
-				if at == point && !fired && (at != "role-received" || len(conn.calls.Snapshot()) > 0 && countNew(conn) == 2) {
+				if at == point && !fired && (at != "role-received" && at != "role-answered" || countNew(conn) == 2) {
 					fired = true
 					panic(operationCrash{})
 				}
@@ -207,7 +227,7 @@ func TestWorkspaceOperationResumesAfterACrashWithoutDuplicates(t *testing.T) {
 // outcome unknown. Resume is withheld until the person settles the role, and
 // the settled operation then completes the team.
 func TestWorkspaceOperationWaitsForThePersonOnAnUnknownChat(t *testing.T) {
-	a, conn := providerTestApp(t)
+	a, conn := teamTestApp(t)
 	conn.newIDs = []string{"codex:lead", "codex:member", "codex:nested"}
 	conn.onNew = func() {
 		if countNew(conn) == 1 {

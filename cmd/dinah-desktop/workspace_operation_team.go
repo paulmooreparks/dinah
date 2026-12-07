@@ -121,8 +121,8 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 					x.Dispatched, x.NotCreated, x.Settled, x.Program = true, false, "", item.Desired
 				})
 			},
-			Received: func(chat string) error {
-				return service.NoteRole(r.ID, item.ID, func(x *workspaceops.RoleReceipt) { x.Chat = chat })
+			Received: func(native string) error {
+				return service.NoteRole(r.ID, item.ID, func(x *workspaceops.RoleReceipt) { x.Native = native })
 			},
 			Finished: func(string, error) error { return nil },
 		})
@@ -142,9 +142,18 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 			// resumed operation places it without asking for another one.
 			return workspaceops.StepResult{}, err
 		}
-		if latest == nil || latest.Chat == "" {
+		if latest == nil || latest.Native == "" {
 			return workspaceops.StepResult{}, errors.New("the made chat has no receipt")
 		}
+		workspaceOperationCrash("role-answered")
+		chat, ok := a.operationChatFor(item.Desired, latest.Native)
+		if !ok {
+			return workspaceops.StepResult{}, errors.New("the made chat is not registered")
+		}
+		if err := service.NoteRole(r.ID, item.ID, func(x *workspaceops.RoleReceipt) { x.Chat = chat }); err != nil {
+			return workspaceops.StepResult{}, err
+		}
+		latest.Chat = chat
 		receipt = latest
 		workspaceOperationCrash("role-received")
 		a.sendChatStates()
@@ -269,6 +278,14 @@ func (a *App) reconcileOperationTeamItem(ctx context.Context, r workspaceops.Rec
 		if receipt == nil || !receipt.Dispatched || receipt.NotCreated || receipt.Chat != "" {
 			return workspaceops.StepResult{State: "pending"}, nil
 		}
+		// The program answered but the process ended before the receipt
+		// had Dinah's chat ID: find the chat its session was attached to.
+		if receipt.Native != "" {
+			if chat, ok := a.operationChatFor(item.Desired, receipt.Native); ok {
+				receipt.Chat = chat
+				return workspaceops.StepResult{State: "pending", Role: receipt}, nil
+			}
+		}
 		return workspaceops.StepResult{State: "unknown"}, nil
 	}
 	var kind, resource string
@@ -287,6 +304,16 @@ func (a *App) reconcileOperationTeamItem(ctx context.Context, r workspaceops.Rec
 		return workspaceops.StepResult{State: "unknown"}, nil
 	}
 	return workspaceops.StepResult{State: "succeeded", Resource: resource}, nil
+}
+
+// operationChatFor finds Dinah's chat for a program's own session ID. Without
+// the chat store, as in a test host, the two are the same.
+func (a *App) operationChatFor(program, native string) (string, bool) {
+	if a.foundation == nil {
+		return native, native != ""
+	}
+	chat, err := a.foundation.ChatForNativeSession(context.Background(), normalizedProvider(program), native)
+	return chat, err == nil && chat != ""
 }
 
 // checkOperationChat accepts a chat the person picked to settle a role: a chat

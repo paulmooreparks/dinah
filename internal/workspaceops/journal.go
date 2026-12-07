@@ -66,6 +66,9 @@ type NotApplied struct {
 type RoleReceipt struct {
 	Dispatched bool         `json:"dispatched,omitempty"`
 	NotCreated bool         `json:"notCreated,omitempty"`
+	// Native is the program's own session ID, written when the program
+	// answers; Chat is Dinah's chat ID, written once the chat is registered.
+	Native     string       `json:"native,omitempty"`
 	Chat       string       `json:"chat,omitempty"`
 	BusID      string       `json:"busId,omitempty"`
 	Lead       string       `json:"lead,omitempty"`
