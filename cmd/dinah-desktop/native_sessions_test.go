@@ -17,7 +17,7 @@ func TestNativeUnsentHandoffAllocatesAndPromptsWithoutResume(t *testing.T) {
 		t.Fatal(err)
 	}
 	original, _ := os.ReadFile(transcriptPath(tr.SessionID))
-	info, handled, err := a.beforeNativeOpen(parent.Cwd(), tr.SessionID)
+	info, handled, err := a.beforeNativeOpen(parent.Cwd(), tr.SessionID, nil)
 	if err != nil || !handled || info.ID == tr.SessionID || info.ID == "" {
 		t.Fatalf("recovery: %+v %v %v", info, handled, err)
 	}
@@ -72,7 +72,7 @@ func TestNativeFirstPromptFailureAndCrashBlockResumeAcrossReload(t *testing.T) {
 			}
 			a.settings = settings
 			for range 2 {
-				_, handled, err := a.beforeNativeOpen(s.Cwd(), s.ID())
+				_, handled, err := a.beforeNativeOpen(s.Cwd(), s.ID(), nil)
 				var detail *missingNativeError
 				if !handled || !errors.As(err, &detail) || detail.detail.Kind != "session-unverified" {
 					t.Fatalf("unexpected: %v %v", handled, err)
@@ -88,7 +88,7 @@ func TestNativeFirstPromptFailureAndCrashBlockResumeAcrossReload(t *testing.T) {
 func TestNativeRefusalPersistsWithoutRepeatedProviderCalls(t *testing.T) {
 	a, c := providerTestApp(t)
 	id := "codex:absent"
-	_, err := a.nativeSessionMissing(t.TempDir(), id, errors.New("Resource not found"))
+	_, err := a.nativeSessionMissing(t.TempDir(), id, nil, errors.New("Resource not found"))
 	var detail *missingNativeError
 	if !errors.As(err, &detail) || detail.detail.Kind != "session-not-found" || detail.detail.Recoverable {
 		t.Fatalf("missing detail: %v", err)
@@ -99,7 +99,7 @@ func TestNativeRefusalPersistsWithoutRepeatedProviderCalls(t *testing.T) {
 	}
 	a.settings = settings
 	for range 2 {
-		_, handled, err := a.beforeNativeOpen(t.TempDir(), id)
+		_, handled, err := a.beforeNativeOpen(t.TempDir(), id, nil)
 		if !handled || !errors.As(err, &detail) {
 			t.Fatalf("refusal not retained: %v", err)
 		}
@@ -118,7 +118,7 @@ func TestNativeAutomaticAllocationFailureDoesNotChainAcrossReload(t *testing.T) 
 		t.Fatal(err)
 	}
 	c.newErr = errors.New("allocation unavailable")
-	if _, _, err := a.beforeNativeOpen(parent.Cwd(), id); err == nil {
+	if _, _, err := a.beforeNativeOpen(parent.Cwd(), id, nil); err == nil {
 		t.Fatal("allocation failure hidden")
 	}
 	settings, err := loadSettings()
@@ -126,7 +126,7 @@ func TestNativeAutomaticAllocationFailureDoesNotChainAcrossReload(t *testing.T) 
 		t.Fatal(err)
 	}
 	a.settings = settings
-	if _, _, err := a.beforeNativeOpen(parent.Cwd(), id); err == nil {
+	if _, _, err := a.beforeNativeOpen(parent.Cwd(), id, nil); err == nil {
 		t.Fatal("failed attempt repeated")
 	}
 	n := 0

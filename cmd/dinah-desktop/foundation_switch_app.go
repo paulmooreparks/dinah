@@ -30,15 +30,23 @@ func (a *App) foundationSwitchChat(id string) (foundation.Chat, error) {
 }
 
 func (a *App) foundationSwitchOptions(chat foundation.Chat, provider string) map[string]json.RawMessage {
+	values, _ := a.foundationSwitchOptionsFrom(chat, provider)
+	return values
+}
+
+// foundationSwitchOptionsFrom also says whether the options are the chat's own
+// saved ones, as against the provider's present new-chat defaults, which are what a
+// chat with no saved options is given.
+func (a *App) foundationSwitchOptionsFrom(chat foundation.Chat, provider string) (map[string]json.RawMessage, bool) {
 	if s := a.session(chat.ID); (s == nil || !s.Open()) && chat.Provider == provider {
 		if saved, err := a.foundation.Session(context.Background(), chat.ActiveSessionID); err == nil {
 			var values map[string]json.RawMessage
 			if json.Unmarshal(saved.Options, &values) == nil && values != nil {
-				return values
+				return values, true
 			}
 		}
 	}
-	return a.newChatDefaults(provider)
+	return a.newChatDefaults(provider), false
 }
 
 func (a *App) foundationSwitchPreview(id, provider string) (SessionContinuationPreview, error) {
@@ -92,7 +100,16 @@ func (a *App) foundationSwitchPreview(id, provider string) (SessionContinuationP
 	return out, nil
 }
 
-func (a *App) foundationContinue(id, provider, revision string) (SessionContinuationResult, error) {
+// foundationContinue switches the chat to provider. reopen is nil for a switch the
+// person chose, which refuses when the destination cannot confirm a setting. It is
+// the provider's reopening context when the chat is being opened again on a new
+// provider session because its own is missing: then a setting other than the model
+// that the new session does not offer, or does not answer for in time, is left at
+// the provider's value and said in the chat, as the ordinary reopening does, and a
+// model that is not offered uses its equivalent or the person's stored substitute or
+// stops with the refusal that offers the choice. override is a value the person
+// chose for an option in place of the saved one.
+func (a *App) foundationContinue(id, provider, revision string, override map[string]json.RawMessage, reopen *sessionhost.Reopening) (SessionContinuationResult, error) {
 	preview, err := a.foundationSwitchPreview(id, provider)
 	if err != nil {
 		return SessionContinuationResult{}, err
@@ -107,7 +124,17 @@ func (a *App) foundationContinue(id, provider, revision string) (SessionContinua
 	if err != nil {
 		return SessionContinuationResult{}, err
 	}
-	chosen := a.foundationSwitchOptions(chat, preview.Provider)
+	chosen, own := a.foundationSwitchOptionsFrom(chat, preview.Provider)
+	if len(override) > 0 {
+		merged := copyPreferenceValues(chosen)
+		if merged == nil {
+			merged = map[string]json.RawMessage{}
+		}
+		for option, value := range override {
+			merged[option] = append(json.RawMessage(nil), value...)
+		}
+		chosen = merged
+	}
 	options, err := json.Marshal(chosen)
 	if err != nil {
 		return SessionContinuationResult{}, err
@@ -121,7 +148,8 @@ func (a *App) foundationContinue(id, provider, revision string) (SessionContinua
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	host, release := a.foundationSwitchHost(ctx, id, chosen)
+	var notes []string
+	host, release := a.foundationSwitchHost(ctx, id, chosen, reopen, own, &notes)
 	defer release()
 	_, err = a.foundation.Switch(ctx, foundation.SwitchRequest{ChatID: id, Provider: preview.Provider, ExpectedGeneration: chat.Generation, Options: options}, host)
 	if err != nil {
@@ -131,10 +159,12 @@ func (a *App) foundationContinue(id, provider, revision string) (SessionContinua
 	if s == nil {
 		return SessionContinuationResult{}, errors.New("the activated chat is unavailable")
 	}
-	return SessionContinuationResult{Session: s.InfoVersioned()}, nil
+	info := s.InfoVersioned()
+	info.Notes = append(info.Notes, notes...)
+	return SessionContinuationResult{Session: info}, nil
 }
 
-func (a *App) beforeFoundationOpen(ws, id string) (SessionInfo, bool, error) {
+func (a *App) beforeFoundationOpen(ws, id string, override map[string]json.RawMessage) (SessionInfo, bool, error) {
 	chat, err := a.foundationSwitchChat(id)
 	if err != nil {
 		return SessionInfo{}, true, err
@@ -157,25 +187,35 @@ func (a *App) beforeFoundationOpen(ws, id string) (SessionInfo, bool, error) {
 		return SessionInfo{}, true, err
 	}
 	if saved.NativeID == "" {
-		info, err := a.foundationContinueMissingNative(id, chat.Provider)
+		info, err := a.foundationContinueMissingNative(id, chat.Provider, override)
 		return info, true, err
 	}
 	// The ordinary lifecycle reconnects the stored native ID without a turn.
 	return SessionInfo{}, false, nil
 }
 
-func (a *App) foundationContinueMissingNative(id, provider string) (SessionInfo, error) {
+// foundationContinueMissingNative opens a chat again on a new provider session
+// when its own is missing. It is the ordinary reopening of a chat, so it passes the
+// provider's reopening context and the person's override, where a switch the person
+// chose passes neither.
+func (a *App) foundationContinueMissingNative(id, provider string, override map[string]json.RawMessage) (SessionInfo, error) {
 	preview, err := a.foundationSwitchPreview(id, provider)
 	if err != nil {
 		return SessionInfo{}, err
 	}
-	result, err := a.foundationContinue(id, provider, preview.Revision)
+	result, err := a.foundationContinue(id, provider, preview.Revision, override, a.reopeningFor(provider))
 	return result.Session, err
 }
 
 // All target authority belongs to this operation until activation. No new
 // logical chat, bus membership, history copy or durable intent is created here.
-func (a *App) foundationSwitchHost(ctx context.Context, id string, chosen map[string]json.RawMessage) (foundation.SwitchHost, func()) {
+// reopen is nil for a switch the person chose: a setting the destination does not
+// confirm refuses it. With a reopening context the settings are restored as a chat
+// reopened on its stored session has them restored. ownOptions says the chosen
+// options are the chat's own saved ones. notes receives the lines to show in the
+// chat for what was left at the provider's value.
+func (a *App) foundationSwitchHost(ctx context.Context, id string, chosen map[string]json.RawMessage, reopen *sessionhost.Reopening, ownOptions bool, notes *[]string) (foundation.SwitchHost, func()) {
+	var appliedSubs []sessionhost.AppliedSubstitution
 	var live *Session
 	var conn agentConnection
 	var channel *appletChannel
@@ -306,14 +346,16 @@ func (a *App) foundationSwitchHost(ctx context.Context, id string, chosen map[st
 		settings := sessionhost.NewOptions(sessionhost.OptionsHost{Call: func(c sessionhost.Connection, method string, params, out any) error {
 			return c.Call(allocateCtx, method, params, out)
 		}})
+		settings.RestoreLimit = a.optionService().RestoreLimit
 		var applied []sessionhost.AppliedSubstitution
-		targetOptions, applied, err = settings.Restore(conn, ns.SessionID, ns.ConfigOptions, chosen, nil)
+		targetOptions, applied, err = settings.Restore(conn, ns.SessionID, ns.ConfigOptions, chosen, reopen)
 		if err != nil {
 			return foundation.ProviderSession{}, err
 		}
-		if len(applied) != 0 {
+		if len(applied) != 0 && reopen == nil {
 			return foundation.ProviderSession{}, errors.New("the target did not confirm its configured settings")
 		}
+		appliedSubs = applied
 		select {
 		case <-conn.Done():
 			return foundation.ProviderSession{}, errors.New("the target provider stopped")
@@ -336,13 +378,42 @@ func (a *App) foundationSwitchHost(ctx context.Context, id string, chosen map[st
 				effective[option.ID] = append(json.RawMessage(nil), option.CurrentValue...)
 			}
 		}
+		// A setting left at the provider's value keeps the chat's saved choice, which is
+		// asked for again the next time the chat is opened. A default nobody chose for
+		// this chat is not kept as if it were its own.
+		for _, sub := range appliedSubs {
+			switch {
+			case !ownOptions:
+				delete(effective, sub.Option)
+			case len(sub.From) != 0:
+				effective[sub.Option] = append(json.RawMessage(nil), sub.From...)
+			}
+		}
 		values, err := json.Marshal(effective)
 		return foundation.ProviderSession{ID: foundation.NewID(), ChatID: id, Provider: target.Provider, NativeID: ns.SessionID, Model: model, Options: values}, err
 	}
 	host.Activated = func(current foundation.SwitchAttachment) {
 		live.ActivateNativeAttachment(sessionhost.NativeAttachment{Provider: current.Session.Provider, NativeID: current.Session.NativeID, ProviderSessionID: current.Session.ID, Generation: current.Chat.Generation, Connection: conn})
 		live.UpdateOptions(targetOptions)
-		live.SetOverrides(nil)
+		overrides := map[string]sessionhost.OptionOverride{}
+		for _, sub := range appliedSubs {
+			if ownOptions {
+				overrides[sub.Option] = sessionhost.OptionOverride{From: sub.From, To: sub.To}
+				if note := sub.Note(); note != "" {
+					a.chatLogs().Note(id, note)
+					if notes != nil {
+						*notes = append(*notes, note)
+					}
+				}
+			}
+			if sub.Unanswered() {
+				logf("chat", "warning", "chat %s was opened with settings unrestored: %s", id, sub.Note())
+			}
+		}
+		if len(overrides) == 0 {
+			overrides = nil
+		}
+		live.SetOverrides(overrides)
 		live.SetRestoring(false)
 		a.mu.Lock()
 		a.runtime.PutConversationLocked(id, live)
@@ -439,7 +510,7 @@ func (a *App) foundationReopenWith(ws, id, option string, value json.RawMessage)
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	host, release := a.foundationSwitchHost(ctx, id, chosen)
+	host, release := a.foundationSwitchHost(ctx, id, chosen, nil, true, nil)
 	defer release()
 	if _, err = a.foundation.Switch(ctx, foundation.SwitchRequest{ChatID: id, Provider: chat.Provider, ExpectedGeneration: chat.Generation, Options: encoded}, host); err != nil {
 		return SessionInfo{}, err

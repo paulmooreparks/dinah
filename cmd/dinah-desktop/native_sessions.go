@@ -68,9 +68,9 @@ func (a *App) afterNativePrompt(s *Session, promptErr error) error {
 	return a.finishNativePrompt(s, promptErr)
 }
 
-func (a *App) beforeNativeOpen(ws, id string) (SessionInfo, bool, error) {
+func (a *App) beforeNativeOpen(ws, id string, override map[string]json.RawMessage) (SessionInfo, bool, error) {
 	if a.foundation != nil {
-		return a.beforeFoundationOpen(ws, id)
+		return a.beforeFoundationOpen(ws, id, override)
 	}
 	if s := a.session(id); s != nil && s.Info().Open {
 		return SessionInfo{}, false, nil
@@ -109,13 +109,13 @@ func (a *App) beforeNativeOpen(ws, id string) (SessionInfo, bool, error) {
 	return SessionInfo{}, false, nil
 }
 
-func (a *App) nativeSessionMissing(ws, id string, refused error) (SessionInfo, error) {
+func (a *App) nativeSessionMissing(ws, id string, override map[string]json.RawMessage, refused error) (SessionInfo, error) {
 	if a.foundation != nil {
 		chat, err := a.foundationSwitchChat(id)
 		if err != nil {
 			return SessionInfo{}, err
 		}
-		return a.foundationContinueMissingNative(id, chat.Provider)
+		return a.foundationContinueMissingNative(id, chat.Provider, override)
 	}
 	provider, err := a.savedSessionProvider(id)
 	if err != nil {
