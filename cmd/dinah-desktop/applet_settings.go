@@ -58,9 +58,12 @@ func settingsAppletSnapshot(settings Settings) AppletSettingsSnapshot {
 func (a *App) emitSettingsChanged() {
 	a.mu.Lock()
 	snapshot := settingsAppletSnapshot(a.settings)
+	// The selected workspace lets the page follow a selection made by any
+	// caller of SelectWorkspace (workspaces-applet.js).
+	workspace := a.settings.WorkspaceID
 	gen, ver := a.appClock().Next()
 	a.mu.Unlock()
-	a.emit("settings:changed", sessionhost.Stamp(map[string]any{"preferences": snapshot.Preferences, "revision": snapshot.Revision}, gen, ver))
+	a.emit("settings:changed", sessionhost.Stamp(map[string]any{"preferences": snapshot.Preferences, "revision": snapshot.Revision, "workspaceId": workspace}, gen, ver))
 }
 
 func (a *App) settingsAppletBundle() (applet.Bundle, error) {
