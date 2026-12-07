@@ -249,6 +249,26 @@ type AllocationNotCreatedError struct{ Err error }
 func (e *AllocationNotCreatedError) Error() string { return e.Err.Error() }
 func (e *AllocationNotCreatedError) Unwrap() error { return e.Err }
 
+// AllocationStageError says which host step refused before the program was
+// asked for a session: workspace, observer, integration, program, channel,
+// servers or dispatch. A caller that must not record or log a native error's
+// text, which may contain a credential, can still say where allocation
+// stopped. Its text is the underlying error's.
+type AllocationStageError struct {
+	Stage string
+	Err   error
+}
+
+func (e *AllocationStageError) Error() string { return e.Err.Error() }
+func (e *AllocationStageError) Unwrap() error { return e.Err }
+
+func stageFailed(stage string, err error) error {
+	if err == nil {
+		return nil
+	}
+	return &AllocationStageError{Stage: stage, Err: err}
+}
+
 func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adopt string, intent AllocationIntent, recorded *AllocationCallbacks) (info Info, resultErr error) {
 	allocationMayExist := false
 	receipt := ""
@@ -276,7 +296,7 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 	}()
 	provider = l.host.NormalizeProvider(provider)
 	if ws == "" || !filepath.IsAbs(ws) {
-		return Info{}, errors.New("choose an absolute workspace path first")
+		return Info{}, stageFailed("workspace", errors.New("choose an absolute workspace path first"))
 	}
 	intent.Workspace, intent.Provider, intent.Recipient = ws, provider, adopt
 	if l.host.BeginAllocation != nil {
@@ -284,35 +304,35 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 		var global AllocationCallbacks
 		global, err = l.host.BeginAllocation(intent)
 		if err != nil {
-			return Info{}, err
+			return Info{}, stageFailed("observer", err)
 		}
 		callbacks = combineAllocationCallbacks(global, callbacks)
 	}
 	if err := l.host.PrepareApplets(provider, ws); err != nil {
-		return Info{}, fmt.Errorf("prepare the managed applet integration: %w", err)
+		return Info{}, stageFailed("integration", fmt.Errorf("prepare the managed applet integration: %w", err))
 	}
 	conn, _, err := l.host.Live(provider)
 	if err != nil {
-		return Info{}, err
+		return Info{}, stageFailed("program", err)
 	}
 	defaults := l.host.Defaults(provider)
 	var ns acp.NewSessionResult
 	channel, servers, err := l.host.NewChannel(conn, ws)
 	if err != nil {
-		return Info{}, err
+		return Info{}, stageFailed("channel", err)
 	}
 	if providers.For(provider).ManagedServers {
 		servers, err = l.host.ManagedServers()
 		if err != nil {
 			channel.Revoke()
-			return Info{}, err
+			return Info{}, stageFailed("servers", err)
 		}
 	}
 	if l.host.ConfigureServers != nil {
 		servers, err = l.host.ConfigureServers(channel, provider, ws, servers)
 		if err != nil {
 			channel.Revoke()
-			return Info{}, err
+			return Info{}, stageFailed("servers", err)
 		}
 	}
 	busID := adopt
@@ -329,11 +349,11 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 		busID = l.host.BusSessionID("")
 		servers = l.host.WithBusServer(channel, busID, ws, "", servers)
 	} else if servers, err = l.host.AdoptBusServer(channel, adopt, ws, servers); err != nil {
-		return Info{}, fmt.Errorf("keep the chat's place on the bus: %w", err)
+		return Info{}, stageFailed("servers", fmt.Errorf("keep the chat's place on the bus: %w", err))
 	}
 	if callbacks.Dispatched != nil {
 		if err := callbacks.Dispatched(); err != nil {
-			return Info{}, err
+			return Info{}, stageFailed("dispatch", err)
 		}
 	}
 	allocationMayExist = true

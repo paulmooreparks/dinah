@@ -6,9 +6,12 @@ import (
 	"errors"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 
+	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/sessionhost"
 	"studio/internal/workspaceops"
 )
 
@@ -52,6 +55,16 @@ func checkCreatedTeam(t *testing.T, a *App, conn *testProviderConnection, view w
 	for _, call := range conn.calls.Snapshot() {
 		if call.method == "session/new" {
 			made++
+			// Every role's session is in the operation's new workspace,
+			// whichever workspace the window has selected.
+			var params struct {
+				Cwd string `json:"cwd"`
+			}
+			b, _ := json.Marshal(call.params)
+			_ = json.Unmarshal(b, &params)
+			if params.Cwd != view.Record.Target {
+				t.Fatalf("a role's session is in %q, want the new workspace %q", params.Cwd, view.Record.Target)
+			}
 		}
 	}
 	if made != asked {
@@ -119,6 +132,9 @@ func checkCreatedTeam(t *testing.T, a *App, conn *testProviderConnection, view w
 func TestWorkspaceOperationCreatesWorkspaceWithItsTeam(t *testing.T) {
 	a, conn := providerTestApp(t)
 	conn.newIDs = []string{"codex:lead", "codex:member", "codex:nested"}
+	a.mu.Lock()
+	a.settings.Workspace = t.TempDir()
+	a.mu.Unlock()
 	root := filepath.Join(t.TempDir(), "team-workspace")
 	req := teamOperationRequest(root, "")
 	req.Package = teamOperationPackage(t)
@@ -249,4 +265,52 @@ func countNew(conn *testProviderConnection) int {
 		}
 	}
 	return n
+}
+
+// The diagnostic behind a role's failed chat says where allocation stopped
+// and never repeats the program's error text, which may hold a credential.
+func TestRoleChatDiagnosticNeverRepeatsTheProgramsError(t *testing.T) {
+	secret := "invented-secret-7f3a91"
+	cases := []error{
+		&sessionhost.AllocationNotCreatedError{Err: &sessionhost.AllocationStageError{Stage: "integration", Err: errors.New("token=" + secret)}},
+		&acp.Error{Code: -32000, Message: "authorization " + secret},
+		errors.New("transport lost with key " + secret),
+	}
+	for _, err := range cases {
+		got := roleChatDiagnostic(err)
+		if strings.Contains(got, secret) || got == "" {
+			t.Fatalf("diagnostic for %T = %q", err, got)
+		}
+	}
+	if got := roleChatDiagnostic(cases[0]); !strings.Contains(got, "integration step") {
+		t.Fatalf("stage not reported: %q", got)
+	}
+	if got := roleChatDiagnostic(cases[1]); !strings.Contains(got, "-32000") {
+		t.Fatalf("protocol code not reported: %q", got)
+	}
+}
+
+// Devin and Antigravity start with no workspace selected, as Codex and Claude
+// do, so a set-up operation can make a new workspace's chats before any
+// workspace is selected. The executables here are invented and missing, so
+// each start stops at finding its program, after the workspace check.
+func TestWorkspaceProgramsStartWithNoWorkspaceSelected(t *testing.T) {
+	a := onComputer(t, t.TempDir())
+	a.mu.Lock()
+	a.settings.Workspace = ""
+	a.settings.ProviderExecutables = map[string]string{"devin": filepath.Join(t.TempDir(), "invented-devin.exe"), antigravityID: filepath.Join(t.TempDir(), "invented-antigravity.exe")}
+	a.mu.Unlock()
+	for name, adapter := range map[string]*providerAdapter{"devin": devinAdapter, antigravityID: antigravityAdapter} {
+		_, err := adapter.prepare(a)
+		if err == nil || strings.Contains(err.Error(), "choose a workspace") {
+			t.Fatalf("%s start with no workspace selected = %v", name, err)
+		}
+	}
+	neutral, err := providerStartFolder("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want, _ := agentStartupDir(); neutral != want {
+		t.Fatalf("start folder = %q, want the neutral %q", neutral, want)
+	}
 }

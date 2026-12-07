@@ -194,8 +194,13 @@ var devinAdapter = &providerAdapter{
 		level := a.settings.Approvals
 		managedRoots := managedExecutionRoots(a.settings.WorkspaceRecords)
 		a.mu.Unlock()
-		if ws == "" {
-			return providerStart{}, errors.New("choose a workspace first")
+		// With no workspace selected, such as while a set-up operation makes
+		// a new workspace's chats, the process starts in the neutral folder
+		// Codex and Claude use. Each session still names its own workspace,
+		// whose integration the session start prepares.
+		startIn, err := providerStartFolder(ws)
+		if err != nil {
+			return providerStart{}, err
 		}
 		found := a.providerInfoOf("devin")
 		devin, missing := found.Path, found.Detail
@@ -210,8 +215,10 @@ var devinAdapter = &providerAdapter{
 				return providerStart{}, fmt.Errorf("start the window's relay: %w", err)
 			}
 		}
-		if err := a.prepareProviderApplets("devin", ws); err != nil {
-			return providerStart{}, fmt.Errorf("prepare the managed applet integration: %w", err)
+		if ws != "" {
+			if err := a.prepareProviderApplets("devin", ws); err != nil {
+				return providerStart{}, fmt.Errorf("prepare the managed applet integration: %w", err)
+			}
 		}
 		args := []string{"acp"}
 		cfg, err := devinConfig(level, managedRoots...)
@@ -224,7 +231,7 @@ var devinAdapter = &providerAdapter{
 		return providerStart{
 			launch: func(handler acp.Handler) (agentConnection, error) {
 				trace := a.traceWriter()
-				conn, err := acp.Start(devin, args, ws, handler, acp.Options{Env: devinEnvironment(), Trace: trace})
+				conn, err := acp.Start(devin, args, startIn, handler, acp.Options{Env: devinEnvironment(), Trace: trace})
 				if err != nil {
 					_ = trace.Flush()
 					return nil, err
