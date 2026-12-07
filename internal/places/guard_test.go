@@ -18,6 +18,7 @@ func guarded(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	t.Setenv(testRootVar(), root)
+	t.Setenv(profile.Current().EnvPrefix+reportFileSuffix, "")
 	t.Setenv("HOME", filepath.Join(root, "home"))
 	t.Setenv("USERPROFILE", filepath.Join(root, "home"))
 	return root
