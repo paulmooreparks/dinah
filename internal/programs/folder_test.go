@@ -1,6 +1,7 @@
 package programs
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -16,16 +17,22 @@ func TestTheProgramFolderIsTheProductsNameInThePersonsProgramFolder(t *testing.T
 	p := profile.Profile{Name: "Example Product", EnvPrefix: "EXAMPLE_"}
 	t.Setenv(FolderVar(p), "")
 	dir, err := Folder(p)
-	if err != nil {
+	switch {
+	case errors.Is(err, places.ErrNotRedirectable):
+		// Under the guard the person's own program folder is a Windows known
+		// folder, which no variable puts inside the test root, so it is refused
+		// and not asked. The variable and the other cases below are still tested.
+	case err != nil:
 		t.Fatal(err)
-	}
-	if filepath.Base(dir) != "Example Product" {
-		t.Fatalf("the folder is %s", dir)
-	}
-	if runtime.GOOS == "windows" {
-		if local := places.LocalAppData(); local != "" && !strings.EqualFold(filepath.Dir(dir), filepath.Join(local, "Programs")) {
-			// FOLDERID_UserProgramFiles can be moved, so only note it.
-			t.Logf("the person's program folder is %s, not under %s", filepath.Dir(dir), local)
+	default:
+		if filepath.Base(dir) != "Example Product" {
+			t.Fatalf("the folder is %s", dir)
+		}
+		if runtime.GOOS == "windows" {
+			if local := places.LocalAppData(); local != "" && !strings.EqualFold(filepath.Dir(dir), filepath.Join(local, "Programs")) {
+				// FOLDERID_UserProgramFiles can be moved, so only note it.
+				t.Logf("the person's program folder is %s, not under %s", filepath.Dir(dir), local)
+			}
 		}
 	}
 	own := filepath.Join(t.TempDir(), "programs")
