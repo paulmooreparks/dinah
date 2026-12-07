@@ -21,6 +21,9 @@ type Choice struct {
 	Conflict string `json:"conflict,omitempty"`
 	Provider string `json:"provider,omitempty"`
 	Model    string `json:"model,omitempty"`
+	// Brief asks for the role's stored brief to be sent to its chat once,
+	// after the team exists. It starts that chat's first turn.
+	Brief *bool `json:"brief,omitempty"`
 }
 
 type PlanRequest struct {
@@ -67,6 +70,10 @@ type Environment struct {
 	TemplateRevision int                          `json:"templateRevision,omitempty"`
 	BaseTemplate     *workspaces.Template         `json:"baseTemplate,omitempty"`
 	TemplateDigest   string                       `json:"templateDigest,omitempty"`
+	// Programs says, for each program a selected role uses, whether this
+	// build offers it. Whether it is installed and signed in cannot be known
+	// before a session is asked for, so that surfaces as the role's outcome.
+	Programs map[string]bool `json:"programs,omitempty"`
 }
 
 type SourceObservation struct {
@@ -89,6 +96,7 @@ type PlannedItem struct {
 	Code             string                     `json:"code,omitempty"`
 	Reason           string                     `json:"reason,omitempty"`
 	Source           *workspaces.TemplateSource `json:"source,omitempty"`
+	NotApplied       []NotApplied               `json:"notApplied,omitempty"`
 }
 
 type Plan struct {
@@ -323,34 +331,7 @@ func buildPlan(ctx context.Context, req PlanRequest, pkg *workspaces.TemplatePac
 			}
 		}
 		if t.Team != nil {
-			for _, role := range append([]workspaces.TemplateRole{t.Team.Lead}, t.Team.Members...) {
-				i := PlannedItem{ID: role.ID, Kind: "role", Key: role.ID, Action: "allocate", Required: !role.Optional, Code: "team_not_available", Reason: "Team execution is not available in this stage."}
-				if excluded(req, role.ID) {
-					i.Action = "skip"
-					i.Code = ""
-					i.Reason = ""
-				}
-				p.Items = append(p.Items, i)
-			}
-			for _, group := range t.Team.Groups {
-				i := PlannedItem{ID: group.ID, Kind: "group", Key: group.ID, Action: "group", Required: true, Code: "team_not_available", Reason: "Group execution is not available in this stage."}
-				if excluded(req, group.ID) {
-					i.Action = "skip"
-					i.Code = ""
-					i.Reason = ""
-				}
-				p.Items = append(p.Items, i)
-			}
-			for n := range t.Team.Budgets {
-				id := "@budget:" + decimal(n)
-				i := PlannedItem{ID: id, Kind: "budget", Key: id, Action: "budget", Required: true, Code: "team_not_available", Reason: "Team allowance execution is not available in this stage."}
-				if excluded(req, id) {
-					i.Action = "skip"
-					i.Code = ""
-					i.Reason = ""
-				}
-				p.Items = append(p.Items, i)
-			}
+			p.Items = append(p.Items, planTeam(req, t.Team, env)...)
 		}
 		if req.Kind == "update" {
 			present := map[string]bool{}
@@ -370,6 +351,11 @@ func buildPlan(ctx context.Context, req PlanRequest, pkg *workspaces.TemplatePac
 			}
 		}
 		p.Items = append(p.Items, PlannedItem{ID: "@template", Kind: "template", Key: pkg.Digest, Action: "record", Required: true})
+		// A first brief starts a turn, so it runs only after the whole team
+		// and the applied template are recorded.
+		if t.Team != nil {
+			p.Items = append(p.Items, planBriefs(req, t.Team)...)
+		}
 	}
 	for index := range p.Items {
 		item := &p.Items[index]
@@ -394,8 +380,8 @@ func buildPlan(ctx context.Context, req PlanRequest, pkg *workspaces.TemplatePac
 		if choice.Conflict != "" && item.Kind != "file" {
 			return p, errors.New("conflict choices apply only to files")
 		}
-		if (choice.Provider != "" || choice.Model != "") && item.Kind != "role" {
-			return p, errors.New("program and model choices apply only to roles")
+		if (choice.Provider != "" || choice.Model != "" || choice.Brief != nil) && item.Kind != "role" {
+			return p, errors.New("program, model and brief choices apply only to roles")
 		}
 		if (id == "@workspace" || id == "@template") && choice.Include != nil && !*choice.Include {
 			return p, errors.New("operation bookkeeping cannot be omitted")

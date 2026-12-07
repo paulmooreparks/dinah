@@ -11,12 +11,18 @@ import (
 
 // StepResult contains only host-classified outcomes. Native error text must not
 // enter the operation record, since providers may include credentials in it.
+//
+// A step may return State "failed" only with a Code, and only when it has
+// proof that it made nothing that a retry could duplicate; any other outcome
+// that is not "succeeded" is recorded as unknown.
 type StepResult struct {
-	State     string
-	Resource  string
-	Workspace string
-	Code      string
-	Reason    string
+	State      string
+	Resource   string
+	Workspace  string
+	Code       string
+	Reason     string
+	Role       *RoleReceipt
+	NotApplied []NotApplied
 }
 
 type Runner struct {
@@ -100,7 +106,13 @@ func (r Runner) Run(ctx context.Context, id string, p Plan, pkg *workspaces.Temp
 				return err
 			}
 			if item.Action == "skip" || item.Action == "keep" {
-				_, err = r.Journal.Change(id, current.Rev, func(saved *Record) error { saved.Items[index].State = "declined"; return nil })
+				_, err = r.Journal.Change(id, current.Rev, func(saved *Record) error {
+					saved.Items[index].State = "declined"
+					if item.Reason != "" {
+						saved.Items[index].Reason = item.Reason
+					}
+					return nil
+				})
 				if errors.Is(err, ErrStale) {
 					continue
 				}
@@ -123,7 +135,7 @@ func (r Runner) Run(ctx context.Context, id string, p Plan, pkg *workspaces.Temp
 				return err
 			}
 			result, applyErr := r.Apply(ctx, intent, item, pkg)
-			if applyErr != nil || result.State != "succeeded" {
+			if applyErr != nil || (result.State != "succeeded" && (result.State != "failed" || result.Code == "")) {
 				result = StepResult{State: "unknown", Code: "unknown_outcome", Reason: "The step did not return a confirmed outcome. Reconciliation is required before retrying."}
 			}
 			// Stop may have advanced the revision while Apply ran. Only the item
@@ -141,10 +153,16 @@ func (r Runner) Run(ctx context.Context, id string, p Plan, pkg *workspaces.Temp
 					saved.Items[index].Resource = result.Resource
 					saved.Items[index].Code = result.Code
 					saved.Items[index].Reason = result.Reason
+					if result.Role != nil {
+						saved.Items[index].Role = result.Role.clone()
+					}
+					if result.NotApplied != nil {
+						saved.Items[index].NotApplied = append([]NotApplied(nil), result.NotApplied...)
+					}
 					if result.Workspace != "" {
 						saved.Workspace = result.Workspace
 					}
-					if result.State == "unknown" && saved.State != "stopping" {
+					if (result.State == "unknown" || result.State == "failed") && saved.State != "stopping" {
 						saved.State = "needs-attention"
 					}
 					return nil

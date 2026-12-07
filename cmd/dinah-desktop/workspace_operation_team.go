@@ -1,0 +1,322 @@
+package main
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"strconv"
+
+	"studio/internal/bus"
+	"studio/internal/layout"
+	"studio/internal/sessionhost"
+	"studio/internal/workspaceops"
+	"studio/internal/workspaces"
+)
+
+// The team steps of a workspace operation (docs/design/wizard-host-contract.md,
+// Mechanism 1). Each role's chat is made through the lifecycle's recorded
+// allocation, with the operation record as the receipt owner: the dispatch
+// obligation is written before the program is asked for a session, and the
+// chat at the first documented success boundary. No brief is posted and no
+// turn starts, except the once-only brief the person asked for.
+
+// workspaceOperationCrash is a test seam called where an interrupted process
+// would leave a step without its receipt.
+var workspaceOperationCrash = func(point string) {}
+
+func operationOrigin(r workspaceops.Record, item string) string { return r.ID + "\x00" + item }
+
+func (a *App) operationWorkspacePath(r workspaceops.Record) (string, error) {
+	a.mu.Lock()
+	records := workspaces.Copy(a.settings.WorkspaceRecords)
+	a.mu.Unlock()
+	at := workspaces.Index(records, r.Workspace)
+	if at < 0 {
+		return "", errors.New("the operation's workspace is unavailable")
+	}
+	return workspaces.ExecutionPath(records[at]), nil
+}
+
+func templateRole(pkg *workspaces.TemplatePackage, id string) (workspaces.TemplateRole, bool) {
+	if pkg == nil || pkg.Template.Team == nil {
+		return workspaces.TemplateRole{}, false
+	}
+	for _, role := range append([]workspaces.TemplateRole{pkg.Template.Team.Lead}, pkg.Template.Team.Members...) {
+		if role.ID == id {
+			return role, true
+		}
+	}
+	return workspaces.TemplateRole{}, false
+}
+
+func operationRoleReceipt(r workspaceops.Record, id string) *workspaceops.RoleReceipt {
+	for _, item := range r.Items {
+		if item.ID == id && item.Kind == "role" && item.Role != nil {
+			c := *item.Role
+			c.NotApplied = append([]workspaceops.NotApplied(nil), item.Role.NotApplied...)
+			return &c
+		}
+	}
+	return nil
+}
+
+// currentRoleReceipt reads the receipt the record now holds, including what
+// the allocation callbacks wrote during this step.
+func (a *App) currentRoleReceipt(id, item string) *workspaceops.RoleReceipt {
+	v, err := a.operationService().Read(id)
+	if err != nil {
+		return nil
+	}
+	return operationRoleReceipt(v.Record, item)
+}
+
+func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
+	role, ok := templateRole(pkg, item.ID)
+	if !ok {
+		return workspaceops.StepResult{}, errors.New("the role intent is missing")
+	}
+	receipt := operationRoleReceipt(r, item.ID)
+	if receipt == nil {
+		receipt = &workspaceops.RoleReceipt{}
+	}
+	if item.Action == "same" {
+		receipt.Chat = item.Expected
+	}
+	if receipt.Chat == "" {
+		path, err := a.operationWorkspacePath(r)
+		if err != nil {
+			return workspaceops.StepResult{}, err
+		}
+		source, _ := json.Marshal([]string{"dinah.workspace-setup", r.Workspace, r.ID, "role:" + item.ID})
+		sum := sha256.Sum256(source)
+		service := a.operationService()
+		_, err = a.sessionsLifecycle().NewRecorded(sessionhost.AllocationIntent{
+			Source: hex.EncodeToString(sum[:]), Workspace: path, Provider: item.Desired,
+			Kind: "workspace_role", Revision: r.PlanDigest,
+		}, sessionhost.AllocationCallbacks{
+			Dispatched: func() error {
+				return service.NoteRole(r.ID, item.ID, func(x *workspaceops.RoleReceipt) {
+					x.Dispatched, x.NotCreated, x.Settled, x.Program = true, false, "", item.Desired
+				})
+			},
+			Received: func(chat string) error {
+				return service.NoteRole(r.ID, item.ID, func(x *workspaceops.RoleReceipt) { x.Chat = chat })
+			},
+			Finished: func(string, error) error { return nil },
+		})
+		latest := a.currentRoleReceipt(r.ID, item.ID)
+		if err != nil {
+			var notCreated *sessionhost.AllocationNotCreatedError
+			if errors.As(err, &notCreated) && (latest == nil || latest.Chat == "") {
+				if latest == nil {
+					latest = &workspaceops.RoleReceipt{}
+				}
+				latest.NotCreated = true
+				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role.", Role: latest}, nil
+			}
+			// The outcome is unknown, unless the chat was received; then a
+			// resumed operation places it without asking for another one.
+			return workspaceops.StepResult{}, err
+		}
+		if latest == nil || latest.Chat == "" {
+			return workspaceops.StepResult{}, errors.New("the made chat has no receipt")
+		}
+		receipt = latest
+		workspaceOperationCrash("role-received")
+		a.sendChatStates()
+	}
+	chat := receipt.Chat
+	busID := a.knownBusID(chat)
+	if busID == "" {
+		return workspaceops.StepResult{State: "failed", Code: "chat_unavailable", Reason: "The role's chat is not available on the bus.", Role: receipt}, nil
+	}
+	receipt.BusID = busID
+	if item.Action == "same" {
+		if receipt.Program == "" {
+			receipt.Program = item.Desired
+		}
+		return workspaceops.StepResult{State: "succeeded", Resource: chat, Role: receipt}, nil
+	}
+	if _, err := a.RenameSession(chat, role.Title); err != nil {
+		return workspaceops.StepResult{}, err
+	}
+	if role.Lead == "" {
+		receipt.Lead, receipt.LeadChat, receipt.TeamRoom = "person", "", ""
+		if err := a.busHost().With(func(b *bus.Bus) error { return b.SetRoleRemit(ctx, busID, busID, role.Remit) }); err != nil {
+			return workspaceops.StepResult{}, err
+		}
+	} else {
+		lead := operationRoleReceipt(r, role.Lead)
+		if lead == nil || lead.BusID == "" {
+			return workspaceops.StepResult{State: "failed", Code: "lead_missing", Reason: "The role's lead has no chat.", Role: receipt}, nil
+		}
+		var room string
+		if err := a.busHost().With(func(b *bus.Bus) error {
+			var err error
+			room, err = b.SetLeadWithRemit(ctx, busID, lead.BusID, role.Remit)
+			return err
+		}); err != nil {
+			return workspaceops.StepResult{}, err
+		}
+		receipt.Lead, receipt.LeadChat, receipt.TeamRoom = role.Lead, lead.Chat, room
+	}
+	a.teamsChanged()
+	receipt.Program = item.Desired
+	receipt.Model = a.teamEffectiveModel(chat)
+	receipt.NotApplied = append([]workspaceops.NotApplied(nil), item.NotApplied...)
+	return workspaceops.StepResult{State: "succeeded", Resource: chat, Role: receipt, NotApplied: item.NotApplied}, nil
+}
+
+func (a *App) applyOperationGroup(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
+	if item.Action == "same" {
+		return workspaceops.StepResult{State: "succeeded", Resource: item.Expected}, nil
+	}
+	if pkg == nil || pkg.Template.Team == nil {
+		return workspaceops.StepResult{}, errors.New("the group intent is missing")
+	}
+	var group *workspaces.TemplateGroup
+	for i := range pkg.Template.Team.Groups {
+		if pkg.Template.Team.Groups[i].ID == item.ID {
+			group = &pkg.Template.Team.Groups[i]
+		}
+	}
+	if group == nil {
+		return workspaceops.StepResult{}, errors.New("the group intent is missing")
+	}
+	var members []string
+	for _, id := range group.Members {
+		receipt := operationRoleReceipt(r, id)
+		if receipt == nil || receipt.BusID == "" {
+			return workspaceops.StepResult{State: "failed", Code: "member_missing", Reason: "A member of the group has no chat."}, nil
+		}
+		members = append(members, receipt.BusID)
+	}
+	budget := bus.NoTurnBudget
+	if group.TurnBudget != nil {
+		budget = *group.TurnBudget
+	}
+	var key string
+	err := a.busHost().With(func(b *bus.Bus) error {
+		var err error
+		key, _, err = b.CreateKeyedGroup(ctx, operationOrigin(r, item.ID), group.Title, members, budget)
+		return err
+	})
+	if errors.Is(err, bus.ErrGroupTitleTaken) {
+		return workspaceops.StepResult{State: "failed", Code: "group_title_taken", Reason: "Another group chat already has this title."}, nil
+	}
+	if err != nil {
+		return workspaceops.StepResult{}, err
+	}
+	workspaceOperationCrash("group-made")
+	a.teamsChanged()
+	return workspaceops.StepResult{State: "succeeded", Resource: key}, nil
+}
+
+func (a *App) applyOperationBrief(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
+	role, ok := templateRole(pkg, item.Key)
+	if !ok {
+		return workspaceops.StepResult{}, errors.New("the brief intent is missing")
+	}
+	receipt := operationRoleReceipt(r, item.Key)
+	if receipt == nil || receipt.BusID == "" {
+		return workspaceops.StepResult{State: "failed", Code: "role_missing", Reason: "The brief's role has no chat."}, nil
+	}
+	var id int64
+	err := a.busHost().With(func(b *bus.Bus) error {
+		var err error
+		id, _, err = b.SendKeyedFromPerson(ctx, operationOrigin(r, item.ID), receipt.BusID, role.Brief)
+		return err
+	})
+	if err != nil {
+		return workspaceops.StepResult{}, err
+	}
+	workspaceOperationCrash("brief-sent")
+	return workspaceops.StepResult{State: "succeeded", Resource: strconv.FormatInt(id, 10)}, nil
+}
+
+// reconcileOperationTeamItem settles an interrupted team step by its receipt.
+// A role that was never dispatched, or proven not made, may be tried again; a
+// role whose chat was received goes on to placement with that chat; any other
+// dispatched role is unknown until the person settles it. Groups and briefs
+// are settled exactly by the origin row written with their effect.
+func (a *App) reconcileOperationTeamItem(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem) (workspaceops.StepResult, error) {
+	if item.Kind == "role" {
+		receipt := operationRoleReceipt(r, item.ID)
+		if receipt == nil || !receipt.Dispatched || receipt.NotCreated || receipt.Chat != "" {
+			return workspaceops.StepResult{State: "pending"}, nil
+		}
+		return workspaceops.StepResult{State: "unknown"}, nil
+	}
+	var kind, resource string
+	err := a.busHost().With(func(b *bus.Bus) error {
+		var err error
+		kind, resource, err = b.OperationOrigin(ctx, operationOrigin(r, item.ID))
+		return err
+	})
+	if errors.Is(err, bus.ErrNotFound) {
+		return workspaceops.StepResult{State: "pending"}, nil
+	}
+	if err != nil {
+		return workspaceops.StepResult{}, err
+	}
+	if (item.Kind == "group" && kind != "group") || (item.Kind == "brief" && kind != "message") {
+		return workspaceops.StepResult{State: "unknown"}, nil
+	}
+	return workspaceops.StepResult{State: "succeeded", Resource: resource}, nil
+}
+
+// checkOperationChat accepts a chat the person picked to settle a role: a chat
+// of the operation's workspace on the bus that reports to nobody.
+func (a *App) checkOperationChat(ctx context.Context, r workspaceops.Record, chat string) error {
+	path, err := a.operationWorkspacePath(r)
+	if err != nil {
+		return err
+	}
+	busID := a.knownBusID(chat)
+	if busID == "" {
+		return errors.New("the chat is not on the bus")
+	}
+	return a.busHost().With(func(b *bus.Bus) error {
+		s, err := b.Session(ctx, busID)
+		if err != nil {
+			return err
+		}
+		if !layout.SamePath(s.WorkspacePath, path) {
+			return errors.New("the chat belongs to another workspace")
+		}
+		lead, _, err := b.LeadOf(ctx, busID)
+		if err != nil {
+			return err
+		}
+		if lead != "" {
+			return errors.New("the chat already reports to a lead")
+		}
+		return nil
+	})
+}
+
+// operationTeamPrograms says whether this build offers each program the
+// package's roles would use.
+func operationTeamPrograms(req workspaceops.PlanRequest, pkg *workspaces.TemplatePackage) map[string]bool {
+	if pkg == nil || pkg.Template.Team == nil {
+		return nil
+	}
+	programs := map[string]bool{}
+	for _, role := range append([]workspaces.TemplateRole{pkg.Template.Team.Lead}, pkg.Template.Team.Members...) {
+		program := role.Provider
+		if chosen := req.Choices[role.ID].Provider; chosen != "" {
+			program = chosen
+		}
+		programs[program] = program != "" && product.Offers(program)
+	}
+	return programs
+}
+
+// SettleOperationItem records the person's answer for a role whose chat step
+// has an unknown outcome. It belongs to the trusted page bridge, like Stop.
+func (a *App) SettleOperationItem(id, item, resolution, chat, token string) (workspaceops.View, error) {
+	result, err := a.operationService().Settle(a.workspaceOperationContext(true), id, item, resolution, chat, token)
+	return result, workspaceops.PublicError(err)
+}

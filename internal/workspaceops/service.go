@@ -28,11 +28,17 @@ type Ports struct {
 	Authorize func(context.Context, Plan) (string, error)
 	Apply     func(context.Context, Record, PlannedItem, *workspaces.TemplatePackage) (StepResult, error)
 	Reconcile func(context.Context, Record, PlannedItem, *workspaces.TemplatePackage) (StepResult, error)
+	// CheckChat accepts a chat the person picked to settle a role's unknown
+	// outcome. It must be a chat of the operation's workspace that no team
+	// placement has claimed.
+	CheckChat func(context.Context, Record, string) error
 }
 
 type Action struct {
-	Kind  string `json:"kind"`
-	Token string `json:"token"`
+	Kind        string   `json:"kind"`
+	Token       string   `json:"token"`
+	Item        string   `json:"item,omitempty"`
+	Resolutions []string `json:"resolutions,omitempty"`
 }
 type Review struct {
 	Plan
@@ -40,8 +46,9 @@ type Review struct {
 }
 type View struct {
 	Record
-	Actions []Action `json:"actions"`
-	Summary Summary  `json:"summary"`
+	Actions []Action               `json:"actions"`
+	Summary Summary                `json:"summary"`
+	Roles   map[string]RoleReceipt `json:"roles,omitempty"`
 }
 
 type Summary struct {
@@ -417,7 +424,18 @@ func (s *Service) actionToken(r Record, kind string) string {
 
 func (s *Service) view(r Record) View {
 	v := View{Record: r, Actions: []Action{}}
+	unsettled := false
 	for _, item := range r.Items {
+		if item.Kind == "role" && item.Role != nil {
+			if v.Roles == nil {
+				v.Roles = map[string]RoleReceipt{}
+			}
+			v.Roles[item.ID] = *item.Role.clone()
+		}
+		if s.unsettled(r, item) {
+			unsettled = true
+			v.Actions = append(v.Actions, Action{Kind: "settle", Token: s.actionToken(r, "settle:"+item.ID), Item: item.ID, Resolutions: []string{"use-chat", "not-made", "leave-out"}})
+		}
 		switch item.State {
 		case "succeeded":
 			v.Summary.Done++
@@ -432,7 +450,8 @@ func (s *Service) view(r Record) View {
 	if r.State == "running" || r.State == "needs-attention" {
 		v.Actions = append(v.Actions, Action{Kind: "stop", Token: s.actionToken(r, "stop")})
 	}
-	if r.State == "stopped" || r.State == "needs-attention" || r.State == "running" && !s.executing(r.ID) {
+	// Resume is absent while a chat step waits for the person to settle it.
+	if !unsettled && (r.State == "stopped" || r.State == "needs-attention" || r.State == "running" && !s.executing(r.ID)) {
 		v.Actions = append(v.Actions, Action{Kind: "resume", Token: s.actionToken(r, "resume")})
 	}
 	return v
@@ -532,6 +551,11 @@ func (s *Service) Resume(ctx context.Context, id, digest, token string) (View, e
 			previous, ok := states[item.ID]
 			if !ok {
 				continue
+			}
+			// A chat that exists stays the role's chat; the next attempt
+			// places it instead of asking for another one.
+			if previous.Role != nil && previous.Role.Chat != "" {
+				next[i].Role = previous.Role.clone()
 			}
 			switch previous.State {
 			case "succeeded", "declined", "skipped":

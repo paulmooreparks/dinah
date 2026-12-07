@@ -73,7 +73,7 @@ var pageMethods = func() map[string]pageMethodClass {
 	list(pageQuery, `PlanWorkspaceOperation ReadWorkspaceOperation ListWorkspaceOperations ValidateWorkspaceTemplate`)
 	list(pageQuery, `InventoryWorkspaceTemplate BeginWorkspaceTemplateFileRead ReadWorkspaceTemplateFiles`)
 	list(pageWork, `ConfirmWorkspaceTemplateFileRead`)
-	list(pageWork, `BeginWorkspaceOperation StopWorkspaceOperation ResumeWorkspaceOperation
+	list(pageWork, `BeginWorkspaceOperation StopWorkspaceOperation ResumeWorkspaceOperation SettleOperationItem
  AcknowledgeMention
  ApplyOrgChartAction RemoveChats RestoreRemovedChat DeleteRemovedChat EmptyChatRecycleBin
  RemoveSetAsidePrograms

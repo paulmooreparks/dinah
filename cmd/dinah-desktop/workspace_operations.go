@@ -56,6 +56,7 @@ func (a *App) operationService() *workspaceops.Service {
 			},
 			Apply:     a.applyWorkspaceOperation,
 			Reconcile: a.reconcileWorkspaceOperation,
+			CheckChat: a.checkOperationChat,
 		})
 	})
 	return a.workspaceOperations.service
@@ -269,6 +270,7 @@ func (a *App) observeWorkspaceOperation(ctx context.Context, req workspaceops.Pl
 	}
 	sum := sha256.Sum256(b)
 	env.RegistryRevision = hex.EncodeToString(sum[:])
+	env.Programs = operationTeamPrograms(req, pkg)
 	if req.Kind == "team" {
 		env.Files = map[string]workspaceops.FileObservation{}
 		return env, nil
@@ -288,6 +290,12 @@ func (a *App) applyWorkspaceOperation(ctx context.Context, r workspaceops.Record
 		return a.attachOperationSource(r, item)
 	case "template":
 		return a.recordOperationTemplate(r, pkg)
+	case "role":
+		return a.applyOperationRole(ctx, r, item, pkg)
+	case "group":
+		return a.applyOperationGroup(ctx, r, item, pkg)
+	case "brief":
+		return a.applyOperationBrief(ctx, r, item, pkg)
 	}
 	return workspaceops.StepResult{}, errors.New("this step is not available in this stage")
 }
@@ -453,6 +461,9 @@ func (a *App) recordOperationTemplate(r workspaceops.Record, pkg *workspaces.Tem
 				}
 				meta.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: "file", Key: item.Key, Revision: file.SHA256, Resource: item.Resource, Operation: r.ID}
 			}
+			if item.State == "succeeded" && (item.Kind == "role" || item.Kind == "group") {
+				meta.Items[item.ID] = workspaces.AppliedTemplateItem{State: "applied", Kind: item.Kind, Key: item.Key, Resource: item.Resource, Operation: r.ID}
+			}
 		}
 		record.Template = meta
 		return nil
@@ -467,6 +478,9 @@ func (a *App) recordOperationTemplate(r workspaceops.Record, pkg *workspaces.Tem
 func (a *App) reconcileWorkspaceOperation(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
 	if err := ctx.Err(); err != nil {
 		return workspaceops.StepResult{}, err
+	}
+	if item.Kind == "role" || item.Kind == "group" || item.Kind == "brief" {
+		return a.reconcileOperationTeamItem(ctx, r, item)
 	}
 	a.mu.Lock()
 	records := workspaces.Copy(a.settings.WorkspaceRecords)

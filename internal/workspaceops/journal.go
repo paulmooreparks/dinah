@@ -1,6 +1,7 @@
-// Package workspaceops records personally confirmed local workspace operations.
-// Chat allocation receipts remain owned by taskhost; this journal stores only
-// their references when team operations are added.
+// Package workspaceops records personally confirmed workspace operations. The
+// record owns every receipt, including each role's chat allocation receipt,
+// which the host writes through the recorded allocation callbacks
+// (docs/design/wizard-host-contract.md, Stage B as Built).
 package workspaceops
 
 import (
@@ -46,6 +47,50 @@ type Item struct {
 	Code         string        `json:"code,omitempty"`
 	Reason       string        `json:"reason,omitempty"`
 	Allocation   string        `json:"allocation,omitempty"`
+	Role         *RoleReceipt  `json:"role,omitempty"`
+	NotApplied   []NotApplied  `json:"notApplied,omitempty"`
+}
+
+// NotApplied is one requested model or setting that the step did not apply,
+// with Dinah's own reason. A refused request is listed and never replaced.
+type NotApplied struct {
+	ID     string `json:"id"`
+	Reason string `json:"reason"`
+}
+
+// RoleReceipt is the role-to-chat receipt of docs/design/wizard-host-contract.md
+// Table 4. The operation record owns it: Dispatched is written before the
+// program is asked for a session and Chat at the first documented success
+// boundary (docs/design/recorded-session-allocation.md), so a retry never
+// allocates a second chat for a role.
+type RoleReceipt struct {
+	Dispatched bool         `json:"dispatched,omitempty"`
+	NotCreated bool         `json:"notCreated,omitempty"`
+	Chat       string       `json:"chat,omitempty"`
+	BusID      string       `json:"busId,omitempty"`
+	Lead       string       `json:"lead,omitempty"`
+	LeadChat   string       `json:"leadChat,omitempty"`
+	TeamRoom   string       `json:"teamRoom,omitempty"`
+	Program    string       `json:"program,omitempty"`
+	Model      string       `json:"model,omitempty"`
+	NotApplied []NotApplied `json:"notApplied,omitempty"`
+	Settled    string       `json:"settled,omitempty"`
+}
+
+// Unsettled reports a chat step whose outcome only the person can settle: the
+// program was asked for a session and neither a session nor proof that none
+// was made came back.
+func (r *RoleReceipt) Unsettled() bool {
+	return r != nil && r.Dispatched && r.Chat == "" && !r.NotCreated
+}
+
+func (r *RoleReceipt) clone() *RoleReceipt {
+	if r == nil {
+		return nil
+	}
+	c := *r
+	c.NotApplied = append([]NotApplied(nil), r.NotApplied...)
+	return &c
 }
 
 type Confirmation struct {
@@ -303,7 +348,7 @@ func validRecord(r Record) bool {
 		}
 		seen[item.ID] = true
 		switch item.Kind {
-		case "workspace", "source", "directory", "file", "role", "group", "budget", "template":
+		case "workspace", "source", "directory", "file", "role", "group", "budget", "template", "brief":
 		default:
 			return false
 		}
