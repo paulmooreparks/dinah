@@ -225,6 +225,5 @@ A test that is set aside under the rule "A red build of master" is listed in Tab
 | Test | Set aside on | Owner | Failing run |
 |---|---|---|---|
 | `skins-startup`, the check "broken-bevel first drawn frame uses the cached available skin and mode" (`e2e/set-aside.json`) | 2026-11-28 | PUDL Team Lead | 45736587906 |
-| `browser-lock`, the check "supervisor build exceeded the 20-second build budget" (`e2e/set-aside.json`, per Software Director message 2572) | 2026-12-07 | Dinah Team Lead | 47733234010 |
 
-*Note.* The table is empty when no test is set aside. The repair of the `skins-startup` check is PUDL pull request 54, which waits for Paul's decision. The `browser-lock` supervisor build budget is owned by Dinah Team Lead for a separate follow-up fix.
+*Note.* The table is empty when no test is set aside. The repair of the `skins-startup` check is PUDL pull request 54, which waits for Paul's decision.

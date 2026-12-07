@@ -8,14 +8,6 @@
    "owner": "PUDL Team Lead",
    "cause": "When the Bevel stylesheet fails to load, pudlSkins.available() can still list Bevel on the first frame, because PUDL takes a link whose sheet object exists as loaded before the link's error event has been handled. The page then reports Bevel while it draws Standard. The check is right and stays. It failed in hosted runs 42951183143, 44057109218 and 45736587906.",
    "run": "45736587906"
-  },
-  {
-   "suite": "browser-lock",
-   "check": "^supervisor build exceeded the 20-second build budget$",
-   "date": "2026-12-07",
-   "owner": "Dinah Team Lead",
-   "cause": "Compiling ./tools/stressworker exceeded the 20-second build budget on a cold hosted Windows runner in run 47733234010; nothing in the merged batch touches the test lock. Set aside per Software Director message 2572 while Dinah Team Lead raises the build budget.",
-   "run": "47733234010"
   }
  ]
 }
