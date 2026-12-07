@@ -31,22 +31,23 @@
     document.getElementById('update-cancel').hidden = !state.pending;
     window.dinahCommands.changed();
   }
-  /* When a newer build arrives, a toast says so with Restart Now as its
-     action (PUDL 0.90.0), and Notifications keeps a card with the same
-     step, as the tray's Update item does, since a toast with an action
-     stays until it is dismissed but is easy to dismiss and forget. The
-     action is the restart-now command below, so the toast's button takes
-     its label from the command and asks the same question as the tray's
-     Restart Now. Both go when the newer build is no longer waiting. */
+  /* When a newer build arrives, a toast says so and leaves on the ordinary
+     toast timer, and Notifications keeps the lasting card (Paul, 7 December
+     2026). A toast with an action would stay in the corner until dismissed
+     (PUDL 0.90.0), so the toast has none. The card's first step is Pause
+     Chats and Restart, which lets the working chats stop and carry on after
+     the restart, and its second is Restart Now, which asks first and ends
+     any turn still running. Both go when the newer build is no longer
+     waiting. */
   var toast = null;
   function announce(was) {
     var notices = host().notices, name = window.dinahProduct.name;
     if (state.ready && !was) {
-      var words = 'A newer build of ' + name + ' is installed. Restart Now restarts ' + name + ' into it and reopens your chats.';
-      if (window.pudlToast) toast = window.pudlToast(words, { action: { run: 'restart-now', label: 'Restart Now' } });
+      var words = 'A newer build of ' + name + ' is installed. Notifications has the ways to restart into it.';
+      if (window.pudlToast) toast = window.pudlToast(words);
       if (notices) notices.add({ id: 'dinah-update', type: 'info', glyph: 'reload', title: 'A newer build of ' + name + ' is installed.', description: 'A newer build of ' + name + ' is installed.',
-        body: 'Restart Now restarts ' + name + ' into it, ending any turn still running, and reopens your chats. The Update item in the status bar can also restart when the running turns end.',
-        actions: [{ label: 'Restart Now…', primary: true, run: function () { return restart(true); } }], dismissible: true, announced: true, className: 'dinah-update' });
+        body: 'Pause Chats and Restart asks the working chats to pause, restarts ' + name + ' into the new build when they have, and tells them to carry on afterwards. Restart Now restarts at once and ends any turn still running. Your chats reopen either way.',
+        actions: [{ label: 'Pause Chats and Restart', primary: true, run: function () { return pause(); } }, { label: 'Restart Now…', run: function () { return restart(true); } }], dismissible: true, announced: true, className: 'dinah-update' });
     } else if (!state.ready && was) {
       if (toast && toast.isConnected) { var close = toast.querySelector('.toast-close'); if (close) close.click(); }
       toast = null;
@@ -88,9 +89,14 @@
   }
 
   function pause() { return Promise.resolve(app().PauseAndRestart()).catch(host().fail); }
-  window.dinahCommands.register({ id: 'pause-and-restart', menu: 'dinah', mnemonic: 'P', glyph: 'pause', label: 'Pause Chats and Restart',
+  /* The restart commands belong to the program as a whole, so they are
+     buttons in the launcher's header, which opens from the product's name
+     at the start of the bar (docs/design/menus.md, rule 15). They were
+     registered for a Dinah menu the bar no longer draws, and Paul could not
+     find them (7 December 2026). */
+  window.dinahCommands.register({ id: 'pause-and-restart', menu: 'launcher', mnemonic: 'P', glyph: 'pause', label: 'Pause Chats and Restart',
     visible: function () { return !(state.pending && state.pausing); }, run: pause });
-  window.dinahCommands.register({ id: 'restart-to-update', menu: 'dinah', mnemonic: 'U', glyph: 'reload', label: function () { return state.pending ? 'Cancel the Restart' : 'Restart When Chats Finish'; },
+  window.dinahCommands.register({ id: 'restart-to-update', menu: 'launcher', mnemonic: 'U', glyph: 'reload', label: function () { return state.pending ? 'Cancel the Restart' : 'Restart When Chats Finish'; },
     visible: function () { return state.ready || state.pending; },
     run: function () { return state.pending ? Promise.resolve(app().CancelRestart()) : restart(false); } });
   /* Restart Now as a PUDL command for the page, which the toast's action

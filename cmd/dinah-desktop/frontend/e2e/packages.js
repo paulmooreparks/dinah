@@ -50,7 +50,7 @@ const { launch } = require('./lib/page');
     let page = await open(0);
     const panel = page.locator('#settings-packages');
     ok('with no package source there is no Update Packages… in Settings', await panel.locator('[data-cmd="update-packages"]').isHidden() && await panel.getByRole('button', { name: 'Update Packages…' }).count() === 0);
-    ok('with no package source the main menu has no Update Packages…', await page.evaluate(() => !dinahCommands.rows('dinah').some(r => /Update Packages/.test(r.label))));
+    ok('with no package source the main menu has no Update Packages…', await page.evaluate(() => !dinahCommands.rows('launcher').some(r => /Update Packages/.test(r.label))));
     ok('with nothing installed the panel says so and offers no Remove…', await panel.locator('#packages-none').isVisible() && await panel.getByRole('button', { name: /Remove/ }).count() === 0);
 
     // Install From a File… asks who it is for, for the person first, then
@@ -108,7 +108,7 @@ const { launch } = require('./lib/page');
     page = await open(1);
     const panel2 = page.locator('#settings-packages');
     ok('with a package source Settings has Update Packages…', await panel2.getByRole('button', { name: 'Update Packages…' }).isVisible());
-    ok('with a package source the main menu has Update Packages…', await page.evaluate(() => dinahCommands.rows('dinah').some(r => r.label === 'Update Packages…')));
+    ok('with a package source the main menu has Update Packages…', await page.evaluate(() => dinahCommands.rows('launcher').some(r => r.label === 'Update Packages…')));
     await page.evaluate(() => __emit('packages:update-available', { target: 'me', name: 'team-setup', from: '2', to: '3', bundle: 'C:/Users/me/.dinah/package-updates/team-setup-v3.zip', reason: 'files of the package were changed by hand' }));
     const offer = page.locator('.package-update');
     await offer.first().waitFor({ state: 'attached' });

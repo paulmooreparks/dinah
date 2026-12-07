@@ -13,13 +13,16 @@ const {launch}=require('./lib/page');
   t.ok('recent workspaces retain their named navigation group',await p.locator('[data-command-menu="workspace"] [data-recent-menu]').count()===1);
   t.ok('Tools menu is removed and package installation remains in launcher', await p.locator('[data-menubar-id=tools]').count()===0 && await p.locator('[data-launcher-action=install-packages-file]').count()===1);
   await p.waitForFunction(()=>pudlLauncher.state(document.getElementById('dinah-launcher')).presentation==='closed');
-  t.ok('a launcher with no commands of its own has only Settings and Exit before its pin', await p.locator('#dinah-launcher .start-header > [data-generated]').count()===0);
+  // The program's own command, Pause Chats and Restart, is the one button before Settings and Exit
+  // while no newer build waits (7 December 2026; docs/design/menus.md, rule 15).
+  const generated=()=>p.evaluate(()=>Array.from(document.querySelectorAll('#dinah-launcher .start-header > [data-generated]')).map(b=>b.textContent.trim()));
+  t.ok('with no newer build, the header has only Pause Chats and Restart before Settings and Exit', JSON.stringify(await generated())==='["Pause Chats and Restart"]', JSON.stringify(await generated()));
   // A product's command for the launcher is a button at the start of its header, with its full label as the tooltip, and it closes the launcher.
   await p.evaluate(()=>{ window.__launcherRuns=0; dinahCommands.register({id:'product-check',menu:'launcher',glyph:'download',menuLabel:'Updates…',label:'Update the Product…',run:()=>{ window.__launcherRuns++; }}); document.dispatchEvent(new CustomEvent('pudl:commands-change')); });
   await p.evaluate(()=>pudlLauncher.open(document.getElementById('dinah-launcher')));
-  const own=p.locator('#dinah-launcher .start-header > [data-generated]');
-  await own.first().waitFor();
-  t.ok('the product command stands first in the header', await p.evaluate(()=>{ const head=document.querySelector('#dinah-launcher .start-header'); return head.firstElementChild.hasAttribute('data-generated') && head.firstElementChild.nextElementSibling.dataset.cmd==='settings'; }));
+  const own=p.locator('#dinah-launcher .start-header > [data-generated]').filter({hasText:'Updates…'});
+  await own.waitFor();
+  t.ok('the commands stand before Settings in the order they were registered', JSON.stringify(await generated())==='["Pause Chats and Restart","Updates…"]' && await p.evaluate(()=>{ const head=document.querySelector('#dinah-launcher .start-header'); const buttons=head.querySelectorAll(':scope > [data-generated]'); return buttons[buttons.length-1].nextElementSibling.dataset.cmd==='settings'; }), JSON.stringify(await generated()));
   t.ok('it shows its short label and glyph, with the full label as its tooltip', (await own.textContent()).trim()==='Updates…' && await own.getAttribute('title')==='Update the Product…' && await own.locator('.glyph').count()===1);
   await own.click();
   await p.waitForFunction(()=>window.__launcherRuns===1);

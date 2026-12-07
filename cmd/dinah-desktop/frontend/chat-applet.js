@@ -238,14 +238,26 @@
       if (source && source.foundation && row._tool) return JSON.stringify(['tool', window.dinahChatViewModel.foundationToolUpdate(source).toolCallId]);
       return source && source.foundation && source.seq ? JSON.stringify([source.seq, source.role, source.providerSessionId, source.turnId, source.itemId, source.toolCallId]) : null;
     }
-    function plainSaved(entry) { return entry && entry.el && entry.savedRow && ['agent','you','thought'].includes(entry.kind) && !entry.renderFailed && !entry.textSource && !(entry.images && entry.images.length) && !entry.li.dataset.steerId; }
+    /* A saved picture's address carries the history's fence, which moves on
+       as the chat adds rows, so the same picture comes back under a new
+       address on every refresh. Pictures are compared by what they are: the
+       key the window gives each one (foundation_display_projection.go), or
+       the address when there is no key. A row whose pictures are the same
+       keeps its row and its picture elements, so a sent picture does not
+       reload while the chat works (7 December 2026). */
+    function pictureIdentity(images) {
+      return (images || []).map(function (image) { return [image.key || image.url || image.data || '', image.mimeType || '', image.width || 0, image.height || 0]; });
+    }
+    function samePictures(a, b) { return JSON.stringify(pictureIdentity(a)) === JSON.stringify(pictureIdentity(b)); }
+    function savedShape(row) { if (!row || !row.images) return row; var copy = Object.assign({}, row); copy.images = pictureIdentity(row.images); return copy; }
+    function plainSaved(entry) { return entry && entry.el && entry.savedRow && ['agent','you','thought'].includes(entry.kind) && !entry.renderFailed && !entry.textSource && !entry.li.dataset.steerId; }
     function sameSaved(old, next) {
-      return old && next && !old.renderFailed && !next.renderFailed && old.text === next.text && JSON.stringify(old.savedRow) === JSON.stringify(next.savedRow) &&
-        ['name','status','kind','command','textSource','images'].every(function (field) { return JSON.stringify(old[field]) === JSON.stringify(next[field]); });
+      return old && next && !old.renderFailed && !next.renderFailed && old.text === next.text && JSON.stringify(savedShape(old.savedRow)) === JSON.stringify(savedShape(next.savedRow)) && samePictures(old.images, next.images) &&
+        ['name','status','kind','command','textSource'].every(function (field) { return JSON.stringify(old[field]) === JSON.stringify(next[field]); });
     }
     function samePlainShape(old, next) {
       if (!plainSaved(old) || !plainSaved(next)) return false;
-      function shape(entry) { var source = Object.assign({}, entry.savedRow); delete source.text; delete source.messageComplete; return JSON.stringify(source); }
+      function shape(entry) { var source = Object.assign({}, savedShape(entry.savedRow)); delete source.text; delete source.messageComplete; return JSON.stringify(source); }
       return shape(old) === shape(next) && old.label === next.label;
     }
     // A staged copy remains isolated until the existing checkpoint admission.
@@ -268,7 +280,7 @@
           if (old.foot && next.foot) old.foot.hidden = next.foot.hidden;
           oldRow.hidden = row.hidden; remap.set(next, old); return oldRow;
         }
-        if (oldRow && oldRow._tool && row._tool && !old.renderFailed && !next.renderFailed && !next.skipSavedDraw && !old.textSource && !next.textSource && JSON.stringify(old.images) === JSON.stringify(next.images)) {
+        if (oldRow && oldRow._tool && row._tool && !old.renderFailed && !next.renderFailed && !next.skipSavedDraw && !old.textSource && !next.textSource && samePictures(old.images, next.images)) {
           prior.delete(key);
           ['name','status','kind','command','text','drawnText','cut','savedRow'].forEach(function (field) { old[field] = next[field]; });
           ['title','badge','outcome','commandText'].forEach(function (field) { old[field].textContent = next[field].textContent; });
@@ -2783,11 +2795,21 @@
       return entry;
     }
 
+    /* A redraw of a message whose pictures are unchanged keeps the drawn
+       gallery, its picture elements and their sources, and puts it back if
+       the text's redraw took it out, so the pictures do not reload. */
     function drawMessageImages(m) {
       if (!m.images || !m.images.length) return;
-      var old = m.el.querySelector('.sent-images'); if (old) old.remove();
       var shown = m.images.filter(function (image) { return /^image\/(png|jpeg|gif|webp|bmp)$/i.test(image.mimeType || '') && (image.data || image.url); });
-      m.el.append(window.dinahChatText.gallery(shown.map(function (image) { return { name: image.name, width: image.width, height: image.height, src: image.url || 'data:' + image.mimeType + ';base64,' + image.data }; })));
+      var key = JSON.stringify(pictureIdentity(shown));
+      if (m.gallery && m.galleryKey === key) {
+        if (m.gallery.parentNode !== m.el) m.el.append(m.gallery);
+        return;
+      }
+      var old = m.el.querySelector('.sent-images'); if (old) old.remove();
+      m.gallery = window.dinahChatText.gallery(shown.map(function (image) { return { name: image.name, width: image.width, height: image.height, src: image.url || 'data:' + image.mimeType + ';base64,' + image.data }; }));
+      m.galleryKey = key;
+      m.el.append(m.gallery);
       if (window.dinahMediaViewer) dinahMediaViewer.enhance(m.el);
     }
 
