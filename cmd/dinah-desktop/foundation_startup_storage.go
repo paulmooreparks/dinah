@@ -167,14 +167,17 @@ func (a *App) resumeFoundationPaused(ctx context.Context, restarted bool) error 
 			continue
 		}
 		chat, err := a.foundationRestartTarget(ctx, entry)
-		if r.Run == "" {
+		run := r.runOf(entry)
+		if run == "" {
 			err = errors.New("the restart record has no run identity")
 		}
 		if err == nil {
 			entry.Title, entry.Cwd = chat.Title, chat.Workspace
 			if restarted {
 				if s := a.session(chat.ID); s == nil || !s.Open() {
-					err = keepFoundationRestartAwaiting(r, entry)
+					own := r
+					own.Run = run
+					err = keepFoundationRestartAwaiting(own, entry)
 				}
 			}
 		}
@@ -192,7 +195,7 @@ func (a *App) resumeFoundationPaused(ctx context.Context, restarted bool) error 
 				if _, e = a.foundationRestartTarget(ctx, entry); e != nil {
 					return e
 				}
-				_, e = b.EnqueueResult(ctx, "restart-resume:"+r.Run+":"+chat.ID, chat.ID, resumeText(entry, restarted, r.WithoutUpdate))
+				_, e = b.EnqueueResult(ctx, "restart-resume:"+run+":"+chat.ID, chat.ID, resumeText(entry, restarted, r.WithoutUpdate))
 				return e
 			})
 		}
@@ -200,12 +203,11 @@ func (a *App) resumeFoundationPaused(ctx context.Context, restarted bool) error 
 			left = append(left, entry)
 			result = errors.Join(result, err)
 			if ctx.Err() == nil {
-				result = errors.Join(result, a.keepFoundationRestartRefusal(r.Run, entry))
+				result = errors.Join(result, a.keepFoundationRestartRefusal(run, entry))
 			}
 		}
 	}
-	r.Chats = left
-	return errors.Join(result, writePaused(r))
+	return errors.Join(result, writePaused(keepLeft(r, left)))
 }
 
 func keepFoundationRestartAwaiting(r pausedRecord, entry pausedChat) error {
