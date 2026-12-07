@@ -341,3 +341,33 @@ func TestFoundationStartupStorageFoldersUseDurableMetadata(t *testing.T) {
 		t.Fatal("folder projection used legacy history", folders)
 	}
 }
+
+// A chat whose resume is refused stays in the record with its own restart's
+// label, and the record's label is cleared, so that the next restart writes
+// down its chats under a label of its own. On 7 December 2026 two chats refused
+// on 6 December kept the record's label, the next restart added to that record,
+// and its chats were told to carry on under the earlier restart's label, which
+// the bus would have treated as already sent for a chat told under it before.
+func TestARefusedResumeKeepsItsOwnRunAndFreesTheRecord(t *testing.T) {
+	a, _, _ := openFoundationDeleteTestApp(t)
+	c := startupStorageChat(t, a)
+	r := fencedStartupRecord(c)
+	r.Run = "invented-earlier-run"
+	r.Chats[0].FoundationGeneration++ // refused: the chat changed since it was written down
+	if err := writePaused(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.resumeFoundationPaused(context.Background(), true); err == nil {
+		t.Fatal("the stale entry was not refused")
+	}
+	kept := readPaused()
+	if len(kept.Chats) != 1 || kept.Chats[0].Run != "invented-earlier-run" || kept.Run != "" {
+		t.Fatalf("after the resume pass the record is %+v; want the refused chat under its own run and no record run", kept)
+	}
+	s := sessionhost.NewConversation(sessionhost.Identity{ID: c.ID, ProviderSessionID: c.ActiveSessionID, Provider: "codex", NativeID: "invented-native", Cwd: c.Workspace}, sessionhost.InitialActivity{Open: true, Working: true}, false, false)
+	a.runtime.PutConversationLocked(s.ID(), s)
+	next, err := a.notePaused(nil)
+	if err != nil || next.Run == "" || next.Run == "invented-earlier-run" {
+		t.Fatalf("the next restart reused the earlier label: %+v %v", next, err)
+	}
+}
