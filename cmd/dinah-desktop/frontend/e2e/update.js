@@ -49,7 +49,10 @@ const { launch } = require('./lib/page');
     const update = await p.evaluate(() => { const e = dinahHost.notices.get('dinah-update'); return e && { actions: e.actions.map(a => a.label + (a.primary ? '*' : '')), body: e.body }; });
     ok('the card offers Pause Chats and Restart first and Restart Now second', !!update && update.actions.join('|') === 'Pause Chats and Restart*|Restart Now…', JSON.stringify(update));
     ok('the card\'s words say what each does', !!update && /Pause Chats and Restart/.test(update.body) && /Restart Now/.test(update.body) && /carry on/.test(update.body), JSON.stringify(update));
-    ok('a newer build adds Restart When Chats Finish to the launcher\'s header', (await headerButtons()).includes('Restart When Chats Finish'), JSON.stringify(await headerButtons()));
+    // The header is drawn again in a frame after the commands change, so the test
+    // waits for the button rather than reading the header at once.
+    const added = await p.waitForFunction(() => Array.from(document.querySelectorAll('#dinah-launcher .start-header > button.btn')).some(b => b.textContent.trim() === 'Restart When Chats Finish'), null, { timeout: 5000 }).then(() => true, () => false);
+    ok('a newer build adds Restart When Chats Finish to the launcher\'s header', added, JSON.stringify(await headerButtons()));
     await p.waitForTimeout(7000);
     ok('the toast leaves by itself', !(await toast.isVisible()));
     // Restart Now's promise waits for the question to be answered, so it is
