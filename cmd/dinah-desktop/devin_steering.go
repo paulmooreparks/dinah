@@ -291,11 +291,23 @@ var antigravitySteeringEvents = []string{"PreInvocation", "Stop"}
 // Antigravity documents command hooks in .agents/hooks.json. Preserve the
 // person's existing hooks and add one owned hook entry for PreInvocation and
 // Stop.
+//
+// Steering is an addition to an Antigravity chat, which works without it, so a
+// hook that cannot be set up never stops the chat from opening: the reason is
+// logged, and messages sent while a turn runs wait for it to end, as they did
+// before the hooks. The hook names the command program, which resolves to the
+// one beside the window because agy is started with that folder first on its
+// PATH (devinEnvironment); a full path would have to be quoted for a shell
+// Antigravity's documentation does not name.
 func ensureAntigravitySteeringHooks(workspace string) error {
 	if _, err := commandProgramDir(); err != nil {
-		return err
+		logf("agent", "warn", "Antigravity steering is off in %s, so a message sent while a turn runs waits for it to end: %v", workspace, err)
+		return nil
 	}
-	return registerAntigravitySteeringHooks(filepath.Join(workspace, ".agents", "hooks.json"))
+	if err := registerAntigravitySteeringHooks(filepath.Join(workspace, ".agents", "hooks.json")); err != nil {
+		logf("agent", "warn", "Antigravity steering is off in %s, so a message sent while a turn runs waits for it to end: the hooks could not be written: %v", workspace, err)
+	}
+	return nil
 }
 
 func registerAntigravitySteeringHooks(path string) error {
