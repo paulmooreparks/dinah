@@ -3,6 +3,7 @@ package places
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"log"
 	"os"
 	"path/filepath"
@@ -10,19 +11,34 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"studio/internal/profile"
 )
 
 // The guard keeps a test, or a program started for a test, away from the
-// person's own folders. It is active in a process when the product's test
-// root variable (DINAH_TEST_ROOT for Dinah) names a folder, in a built program
-// as well as under go test. Under go test it is also active without the
-// variable once guardedUnderTest is true, with the temporary folder as the
-// root. While it is active, a folder that is outside the root is refused with
-// an error that matches ErrOutsideTestRoot, and a folder that no environment
-// variable can redirect, such as a Windows known folder, with one that
-// matches ErrNotRedirectable.
+// person's own folders. It has two modes.
+//
+// Strict mode is active in a process when the product's test root variable
+// (DINAH_TEST_ROOT for Dinah) names a folder, in a built program as well as
+// under go test. A folder outside the root is refused with an error that
+// matches ErrOutsideTestRoot, and a folder that no environment variable can
+// redirect, such as a Windows known folder, with one that matches
+// ErrNotRedirectable. The gate (scripts/go-gate.ps1 -Guard on) runs this mode,
+// and so does CI.
+//
+// Redirect mode is active only under go test, when guardedUnderTest is true
+// and the variable is not set. The person's home, configuration, application
+// data and state folders are answered with folders in a root that this process
+// makes under the temporary folder (a name that starts with the product's name
+// and ends in -test-root-, made with 0700, and swept after 24 hours), and a
+// folder a test sets for itself is accepted when it is inside the temporary
+// folder. The search path keeps only the entries inside the temporary folder,
+// so that a program lookup finds nothing but a stand-in that a test puts
+// there; the account's registry search path is not read at all. A Windows
+// known folder, the account and the program folder that Windows chooses stay
+// refused, and ProgramFiles stays unguarded. A built program never redirects:
+// without the variable it is not guarded.
 //
 // A function that can return only a string cannot refuse. Under go test it
 // panics, so the stack names the test. In a program that is not a test it
@@ -39,9 +55,8 @@ var ErrOutsideTestRoot = errors.New("a folder outside the test root")
 // account's registry, while the guard is active.
 var ErrNotRedirectable = errors.New("a location that cannot be redirected into the test root")
 
-// guardedUnderTest is whether go test is guarded without the variable. It is
-// false while the tests are converted to name their own folders, and then it
-// is true, so that a test that forgets is refused.
+// guardedUnderTest is whether go test redirects without the variable. It is
+// false until the tests are proved to run inside the redirect.
 var guardedUnderTest = false
 
 const (
@@ -57,10 +72,73 @@ func TestRoot() (string, bool) {
 	if v := strings.TrimSpace(os.Getenv(testRootVar())); v != "" {
 		return canonical(v), true
 	}
-	if testing.Testing() && guardedUnderTest {
+	if redirecting() {
 		return canonical(os.TempDir()), true
 	}
 	return "", false
+}
+
+// redirecting is whether redirect mode is active.
+func redirecting() bool {
+	return testing.Testing() && guardedUnderTest && strings.TrimSpace(os.Getenv(testRootVar())) == ""
+}
+
+// redirected is the folder called name in this process's own root when redirect
+// mode is active.
+func redirected(name string) (string, bool) {
+	if !redirecting() {
+		return "", false
+	}
+	return filepath.Join(processRoot(), name), true
+}
+
+var (
+	processRootOnce sync.Once
+	processRootPath string
+)
+
+const sweepAge = 24 * time.Hour
+
+// processRootPrefix is the start of the name of every root made for a test
+// process.
+func processRootPrefix() string {
+	return strings.ToLower(strings.TrimRight(profile.Current().EnvPrefix, "_")) + "-test-root-"
+}
+
+// processRoot makes, once, this process's root under the temporary folder, and
+// first removes the roots of earlier processes that are more than a day old.
+func processRoot() string {
+	processRootOnce.Do(func() {
+		temp := os.TempDir()
+		sweepOldRoots(temp, processRootPrefix(), time.Now().Add(-sweepAge))
+		dir, err := os.MkdirTemp(temp, processRootPrefix())
+		if err != nil {
+			panic("places: the test root cannot be made: " + err.Error())
+		}
+		processRootPath = canonical(dir)
+	})
+	return processRootPath
+}
+
+// sweepOldRoots removes the folders in dir that start with prefix and have not
+// been changed since before. It removes only a folder that is a folder itself:
+// a link, a junction or a file with such a name is left alone, and what is
+// removed is removed without following links.
+func sweepOldRoots(dir, prefix string, before time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !strings.HasPrefix(e.Name(), prefix) || e.Type() != fs.ModeDir {
+			continue
+		}
+		info, err := e.Info()
+		if err != nil || !info.ModTime().Before(before) {
+			continue
+		}
+		os.RemoveAll(filepath.Join(dir, e.Name()))
+	}
 }
 
 // refusal is the error of a guarded folder.
@@ -107,11 +185,16 @@ func placeFixed(name string, ask func() (string, error)) (string, error) {
 	return "", &refusal{kind: ErrNotRedirectable, path: name, root: root, function: callerName()}
 }
 
-// placeString is place for a function that returns only a string.
-func placeString(path string) string {
+// placeString is place for a function that returns only a string. Under the
+// redirect a folder outside the temporary folder is answered with the folder
+// called redirect in the process's own root.
+func placeString(path, redirect string) string {
 	root, active := TestRoot()
 	if !active || path == "" || within(root, path) {
 		return path
+	}
+	if dir, ok := redirected(redirect); ok {
+		return dir
 	}
 	if report("environment", path) {
 		return path
@@ -153,7 +236,7 @@ func SearchPath() string {
 	for _, dir := range filepath.SplitList(path) {
 		if dir != "" && within(root, dir) {
 			kept = append(kept, dir)
-		} else if dir != "" {
+		} else if dir != "" && !redirecting() {
 			report("search path", dir)
 		}
 	}

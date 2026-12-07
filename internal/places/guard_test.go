@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"studio/internal/profile"
 )
@@ -45,13 +46,95 @@ func TestTheGuardAllowsAFolderInsideTheRootAndRefusesOneOutside(t *testing.T) {
 	}
 }
 
-func TestTheGuardIsOffWithoutTheVariable(t *testing.T) {
+// redirected turns redirect mode on for a test, with the strict variable and the
+// report file unset and the person's real folders in the environment.
+func redirectedTest(t *testing.T) {
+	t.Helper()
 	t.Setenv(testRootVar(), "")
+	t.Setenv(profile.Current().EnvPrefix+reportFileSuffix, "")
+	was := guardedUnderTest
+	guardedUnderTest = true
+	t.Cleanup(func() { guardedUnderTest = was })
+}
+
+func TestTheGuardRedirectsWithoutTheVariable(t *testing.T) {
+	redirectedTest(t)
+	home, err := UserHome()
+	if err != nil || !within(processRoot(), home) || home == processRoot() {
+		t.Fatalf("a redirected home: %q, %v", home, err)
+	}
+	if cfg, err := UserConfig(); err != nil || !within(processRoot(), cfg) {
+		t.Fatalf("a redirected configuration folder: %q, %v", cfg, err)
+	}
+	if state, err := StateHome(profile.Current()); err != nil || !within(processRoot(), state) {
+		t.Fatalf("a redirected state folder: %q, %v", state, err)
+	}
+	t.Setenv("APPDATA", filepath.Dir(os.TempDir()))
+	if got := AppData(); got == "" || !within(processRoot(), got) {
+		t.Fatalf("a redirected APPDATA: %q", got)
+	}
+	t.Setenv("APPDATA", "")
+	if got := AppData(); got != "" {
+		t.Fatalf("an unset APPDATA: %q", got)
+	}
+	own := t.TempDir()
+	t.Setenv(profile.Current().HomeVar(), own)
+	if state, err := StateHome(profile.Current()); err != nil || state != own {
+		t.Fatalf("a state folder a test sets inside the temporary folder: %q, %v", state, err)
+	}
+	if err := AccountState("the user's Path"); !errors.Is(err, ErrNotRedirectable) {
+		t.Fatalf("the account under the redirect: %v", err)
+	}
+	if runtime.GOOS == "windows" {
+		if _, err := StartMenuPrograms(); !errors.Is(err, ErrNotRedirectable) {
+			t.Fatalf("a known folder under the redirect: %v", err)
+		}
+	}
+}
+
+func TestTheRedirectKeepsOnlySearchPathEntriesInTheTemporaryFolder(t *testing.T) {
+	redirectedTest(t)
+	bin := t.TempDir()
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+filepath.Dir(os.TempDir()))
+	if got := SearchPath(); got != bin {
+		t.Fatalf("the search path under the redirect is %q", got)
+	}
+}
+
+func TestTheRedirectIsOffWhileGuardedUnderTestIsFalse(t *testing.T) {
+	t.Setenv(testRootVar(), "")
+	was := guardedUnderTest
+	guardedUnderTest = false
+	defer func() { guardedUnderTest = was }()
 	if _, active := TestRoot(); active {
 		t.Fatal("the guard is on without the variable, while guardedUnderTest is false")
 	}
-	if _, err := UserHome(); err != nil {
-		t.Fatal(err)
+}
+
+func TestTheSweepRemovesOnlyOldRootsOfItsOwnNameThatAreFolders(t *testing.T) {
+	dir := t.TempDir()
+	mk := func(name string, age time.Duration) string {
+		p := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Join(p, "inside"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		old := time.Now().Add(-age)
+		os.Chtimes(p, old, old)
+		return p
+	}
+	oldRoot := mk("dinah-test-root-old", 48*time.Hour)
+	newRoot := mk("dinah-test-root-new", time.Hour)
+	other := mk("someone-elses-old", 48*time.Hour)
+	target := mk("target", 48*time.Hour)
+	link := filepath.Join(dir, "dinah-test-root-link")
+	linked := os.Symlink(target, link) == nil
+	sweepOldRoots(dir, "dinah-test-root-", time.Now().Add(-sweepAge))
+	exists := func(p string) bool { _, err := os.Lstat(p); return err == nil }
+	if exists(oldRoot) || !exists(newRoot) || !exists(other) {
+		t.Fatalf("old %v, new %v, other %v", exists(oldRoot), exists(newRoot), exists(other))
+	}
+	if linked && (!exists(link) || !exists(filepath.Join(target, "inside"))) {
+		t.Fatal("the sweep followed or removed a link")
 	}
 }
 
