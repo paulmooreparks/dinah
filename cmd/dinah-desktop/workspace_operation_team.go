@@ -117,7 +117,7 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 				// The record keeps only Dinah's own words, since a program's
 				// error text may contain a credential; the cause goes to the log.
 				logf("workspace", "error", "operation %s could not make a chat for role %s with %s (asked the program: %t): %v", r.ID, item.ID, item.Desired, latest.Dispatched, err)
-				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role. Dinah's log has the cause.", Role: latest}, nil
+				return workspaceops.StepResult{State: "failed", Code: "chat_not_created", Reason: "The program did not make a chat for the role. The cause is in " + product.Name + "'s log.", Role: latest}, nil
 			}
 			logf("workspace", "error", "operation %s does not know whether a chat was made for role %s with %s: %v", r.ID, item.ID, item.Desired, err)
 			// The outcome is unknown, unless the chat was received; then a
