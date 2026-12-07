@@ -18,10 +18,6 @@ import (
 	"studio/internal/profile"
 )
 
-// place is the one function every resolution ends in. It returns the path
-// and the error it was given.
-func place(path string, err error) (string, error) { return path, err }
-
 // UserHome is the person's own folder.
 func UserHome() (string, error) { return place(os.UserHomeDir()) }
 
@@ -66,15 +62,15 @@ func ProgramFolder(p profile.Profile) (string, error) {
 }
 
 // AppData is the folder Windows gives in APPDATA, or "" when it is not set.
-func AppData() string { s, _ := place(os.Getenv("APPDATA"), nil); return s }
+func AppData() string { return placeString(os.Getenv("APPDATA")) }
 
 // LocalAppData is the folder Windows gives in LOCALAPPDATA, or "" when it is
 // not set.
-func LocalAppData() string { s, _ := place(os.Getenv("LOCALAPPDATA"), nil); return s }
+func LocalAppData() string { return placeString(os.Getenv("LOCALAPPDATA")) }
 
 // XDGDataHome is the folder XDG_DATA_HOME sets, or "" when it is not set.
-func XDGDataHome() string { s, _ := place(os.Getenv("XDG_DATA_HOME"), nil); return s }
+func XDGDataHome() string { return placeString(os.Getenv("XDG_DATA_HOME")) }
 
 // ProgramFiles is the folder Windows gives in ProgramFiles, or "" when it is
 // not set.
-func ProgramFiles() string { s, _ := place(os.Getenv("ProgramFiles"), nil); return s }
+func ProgramFiles() string { return placeString(os.Getenv("ProgramFiles")) }
