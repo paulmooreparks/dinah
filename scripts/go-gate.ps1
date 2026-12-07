@@ -17,6 +17,7 @@
 #
 # Run from the repository root. A run inside a browser batch (which passes its ticket in DINAH_BROWSER_TEST_TICKET)
 # borrows the batch's lock instead of waiting on it.
+[CmdletBinding(PositionalBinding = $false)]
 param(
   [ValidateSet('off', 'on', 'report')][string]$Guard = 'off',
   [Parameter(ValueFromRemainingArguments = $true)][string[]]$GoTestArgs
