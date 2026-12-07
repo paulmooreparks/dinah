@@ -225,8 +225,5 @@ A test that is set aside under the rule "A red build of master" is listed in Tab
 | Test | Set aside on | Owner | Failing run |
 |---|---|---|---|
 | `skins-startup`, the check "broken-bevel first drawn frame uses the cached available skin and mode" (`e2e/set-aside.json`) | 2026-11-28 | PUDL Team Lead | 45736587906 |
-| `TestPageQueryCostBudgets/BusGroupMessages/CPU` | 2026-12-07 | Dinah Team Lead | 47780593705 |
-
-The group-message CPU assertion is set aside while its budget is reviewed. Measurements range from 7.9 to 8.4 ms per call against an 8 ms limit, and the check also failed on master. A measured change to the reach snapshot did not reduce the cost. The row and allocation checks remain enforced. The Dinah Team Lead owns the follow-up and removes this row when the CPU assertion is restored.
 
 *Note.* The table is empty when no test is set aside. The repair of the `skins-startup` check is PUDL pull request 54, which waits for Paul's decision.
