@@ -134,6 +134,9 @@ type Settings struct {
 	// registry file yet, and a registry still in settings.json. They are
 	// not saved, and clone does not keep them.
 	registryAbsent, legacyRegistry bool
+	// unknown are the keys of settings.json this build does not know, as they
+	// were read; saveSettings writes them back (settings_unknown.go).
+	unknown map[string]json.RawMessage
 	// HomeName is the name of the person's home folder, /home/<name>, when
 	// they want one other than their account's (home.go).
 	HomeName string `json:"homeName,omitempty"`
@@ -266,6 +269,7 @@ func loadSettings() (Settings, error) {
 		if err := json.Unmarshal(b, &s); err != nil {
 			return s, fmt.Errorf("read settings: %w", err)
 		}
+		s.unknown = unknownSettingKeys(b)
 		releaseOldDefaultContext(&s)
 	} else {
 		// An install that starts without settings limits Ollama's file
@@ -402,6 +406,9 @@ func saveSettings(s Settings) error {
 	if err != nil {
 		return err
 	}
+	if b, err = withUnknownSettings(b, s.unknown); err != nil {
+		return err
+	}
 	dir := configDir()
 	old, err := workspaces.Load(dir)
 	existed := err == nil
@@ -489,6 +496,12 @@ func (s Settings) clone() (Settings, error) {
 	}
 	if len(s.WorkspaceRecords) > 0 {
 		out.WorkspaceRecords = workspaces.Copy(s.WorkspaceRecords)
+	}
+	if s.unknown != nil {
+		out.unknown = make(map[string]json.RawMessage, len(s.unknown))
+		for key, value := range s.unknown {
+			out.unknown[key] = append(json.RawMessage(nil), value...)
+		}
 	}
 	if s.logicalEvidence != nil {
 		out.logicalEvidence = make(map[string]sessionhost.TranscriptHead, len(s.logicalEvidence))
