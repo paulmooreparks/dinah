@@ -19,10 +19,14 @@ import (
 )
 
 // UserHome is the person's own folder.
-func UserHome() (string, error) { return place(os.UserHomeDir()) }
+func UserHome() (string, error) {
+	return placeOrRedirect("home", os.UserHomeDir)
+}
 
 // UserConfig is the person's folder for the applications' configuration.
-func UserConfig() (string, error) { return place(os.UserConfigDir()) }
+func UserConfig() (string, error) {
+	return placeOrRedirect("config", os.UserConfigDir)
+}
 
 // StateHome is the folder where the product p keeps its state: the profile's
 // home variable (DINAH_HOME) when it is set, otherwise the profile's home
@@ -62,14 +66,14 @@ func ProgramFolder(p profile.Profile) (string, error) {
 }
 
 // AppData is the folder Windows gives in APPDATA, or "" when it is not set.
-func AppData() string { return placeString(os.Getenv("APPDATA")) }
+func AppData() string { return placeString(os.Getenv("APPDATA"), "appdata") }
 
 // LocalAppData is the folder Windows gives in LOCALAPPDATA, or "" when it is
 // not set.
-func LocalAppData() string { return placeString(os.Getenv("LOCALAPPDATA")) }
+func LocalAppData() string { return placeString(os.Getenv("LOCALAPPDATA"), "local") }
 
 // XDGDataHome is the folder XDG_DATA_HOME sets, or "" when it is not set.
-func XDGDataHome() string { return placeString(os.Getenv("XDG_DATA_HOME")) }
+func XDGDataHome() string { return placeString(os.Getenv("XDG_DATA_HOME"), "xdg-data") }
 
 // ProgramFiles is the folder Windows gives in ProgramFiles, or "" when it is
 // not set. It is the machine's, which a test cannot write to without
