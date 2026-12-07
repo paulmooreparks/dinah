@@ -3,7 +3,6 @@ package codexagent
 import (
 	"context"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"runtime"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/places"
 )
 
 func TestWindowArgsOnlySuppressDefinedLegacyServer(t *testing.T) {
@@ -99,7 +99,7 @@ func TestWindowArgsInstalledConfigInheritance(t *testing.T) {
 	if os.Getenv("DINAH_CODEX_SMOKE") != "1" {
 		t.Skip("set DINAH_CODEX_SMOKE=1 for the isolated installed CLI check")
 	}
-	executable, err := exec.LookPath("codex")
+	executable, err := places.LookPath("codex")
 	if err != nil {
 		t.Fatal(err)
 	}

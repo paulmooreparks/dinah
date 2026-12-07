@@ -6,13 +6,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 	"studio/internal/acp"
+	"studio/internal/places"
 )
 
 type smokeApprovalHandler struct {
@@ -48,7 +48,7 @@ func TestInstalledMCPApprovalSmoke(t *testing.T) {
 	if os.Getenv("DINAH_CODEX_SMOKE") != "1" {
 		t.Skip("set DINAH_CODEX_SMOKE=1 for the installed binary check")
 	}
-	path, err := exec.LookPath("codex")
+	path, err := places.LookPath("codex")
 	if err != nil {
 		t.Fatal(err)
 	}

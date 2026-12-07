@@ -8,13 +8,13 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"testing"
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/places"
 )
 
 // This opt-in test asks the installed Codex one small question twice, in an
@@ -30,7 +30,7 @@ func TestLiveABareThreadCostsLess(t *testing.T) {
 	if os.Getenv("DINAH_LIVE_CODEX") != "1" {
 		t.Skip("set DINAH_LIVE_CODEX=1 to send live Codex turns")
 	}
-	codex, err := exec.LookPath("codex")
+	codex, err := places.LookPath("codex")
 	if err != nil {
 		t.Fatal(err)
 	}

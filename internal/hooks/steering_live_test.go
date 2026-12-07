@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -13,6 +12,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/places"
 )
 
 type liveSteeringHost struct {
@@ -57,7 +57,7 @@ func TestLiveDevinACPHooksSteerTheSameTurn(t *testing.T) {
 	if helper == "" {
 		t.Skip("live Devin steering check is opt-in")
 	}
-	devin, err := exec.LookPath("devin")
+	devin, err := places.LookPath("devin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestLiveDevinACPHooksSteerTheSameTurn(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := &liveSteeringHost{}
-	env := append(os.Environ(), "DINAH_HOME="+state, bus.HostedVar+"=1", "PATH="+filepath.Dir(helper)+string(os.PathListSeparator)+os.Getenv("PATH"))
+	env := append(os.Environ(), "DINAH_HOME="+state, bus.HostedVar+"=1", "PATH="+filepath.Dir(helper)+string(os.PathListSeparator)+places.SearchPath())
 	c, err := acp.Start(devin, []string{"acp"}, workspace, h, acp.Options{Env: env})
 	if err != nil {
 		t.Fatal(err)

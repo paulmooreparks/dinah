@@ -5,6 +5,8 @@ import (
 	"strings"
 
 	"golang.org/x/sys/windows"
+
+	"studio/internal/places"
 )
 
 // ResolvePath resolves the links and junctions in a path, through Windows
@@ -42,6 +44,11 @@ func ResolvePath(path string) (string, error) {
 // inheriting the stale environment of this process. Token.Environ frees it.
 // https://learn.microsoft.com/en-us/windows/win32/api/userenv/nf-userenv-createenvironmentblock
 func installedPath() string {
+	// The account's environment is the person's own, which no variable
+	// redirects, so a guarded process does not read it.
+	if places.AccountState("the account's environment") != nil {
+		return ""
+	}
 	var token windows.Token
 	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_QUERY|windows.TOKEN_DUPLICATE, &token); err != nil {
 		return ""

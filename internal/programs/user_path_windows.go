@@ -7,6 +7,8 @@ import (
 
 	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"studio/internal/places"
 )
 
 // SetUserPath puts dir on the person's own PATH in place of the folder old,
@@ -18,6 +20,11 @@ import (
 // so a Terminal started afterwards from Explorer finds the programs.
 // https://learn.microsoft.com/windows/win32/procthread/environment-variables
 func SetUserPath(old, dir string) (bool, error) {
+	// The person's PATH is the account's, which no variable redirects, so a
+	// guarded process does not read or change it.
+	if err := places.AccountState("the person's PATH"); err != nil {
+		return false, err
+	}
 	k, err := registry.OpenKey(registry.CURRENT_USER, `Environment`, registry.QUERY_VALUE|registry.SET_VALUE)
 	if err != nil {
 		return false, err

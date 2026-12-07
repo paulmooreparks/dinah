@@ -163,6 +163,11 @@ func main() {
 	markerAccepted := time.Now()
 	openAppLog()
 	defer closeAppLog()
+	// A window started for a test says which folder it is kept in, so that a
+	// person who set the variable by mistake sees why it refuses their own.
+	if root, ok := places.TestRoot(); ok {
+		logf("core", "info", "the test root is %s; folders outside it are refused", root)
+	}
 	progress := &nativeStartupProbe{began: mainBegan, phaseLogs: true, phases: map[string]float64{}, calls: map[string]nativeStartupCall{}}
 	progress.markAt("mainEntered", mainBegan)
 	progress.markAt("markerAccepted", markerAccepted)

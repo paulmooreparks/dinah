@@ -56,12 +56,19 @@ func executablesFor(name string, workspaces []string, scope *Scope) []string {
 
 // installedPathOf is the account's current search path; a test replaces it to see
 // whether a search read it.
-var installedPathOf = installedPath
+var installedPathOf = func() string {
+	// The account's search path is the person's own, which no variable
+	// redirects, so a guarded process does not read it.
+	if places.AccountState("the account's search path") != nil {
+		return ""
+	}
+	return installedPath()
+}
 
 // searchPath is the search path, with the one the person's account has now
 // added, since the app's own may predate an install.
 func searchPath() string {
-	path := os.Getenv("PATH")
+	path := places.SearchPath()
 	if current := installedPathOf(); current != "" {
 		path += string(os.PathListSeparator) + current
 	}

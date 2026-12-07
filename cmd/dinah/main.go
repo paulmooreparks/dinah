@@ -22,6 +22,7 @@ import (
 	"studio/internal/helpercompat"
 	"studio/internal/hooks"
 	"studio/internal/mcpserver"
+	"studio/internal/places"
 	"studio/internal/profile"
 	"studio/internal/programs"
 	"studio/internal/server"
@@ -393,7 +394,7 @@ func runMCP(ctx context.Context, args []string) error {
 // its ID to the server; Codex documents no way to wake an idle session, so
 // the agent reads its messages when it next takes a turn.
 func launchCodex(ctx context.Context, args []string) error {
-	codex, err := exec.LookPath("codex")
+	codex, err := places.LookPath("codex")
 	if err != nil {
 		return errors.New("codex is not on the PATH")
 	}
@@ -435,7 +436,7 @@ func tomlString(s string) string {
 // preview. The opening prompt fires the UserPromptSubmit hook, which tells
 // the bus which session this is; until then the doorbell cannot find it.
 func launchClaude(args []string) error {
-	claude, err := exec.LookPath("claude")
+	claude, err := places.LookPath("claude")
 	if err != nil {
 		return errors.New("claude is not on the PATH")
 	}
