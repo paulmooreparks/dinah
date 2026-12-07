@@ -427,6 +427,10 @@
       s.settling = true;
       s.loading = true; s.replayed = 0; s.failed = ''; s.failedAdvice = ''; s.unoffered = null; s.notFound = null; s.timedOut = false;
       if (s.view) s.view.drawLoadingChip(); // the window's title bar says it is loading
+      // The commands that read the chat's loading, such as the provider menu,
+      // are drawn again now, also when the saved copy stays on screen and the
+      // lines below are skipped (docs/backlog/reconnect-provider-command-audit.md).
+      if (s.view && s.view.menuStates) s.view.menuStates();
       s.info.resumed = false; // omitted from an opening that replayed, so a stale true would stay
       if (s.log) s.log.hidden = true;
       if (!kept) {
