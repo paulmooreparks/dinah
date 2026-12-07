@@ -36,7 +36,46 @@ func (a *App) cleanupDeleteProvider(member LogicalChatMember) (bool, error) {
 	if errors.As(err, &missing) && missing.Code == acp.CodeResourceNotFound {
 		return true, nil
 	}
+	// An agent may refuse to delete a session it no longer has with an error
+	// of its own. ACP documents session/delete as removing the session from
+	// session/list's results, so when the agent advertises listing and the
+	// session is not listed, it is already deleted.
+	if err != nil && init.AgentCapabilities.SessionCapabilities.List != nil {
+		if listed, lerr := sessionListed(ctx, conn, member.NativeID); lerr == nil && !listed {
+			return true, nil
+		}
+	}
 	return true, err
+}
+
+// sessionListPages bounds how many pages of session/list a check reads, so an
+// agent that keeps returning a cursor cannot hold a deletion.
+const sessionListPages = 100
+
+// sessionListed reports whether the agent's session/list includes the session
+// id (https://agentclientprotocol.com/protocol/v1/session-list). It reads
+// every page up to sessionListPages, and a list it could not finish is an
+// error, never an absence.
+func sessionListed(ctx context.Context, conn interface {
+	Call(context.Context, string, any, any) error
+}, id string) (bool, error) {
+	cursor := ""
+	for range sessionListPages {
+		var page acp.ListSessionsResult
+		if err := conn.Call(ctx, "session/list", acp.ListSessionsParams{Cursor: cursor}, &page); err != nil {
+			return false, err
+		}
+		for _, s := range page.Sessions {
+			if s.SessionID == id {
+				return true, nil
+			}
+		}
+		if page.NextCursor == "" {
+			return false, nil
+		}
+		cursor = page.NextCursor
+	}
+	return false, errors.New("the agent's session list did not end")
 }
 
 func (a *App) DeleteRemovedChat(id string) ChatCleanupResult {
