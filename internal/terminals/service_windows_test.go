@@ -445,6 +445,12 @@ func ctrlCInterruptsNode(t *testing.T, a *Service, mu *sync.Mutex, drawn map[str
 		t.Fatalf("PowerShell did not produce %s; node processes started since the command was typed: %s; fixture phases at deadline %q (read error %v); native waits after deadline %s; dump after deadline %s; it drew at deadline %q", marker, nodes, phases, phaseErr, waits, dump, drawnAtDeadline)
 		return false
 	}
+	// PowerShell reads input only once it has drawn its first prompt; a line typed
+	// before that can be lost on a slow start, as on the hosted runner on 7
+	// December 2026, leaving the stock prompt until the deadline.
+	if !waitOutput("> ", 1) {
+		return true
+	}
 	if err := a.Write(started.ID, "function prompt { 'interrupt-' + 'prompt> ' }\r"); err != nil {
 		t.Fatal(err)
 	}
