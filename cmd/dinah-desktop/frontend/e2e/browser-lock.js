@@ -105,6 +105,11 @@ async function corruptSequence() {
         const cleanup = child('taskkill.exe', ['/PID', String(build.p.pid), '/T', '/F']);
         await cleanup.wait(c => c.closed, 'supervisor build process-tree cleanup');
       }
+      if (/Timed out waiting for supervisor build \(20-second build budget\)/.test(error && error.message)) {
+        console.log('FAIL supervisor build exceeded the 20-second build budget');
+        process.exitCode = 1;
+        return;
+      }
       throw error;
     } finally {
       console.log('TEST_LOCK_PHASE supervisor_build_finished at=' + new Date().toISOString() + ' elapsedMs=' + (Date.now() - buildStarted) + ' exitCode=' + build.code);
