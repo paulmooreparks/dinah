@@ -43,8 +43,9 @@ $code = 1
 try {
   if ($Guard -ne 'off') {
     # The toolchain's folders are read before the person's are moved, so that the build and module caches are kept.
+    # GOENV is the file `go env -w` writes to, under APPDATA, so a run keeps the person's GOFLAGS and GOPRIVATE.
     $toolchain = [ordered]@{}
-    foreach ($name in 'GOCACHE', 'GOMODCACHE', 'GOPATH') { $toolchain[$name] = (& go env $name).Trim() }
+    foreach ($name in 'GOCACHE', 'GOMODCACHE', 'GOPATH', 'GOENV') { $toolchain[$name] = (& go env $name).Trim() }
     $root = Join-Path ([IO.Path]::GetTempPath()) ('dinah-test-root-' + [Guid]::NewGuid().ToString('N'))
     $folders = [ordered]@{
       HOME = 'home'; USERPROFILE = 'home'; APPDATA = 'appdata'; LOCALAPPDATA = 'local'
