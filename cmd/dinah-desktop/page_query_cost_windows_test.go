@@ -118,7 +118,17 @@ func measurePageQueryCosts(t *testing.T, enforce bool) {
 				// Since 2 December an agent's group post keeps the snapshot of whom it
 				// reached, as the person's posts did, and each read returns it: 698 KB
 				// per call before that change, 1.14 MB after (6 December 2026).
-				cpuLimit, byteLimit, wantRows = uint64(8*time.Millisecond), 1280<<10, 300
+				//
+				// The CPU budget was 8 ms. On 7 December 2026 the read measured 7.1 to
+				// 7.6 ms over 128 calls on one machine and 7.9 and 8.4 ms on loaded
+				// trees, so 8 ms failed on some runs. An allocation profile of the reads
+				// alone put about 25% of the bytes in building the message records,
+				// about 20% in copying message text out of SQLite, about 12% in growing
+				// the result list, about 10% in the copy into the page's form, and
+				// about 11% in decoding the stored reach snapshot; decoding fewer of the
+				// snapshot's fields saved nothing measurable. Paul approved a 10 ms
+				// budget on these figures (7 December 2026).
+				cpuLimit, byteLimit, wantRows = uint64(10*time.Millisecond), 1280<<10, 300
 			}
 			if result.Rows != wantRows {
 				t.Errorf("%s rows = %d, want %d", result.Name, result.Rows, wantRows)
