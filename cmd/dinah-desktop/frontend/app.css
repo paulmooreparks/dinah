@@ -1324,7 +1324,9 @@ details.tool-detail > summary:active > .tree-toggle { background: var(--raise-ac
 .oc-lines path { fill: none; stroke: var(--text-muted); stroke-width: 2; stroke-linejoin: round; }
 
 /* The person in charge, at the top. */
-.oc-person-row { display: flex; justify-content: center; }
+/* safe center: a row wider than the chart starts at its left edge rather than
+   overflowing both sides, where its left part could not be scrolled to. */
+.oc-person-row { display: flex; justify-content: safe center; }
 .oc-person { width: var(--oc-box); box-sizing: border-box; padding: var(--space-2) var(--space-3); border: 2px solid var(--text-muted); border-radius: 5px; background: var(--surface); text-align: center; }
 .oc-person-name { margin: 0; font-size: var(--text-base, 1rem); font-weight: 700; }
 .oc-person-role { margin: 0; font-size: var(--text-xs); color: var(--text-muted); }
@@ -1332,7 +1334,7 @@ details.tool-detail > summary:active > .tree-toggle { background: var(--raise-ac
 /* Teams: one column each, side by side, wrapping when the window is narrow.
    A column is the team's container: its heading, its lead, and its members
    inside. Containers are never drawn empty, since a team always has a lead. */
-.oc-teams { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: var(--space-5) var(--oc-gutter); margin: 40px 0 0; padding: 0; list-style: none; }
+.oc-teams { display: flex; flex-wrap: wrap; justify-content: safe center; align-items: flex-start; gap: var(--space-5) var(--oc-gutter); margin: 40px 0 0; padding: 0; list-style: none; }
 .oc-team { box-sizing: border-box; width: max-content; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--accent) 5%, var(--bg)); }
 .oc-members .oc-team { padding: 0; border: 0; background: transparent; }
 .oc-team-head { display: flex; align-items: center; gap: var(--space-2); width: calc(var(--oc-box) + var(--oc-step)); min-height: 28px; margin: 0 0 var(--space-2); }
@@ -1393,7 +1395,7 @@ details.tool-detail > summary:active > .tree-toggle { background: var(--raise-ac
 .oc-ws-name small { font-weight: 400; color: var(--text-muted); font-size: var(--text-xs); }
 .oc-ws-boxes { display: flex; flex-wrap: wrap; gap: var(--space-2) var(--space-3); max-width: calc(var(--oc-box) * 2 + var(--space-3)); }
 /* A box for each workspace holds its branches and its free agents (docs/design/team-hierarchy.md). */
-.oc-spaces { display: flex; flex-wrap: wrap; justify-content: center; align-items: flex-start; gap: var(--space-5) var(--oc-gutter); margin: 40px 0 0; }
+.oc-spaces { display: flex; flex-wrap: wrap; justify-content: safe center; align-items: flex-start; gap: var(--space-5) var(--oc-gutter); margin: 40px 0 0; }
 .oc-space { box-sizing: border-box; padding: var(--space-2) var(--space-3) var(--space-3); border: 1px solid var(--border); border-radius: 6px; background: color-mix(in srgb, var(--text-muted) 6%, var(--bg)); }
 .oc-space > .oc-ws-name { margin-bottom: var(--space-3); }
 .oc-space-trees { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-4) var(--oc-gutter); }
