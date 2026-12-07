@@ -256,7 +256,8 @@
         dismissible: true, announced: true, className: 'package-update' });
       toast('A new version of ' + u.name + ' is available. Use Update… in Notifications to install it.', 'info', { noted: true });
     });
-    window.dinahCommands.register({ id: 'update-packages', menu: 'dinah', label: 'Update Packages…', visible: function () { return packageSources > 0; }, run: openPackageUpdates });
+    // A button in the launcher's header, beside the restart commands (docs/design/menus.md, rule 15).
+    window.dinahCommands.register({ id: 'update-packages', menu: 'launcher', label: 'Update Packages…', visible: function () { return packageSources > 0; }, run: openPackageUpdates });
 
     function installUpdate(update) {
       if (update.reason) return Promise.reject(new Error(update.reason));

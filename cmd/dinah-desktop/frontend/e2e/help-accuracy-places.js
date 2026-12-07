@@ -1,7 +1,7 @@
 const {setup}=require('./lib/decisions-fixture');
 (async()=>{const t=await setup([], {noOpen:true});const {page:p,ok}=t;
 try{
- const rows=await p.evaluate(()=>({view:dinahCommands.rows('view').map(r=>r.label),app:[...dinahCommands.rows('dinah').map(r=>r.label),dinahCommands.describe('settings').label],help:dinahCommands.rows('help').map(r=>r.label)}));
+ const rows=await p.evaluate(()=>({view:dinahCommands.rows('view').map(r=>r.label),app:[...dinahCommands.rows('launcher').map(r=>r.label),dinahCommands.describe('settings').label],help:dinahCommands.rows('help').map(r=>r.label)}));
  // Since 19 November 2026 View shows and hides and starts nothing (docs/design/menus.md):
  // Decisions is in the launcher, and Broadcast in the Chat menu, which is where the help now sends the reader.
  ok('View contains Notifications',rows.view.includes('Notifications'),JSON.stringify(rows.view));
@@ -18,10 +18,10 @@ try{
  ok('Notifications status button opens its list',await p.locator('#notifications-status-menu').evaluate(e=>e.matches(':popover-open')));
  await p.keyboard.press('Escape');
  await t.emit('update:state',{ready:true,pending:false,working:0,writing:0,blockers:[]});
- ok('installed update adds Restart When Chats Finish',await p.evaluate(()=>dinahCommands.rows('dinah').some(r=>r.label==='Restart When Chats Finish')));
+ ok('installed update adds Restart When Chats Finish',await p.evaluate(()=>dinahCommands.rows('launcher').some(r=>r.label==='Restart When Chats Finish')));
  ok('status bar has Restart Now',/^Restart Now\u2026$/.test(await p.locator('#update-now').textContent()));
  await t.emit('update:state',{ready:false,pending:true,pausing:true,overdue:true,working:1,writing:0,blockers:['Fixture Chat']});
- ok('pending restart adds Cancel the Restart',await p.evaluate(()=>dinahCommands.rows('dinah').some(r=>r.label==='Cancel the Restart')));
+ ok('pending restart adds Cancel the Restart',await p.evaluate(()=>dinahCommands.rows('launcher').some(r=>r.label==='Cancel the Restart')));
  await p.evaluate(()=>dinahWorkbench.open('needs-you'));const card=p.locator('#questions [data-notice-id="dinah-pause-overdue"]');await card.waitFor();
  await card.getByRole('button',{name:'Cancel the Restart',exact:true}).waitFor({state:'visible'});
  ok('overdue card visibly names the blocked chat',(await card.innerText()).includes('Fixture Chat'),await card.innerText());
