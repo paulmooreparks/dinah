@@ -74,16 +74,29 @@ func TestTheOllamaJudgeReportsFailures(t *testing.T) {
 	if _, err := (&Ollama{Host: "http://127.0.0.1:1", Model: "m"}).Ask(context.Background(), Request{}); err == nil {
 		t.Fatal("a server that is not there answered")
 	}
+	// The slow server never answers by itself, so a call that returns at all
+	// was ended by its deadline. The decision's own time is the record's
+	// ElapsedMs, taken before the record is written; the call's wall time also
+	// includes that database write, which a loaded machine can make take
+	// seconds (a hosted run measured 2.39 s on 7 December 2026), so it is
+	// bounded only loosely.
+	hold := make(chan struct{})
 	slow := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-r.Context().Done():
-		case <-time.After(time.Second):
+		case <-hold:
 		}
 	}))
 	defer slow.Close()
+	defer close(hold)
 	j := newSet(t, &Ollama{Host: slow.URL, Model: "m"})
 	start := time.Now()
-	if r := Call(context.Background(), j, shortTitle, titleIn{Line: "Please tag the parser release"}, Effect{}); r.Why != WhyLate || time.Since(start) > 2*time.Second {
-		t.Fatalf("a slow server: %+v after %v", r, time.Since(start))
+	r := Call(context.Background(), j, shortTitle, titleIn{Line: "Please tag the parser release"}, Effect{})
+	elapsed := time.Since(start)
+	if r.Why != WhyLate || elapsed > 30*time.Second {
+		t.Fatalf("a slow server: %+v after %v", r, elapsed)
+	}
+	if rec := only(t, j); rec.Why != WhyLate || rec.ElapsedMs > 5*shortTitle.Deadline.Milliseconds() {
+		t.Fatalf("a slow server was decided after %d ms against a deadline of %v (wall time %v)", rec.ElapsedMs, shortTitle.Deadline, elapsed)
 	}
 }
