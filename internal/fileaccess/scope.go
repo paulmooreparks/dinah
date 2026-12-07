@@ -6,11 +6,12 @@ import (
 	"strings"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 	"studio/internal/workspaces"
 )
 
 func CurrentDefaults() ([]Rule, error) {
-	home, err := os.UserHomeDir()
+	home, err := places.UserHome()
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +25,7 @@ func CurrentDefaults() ([]Rule, error) {
 			env[key] = value
 		}
 	}
-	return DefaultRules(runtime.GOOS, home, os.Getenv("APPDATA"), os.Getenv("LOCALAPPDATA"), env), nil
+	return DefaultRules(runtime.GOOS, home, places.AppData(), places.LocalAppData(), env), nil
 }
 
 func addRoot(roots []string, path string) []string {

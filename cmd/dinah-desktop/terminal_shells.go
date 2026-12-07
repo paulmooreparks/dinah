@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"studio/internal/places"
 	"studio/internal/terminals"
 	"studio/internal/workspaces"
 )
@@ -118,7 +119,7 @@ func (a *App) terminalFolder(ref *ResourceRef) string {
 			return dir
 		}
 	}
-	home, _ := os.UserHomeDir()
+	home, _ := places.UserHome()
 	return home
 }
 

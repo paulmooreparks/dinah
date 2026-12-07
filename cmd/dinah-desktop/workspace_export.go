@@ -14,6 +14,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 	"studio/internal/workspaces"
 )
 
@@ -27,7 +28,7 @@ import (
 // is kept as it is (workspaces.RegisterSourceKind).
 
 // userHome is the person's home folder, which a test replaces.
-var userHome = os.UserHomeDir
+var userHome = places.UserHome
 
 // WorkspaceImportPlan is what an import would do, for the import window.
 type WorkspaceImportPlan struct {

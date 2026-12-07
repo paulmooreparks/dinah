@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 	"studio/internal/fileaccess"
+	"studio/internal/places"
 	"sync"
 	"time"
 
@@ -304,17 +305,7 @@ func Hosted() bool {
 // Home returns the folder where Dinah keeps its state: the profile's home
 // variable (DINAH_HOME) when it is set, otherwise the profile's home folder
 // (.dinah) in the person's home folder.
-func Home() (string, error) {
-	p := profile.Current()
-	if h := os.Getenv(p.HomeVar()); h != "" {
-		return h, nil
-	}
-	u, err := os.UserHomeDir()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(u, p.HomeFolder), nil
-}
+func Home() (string, error) { return places.StateHome(profile.Current()) }
 
 // Open opens the bus database in Home, creating it when it is missing.
 func Open() (*Bus, error) {

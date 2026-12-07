@@ -4,6 +4,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+
+	"studio/internal/places"
 )
 
 // Shell is a shell the Terminal can run.
@@ -52,7 +54,7 @@ func findShells(productName string) []Shell {
 	if git := look("git.exe"); git != "" {
 		gits = append(gits, filepath.Dir(filepath.Dir(git)), filepath.Dir(filepath.Dir(filepath.Dir(git))))
 	}
-	if pf := os.Getenv("ProgramFiles"); pf != "" {
+	if pf := places.ProgramFiles(); pf != "" {
 		gits = append(gits, filepath.Join(pf, "Git"))
 	}
 	for _, root := range gits {

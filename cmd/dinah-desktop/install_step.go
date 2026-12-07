@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 	"studio/internal/profile"
 	"studio/internal/programs"
 )
@@ -120,7 +121,7 @@ func runInstall() int {
 // settings.json and .claude.json, and Codex's config.toml. A path is looked
 // for as it is written in JSON and TOML, with either slash, and in any case.
 func settingsUsing(folder string) []string {
-	home, err := os.UserHomeDir()
+	home, err := places.UserHome()
 	if err != nil {
 		return nil
 	}

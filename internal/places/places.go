@@ -74,3 +74,7 @@ func LocalAppData() string { s, _ := place(os.Getenv("LOCALAPPDATA"), nil); retu
 
 // XDGDataHome is the folder XDG_DATA_HOME sets, or "" when it is not set.
 func XDGDataHome() string { s, _ := place(os.Getenv("XDG_DATA_HOME"), nil); return s }
+
+// ProgramFiles is the folder Windows gives in ProgramFiles, or "" when it is
+// not set.
+func ProgramFiles() string { s, _ := place(os.Getenv("ProgramFiles"), nil); return s }

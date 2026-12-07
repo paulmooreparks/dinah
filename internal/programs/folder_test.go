@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"studio/internal/places"
 	"studio/internal/profile"
 )
 
@@ -22,7 +23,7 @@ func TestTheProgramFolderIsTheProductsNameInThePersonsProgramFolder(t *testing.T
 		t.Fatalf("the folder is %s", dir)
 	}
 	if runtime.GOOS == "windows" {
-		if local := os.Getenv("LOCALAPPDATA"); local != "" && !strings.EqualFold(filepath.Dir(dir), filepath.Join(local, "Programs")) {
+		if local := places.LocalAppData(); local != "" && !strings.EqualFold(filepath.Dir(dir), filepath.Join(local, "Programs")) {
 			// FOLDERID_UserProgramFiles can be moved, so only note it.
 			t.Logf("the person's program folder is %s, not under %s", filepath.Dir(dir), local)
 		}

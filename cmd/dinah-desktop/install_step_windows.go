@@ -9,7 +9,8 @@ import (
 
 	ole "github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
-	"golang.org/x/sys/windows"
+
+	"studio/internal/places"
 )
 
 // windowShortcuts makes the window's shortcut in the person's Start menu
@@ -24,7 +25,7 @@ func windowShortcuts(exe, earlier string) ([]string, error) {
 		return nil, err
 	}
 	notes := []string{"The Start menu has " + product.Name + "."}
-	folder, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
+	folder, err := places.StartMenuPrograms()
 	if err != nil {
 		return notes, err
 	}
