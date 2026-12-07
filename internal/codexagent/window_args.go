@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 
 	"github.com/pelletier/go-toml/v2"
+
+	"studio/internal/places"
 )
 
 // WindowArgs suppresses the legacy server only when the user configured it.
@@ -15,7 +17,7 @@ import (
 func WindowArgs() ([]string, error) {
 	home := os.Getenv("CODEX_HOME")
 	if home == "" {
-		user, err := os.UserHomeDir()
+		user, err := places.UserHome()
 		if err != nil {
 			return nil, err
 		}

@@ -3,9 +3,10 @@ package agents
 import (
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"runtime"
+
+	"studio/internal/places"
 )
 
 // PersonalSkillsDir is the person's own Devin skills folder, which Devin reads
@@ -13,13 +14,13 @@ import (
 // %APPDATA%\devin\skills on Windows, ~/.config/devin/skills elsewhere.
 func PersonalSkillsDir() (string, error) {
 	if runtime.GOOS == "windows" {
-		appData := os.Getenv("APPDATA")
+		appData := places.AppData()
 		if appData == "" {
 			return "", errors.New("the APPDATA folder is not set")
 		}
 		return filepath.Join(appData, "devin", "skills"), nil
 	}
-	home, err := os.UserHomeDir()
+	home, err := places.UserHome()
 	if err != nil {
 		return "", err
 	}

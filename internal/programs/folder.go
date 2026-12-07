@@ -1,11 +1,9 @@
 package programs
 
 import (
-	"errors"
-	"os"
 	"path/filepath"
-	"strings"
 
+	"studio/internal/places"
 	"studio/internal/profile"
 )
 
@@ -27,25 +25,11 @@ import (
 // FolderVar is the environment variable that sets the program folder in
 // place of the usual one, such as DINAH_PROGRAMS. A check that runs an
 // installation of its own sets it beside its own home folder.
-func FolderVar(p profile.Profile) string { return p.EnvPrefix + "PROGRAMS" }
+func FolderVar(p profile.Profile) string { return places.ProgramFolderVar(p) }
 
-// Folder is the program folder of the product p.
-func Folder(p profile.Profile) (string, error) {
-	if set := strings.TrimSpace(os.Getenv(FolderVar(p))); set != "" {
-		if !filepath.IsAbs(set) {
-			return "", errors.New(FolderVar(p) + " must be a full path")
-		}
-		return filepath.Clean(set), nil
-	}
-	if p.Name == "" || strings.ContainsAny(p.Name, `\/:*?"<>|`) {
-		return "", errors.New("the product's name cannot be a folder's name")
-	}
-	root, err := userProgramFolder()
-	if err != nil {
-		return "", err
-	}
-	return filepath.Join(root, p.Name), nil
-}
+// Folder is the program folder of the product p, which internal/places works
+// out.
+func Folder(p profile.Profile) (string, error) { return places.ProgramFolder(p) }
 
 // CurrentFolder is the program folder of the product this build is.
 func CurrentFolder() (string, error) { return Folder(profile.Current()) }

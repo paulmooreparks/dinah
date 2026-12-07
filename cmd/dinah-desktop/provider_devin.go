@@ -17,6 +17,7 @@ import (
 	"github.com/tailscale/hujson"
 	"studio/internal/acp"
 	"studio/internal/agents"
+	"studio/internal/places"
 	"studio/internal/profile"
 	"studio/internal/programs"
 )
@@ -270,7 +271,7 @@ func ensureAppletMCPRegistration(workspace string) error {
 		}
 		path = filepath.Join(workspace, ".devin", "mcp_config.local.json")
 	} else {
-		base, err := os.UserConfigDir()
+		base, err := places.UserConfig()
 		if err != nil {
 			return fmt.Errorf("locate Devin configuration: %w", err)
 		}
@@ -289,7 +290,7 @@ func ensureAppletMCPRegistration(workspace string) error {
 // personsOwnStateFolder says this Dinah keeps its state in the person's own folder,
 // the default one in their home, and not in one a trial copy was given.
 func personsOwnStateFolder() bool {
-	home, err := os.UserHomeDir()
+	home, err := places.UserHome()
 	if err != nil {
 		return false
 	}
@@ -358,7 +359,7 @@ func checkAppletRegistrationSources(workspace, managedPath string, entry appletR
 		}
 	}
 	if configOverride == "" {
-		home, err := os.UserHomeDir()
+		home, err := places.UserHome()
 		if err != nil {
 			return err
 		}
@@ -370,7 +371,7 @@ func checkAppletRegistrationSources(workspace, managedPath string, entry appletR
 		} {
 			paths = append(paths, filepath.Join(home, filepath.FromSlash(name)))
 		}
-		base, err := os.UserConfigDir()
+		base, err := places.UserConfig()
 		if err != nil {
 			return err
 		}
@@ -787,7 +788,7 @@ func installedToolServers() []toolServerEntry {
 			args = []string{}
 		}
 		earlier := []string{filepath.Join(configDir(), "bin")}
-		if home, err := os.UserHomeDir(); err == nil {
+		if home, err := places.UserHome(); err == nil {
 			for _, folder := range s.EarlierFolders {
 				earlier = append(earlier, filepath.Join(home, filepath.FromSlash(folder)))
 			}
@@ -810,7 +811,7 @@ func ensureToolServerRegistrations() {
 	if len(servers) == 0 || configOverride != "" || !personsOwnStateFolder() {
 		return
 	}
-	base, err := os.UserConfigDir()
+	base, err := places.UserConfig()
 	if err != nil {
 		logf("tools", "warn", "the tool servers were not registered: %v", err)
 		return

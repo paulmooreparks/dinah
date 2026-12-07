@@ -15,6 +15,7 @@ import (
 	"strings"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 )
 
 // FindExecutable finds an agent's executable on the search path, and in its
@@ -99,21 +100,21 @@ func executablesInDirs(name string, workspaces []string, dirs []string, installF
 	if installFolders && runtime.GOOS == "windows" {
 		switch name {
 		case "devin":
-			candidates = append(candidates, filepath.Join(os.Getenv("LOCALAPPDATA"), "devin", "cli", "bin", "devin.exe"))
+			candidates = append(candidates, filepath.Join(places.LocalAppData(), "devin", "cli", "bin", "devin.exe"))
 		case "ollama":
-			candidates = append(candidates, filepath.Join(os.Getenv("LOCALAPPDATA"), "Programs", "Ollama", "ollama.exe"))
+			candidates = append(candidates, filepath.Join(places.LocalAppData(), "Programs", "Ollama", "ollama.exe"))
 		case "claude":
-			candidates = append(candidates, filepath.Join(os.Getenv("APPDATA"), "npm", "claude.cmd"))
+			candidates = append(candidates, filepath.Join(places.AppData(), "npm", "claude.cmd"))
 		case "node":
 			// Node.js's Windows installer puts it here as well as on the
 			// search path; Claude's adapter runs on it.
-			candidates = append(candidates, filepath.Join(os.Getenv("ProgramFiles"), "nodejs", "node.exe"))
+			candidates = append(candidates, filepath.Join(places.ProgramFiles(), "nodejs", "node.exe"))
 		case "codex":
-			candidates = append(candidates, filepath.Join(os.Getenv("APPDATA"), "npm", "codex.cmd"))
+			candidates = append(candidates, filepath.Join(places.AppData(), "npm", "codex.cmd"))
 		case "agy":
 			// Antigravity's install script puts its command line here and
 			// leaves the folder off the search path of running programs.
-			candidates = append(candidates, filepath.Join(os.Getenv("LOCALAPPDATA"), "agy", "bin", "agy.exe"))
+			candidates = append(candidates, filepath.Join(places.LocalAppData(), "agy", "bin", "agy.exe"))
 		}
 	}
 	for _, candidate := range candidates {

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"studio/internal/places"
 )
 
 // On Linux a stand-alone application is made known to the desktop with a
@@ -25,9 +27,9 @@ import (
 var documentMimeTypes = map[string]string{".md": "text/markdown", ".markdown": "text/markdown", ".txt": "text/plain"}
 
 func documentEntryFile(app documentInstalled) (string, error) {
-	data := os.Getenv("XDG_DATA_HOME")
+	data := places.XDGDataHome()
 	if data == "" {
-		home, err := os.UserHomeDir()
+		home, err := places.UserHome()
 		if err != nil {
 			return "", err
 		}

@@ -43,6 +43,7 @@ import (
 	"time"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 	"studio/internal/profile"
 )
 
@@ -401,7 +402,7 @@ func fileHash(workspace, rel string) (string, bool, error) {
 // none: under the person's home folder, outside every workspace, named for
 // the workspace, the installed version and the time.
 func DefaultBackup(workspace, from string, now time.Time) (string, error) {
-	home, err := os.UserHomeDir()
+	home, err := places.UserHome()
 	if err != nil {
 		return "", err
 	}

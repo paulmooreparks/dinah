@@ -37,6 +37,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"studio/internal/helpercompat"
+	"studio/internal/places"
 	"studio/internal/programs"
 	"studio/internal/pty"
 
@@ -363,8 +364,8 @@ func instanceID() string {
 	return base + "-" + hex.EncodeToString(sum[:6])
 }
 
-// userHomeDir is os.UserHomeDir; a test replaces it.
-var userHomeDir = os.UserHomeDir
+// userHomeDir is places.UserHome; a test replaces it.
+var userHomeDir = places.UserHome
 
 // unknownOption reports the first of the window program's arguments when it
 // is an option. The program's own options and a product's have been handled

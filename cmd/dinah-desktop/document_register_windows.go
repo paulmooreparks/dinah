@@ -11,8 +11,9 @@ import (
 
 	ole "github.com/go-ole/go-ole"
 	"github.com/go-ole/go-ole/oleutil"
-	"golang.org/x/sys/windows"
 	"golang.org/x/sys/windows/registry"
+
+	"studio/internal/places"
 )
 
 // How a stand-alone application is made known to Windows, for the person
@@ -164,7 +165,7 @@ func associationsChanged() {
 // be the other product's, which this one leaves alone.
 func documentShortcut(app documentInstalled, remove bool) error {
 	if remove {
-		folder, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
+		folder, err := places.StartMenuPrograms()
 		if err != nil {
 			return err
 		}
@@ -223,7 +224,7 @@ func shortcutTarget(link string) (string, error) {
 // startMenuShortcut makes, or removes, the shortcut called name to program
 // in the person's Start menu programs, as documentShortcut says.
 func startMenuShortcut(name, program string, remove bool) error {
-	folder, err := windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
+	folder, err := places.StartMenuPrograms()
 	if err != nil {
 		return err
 	}

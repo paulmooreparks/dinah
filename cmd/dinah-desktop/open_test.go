@@ -1,19 +1,19 @@
 package main
 
 import (
-	"os"
 	"path/filepath"
 	"testing"
 
 	"studio/internal/agents"
+	"studio/internal/places"
 )
 
 // TestProtectedPath checks that the agent may write wherever its approvals
 // let it, except the folders that hold the approval rules.
 func TestProtectedPath(t *testing.T) {
 	cfg := configDir()
-	base, _ := os.UserConfigDir()
-	home, _ := os.UserHomeDir()
+	base, _ := places.UserConfig()
+	home, _ := places.UserHome()
 	cases := map[string]bool{
 		filepath.Join(home, "OneDrive", "Documents", "travel", "trip.md"): false,
 		filepath.Join(cfg, "settings.json"):                               true,

@@ -2,11 +2,11 @@ package agents
 
 import (
 	"errors"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"studio/internal/layout"
+	"studio/internal/places"
 	"studio/internal/profile"
 )
 
@@ -20,10 +20,10 @@ type ProtectedRoot struct{ Path, Reason string }
 // ProtectedRoots is shared by lexical and opened-identity checks.
 func ProtectedRoots(l layout.Layout) []ProtectedRoot {
 	roots := []ProtectedRoot{{l.State, "it is among " + profile.Current().Name + "'s settings, which hold the approval rules"}}
-	if base, err := os.UserConfigDir(); err == nil {
+	if base, err := places.UserConfig(); err == nil {
 		roots = append(roots, ProtectedRoot{filepath.Join(base, "devin"), "it is among the provider's approval settings"})
 	}
-	if home, err := os.UserHomeDir(); err == nil {
+	if home, err := places.UserHome(); err == nil {
 		roots = append(roots, ProtectedRoot{filepath.Join(home, ".config", "devin"), "it is among the provider's approval settings"})
 	}
 	return roots

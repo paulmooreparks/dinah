@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/tailscale/hujson"
+
+	"studio/internal/places"
 )
 
 func TestAppletRegistrationMigratesBothOwnedShapes(t *testing.T) {
@@ -322,7 +324,7 @@ func TestATrialCopyNeverWritesDevinsUserWideSettings(t *testing.T) {
 	t.Cleanup(func() { appletHelperExecutable, configOverride, applicationStateDir = oldHelper, oldOverride, oldState })
 	configOverride = ""
 	userWide := func() string {
-		base, err := os.UserConfigDir()
+		base, err := places.UserConfig()
 		if err != nil {
 			t.Fatal(err)
 		}

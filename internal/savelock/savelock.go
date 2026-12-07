@@ -37,6 +37,7 @@ import (
 	"time"
 
 	"studio/internal/filelock"
+	"studio/internal/places"
 	"studio/internal/profile"
 )
 
@@ -57,7 +58,7 @@ const file = "save.lock"
 
 // dir is the folder the lock file is in. It is the person's, and the same
 // for every product built from this source: the operating system's folder
-// for a person's application data (os.UserConfigDir) and a name from the
+// for a person's application data (places.UserConfig) and a name from the
 // source product's own. It is not a cache folder, which the system or a
 // tidying tool may empty: a lock file removed while its holder is still at
 // work would let a second writer lock a new file of the same name. Nothing
@@ -73,7 +74,7 @@ func dir() (string, error) {
 		}
 		return filepath.Join(os.TempDir(), name+"-test"), nil
 	}
-	data, err := os.UserConfigDir()
+	data, err := places.UserConfig()
 	if err != nil {
 		return "", err
 	}

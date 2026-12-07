@@ -14,6 +14,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/bus"
+	"studio/internal/places"
 	"studio/internal/programs"
 	"studio/internal/workspaces"
 )
@@ -101,7 +102,7 @@ func workspaceCommand(args []string, stdout io.Writer) error {
 			target = filepath.Join(dir, "export"+workspaces.ExportExtension)
 		}
 		if *noChats {
-			home, _ := os.UserHomeDir()
+			home, _ := places.UserHome()
 			err = workspaces.WriteArchiveFile(target, func(w io.Writer) error {
 				return workspaces.NewArchiveWriter(w).Finish(workspaces.BuildExport(record, file, home))
 			})
