@@ -16,12 +16,16 @@ func TestFileOwnersDoNotShareWriteLock(t *testing.T) {
 	defer first.mu.Unlock()
 	done := make(chan error, 1)
 	go func() { done <- second.Write([]byte(`{"value":2}`)) }()
+	// A shared lock would make the write wait until the test ends, since the
+	// first owner holds its lock until then, so the bound only says how long a
+	// failure takes. One second was too short for a durable write on a loaded
+	// Windows runner (7 December 2026: 1.65 seconds).
 	select {
 	case err := <-done:
 		if err != nil {
 			t.Fatal(err)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second):
 		t.Fatal("unrelated file waited for another owner's lock")
 	}
 }
