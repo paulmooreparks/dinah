@@ -217,6 +217,21 @@
       drawSessions();
     }
 
+    /* The host's selection is the one that counts. A workspace another caller
+       selects, such as a set-up wizard's Finish through SelectWorkspace, comes
+       to the front here as well. The settings event says which workspace the
+       host has selected; the page's own choices redraw when their call ends,
+       so an event during one of them is left to it. */
+    var followRefresh = 0;
+    if (window.dinahHost && window.dinahHost.on) window.dinahHost.on('settings:changed', function (data) {
+      if (!data || typeof data.workspaceId !== 'string' || data.workspaceId === workspaceId || switchingWorkspace || workspaceChoice) return;
+      var generation = ++followRefresh;
+      Promise.resolve().then(function () { return app().State(); }).then(function (st) {
+        if (generation !== followRefresh || switchingWorkspace || workspaceChoice || (st.workspaceId || '') === workspaceId) return;
+        switchTo(st);
+      }).catch(fail);
+    });
+
     function sameChoice(a, b) {
       return !!a && !!b && (a.id && b.id ? a.id === b.id : workspaceIdentityPath(a.path) === workspaceIdentityPath(b.path));
     }

@@ -340,6 +340,7 @@
  "window-switcher": 10,
  "workbench": 18,
  "workbench-narrow": 9,
+ "workspace-follows-host": 4,
  "workspace-identity": 10,
  "workspace-indent": 5,
  "workspace-last-choice": 11,
