@@ -54,8 +54,11 @@ type TemplateInventoryFile struct {
 	Size         int64  `json:"size"`
 	ModifiedAt   string `json:"modifiedAt,omitempty"`
 	Selectable   bool   `json:"selectable"`
-	Prepared     bool   `json:"prepared"`
-	Revision     string `json:"revision,omitempty"`
+	// Reason says in a sentence why a file is not offered; it is empty for a
+	// selectable file and for a folder.
+	Reason   string `json:"reason,omitempty"`
+	Prepared bool   `json:"prepared"`
+	Revision string `json:"revision,omitempty"`
 }
 
 type TemplateInventoryFinding struct {

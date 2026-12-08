@@ -11,6 +11,7 @@ import (
 	"io"
 	"path/filepath"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"studio/internal/resource"
@@ -378,11 +379,30 @@ func TemplatePath(raw string) (string, error) {
 		base, _, _ := strings.Cut(strings.ToUpper(part), ".")
 		deviceSuffix := strings.TrimPrefix(strings.TrimPrefix(base, "COM"), "LPT")
 		deviceAlias := deviceSuffix != base && (deviceSuffix == "¹" || deviceSuffix == "²" || deviceSuffix == "³")
+		if !showable(part) {
+			return "", errors.New("The name has characters that cannot be shown.")
+		}
 		if deviceAlias || localfs.NameProblem(part) != "" || strings.Contains(part, "~") || strings.EqualFold(part, "AGENTS.md") {
 			return "", errors.New("template path is not writable")
 		}
 	}
 	return clean, nil
+}
+
+// showable says whether a name has only characters a person can read: no
+// control, private-use or unassigned code points, and no invalid UTF-8. A
+// private-use character in a name is how a Unix-style layer on Windows
+// stores a colon, so such a name is the remains of a mangled path.
+func showable(name string) bool {
+	if !utf8.ValidString(name) {
+		return false
+	}
+	for _, r := range name {
+		if !unicode.IsPrint(r) && !unicode.Is(unicode.Zs, r) {
+			return false
+		}
+	}
+	return true
 }
 
 // checkTemplateJSON rejects duplicate keys before encoding/json can silently
