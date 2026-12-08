@@ -3,6 +3,7 @@ package sessionhost
 import (
 	"context"
 	_ "embed"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -47,7 +48,10 @@ var BusChatsSource []byte
 // which makes it an ordinary open chat. Neither limit touches a chat's
 // membership of a group: its messages wait for it as they wait for any
 // closed member. A chat that fails to connect is not asked again until a
-// newer message wakes it, and its messages keep waiting.
+// newer message wakes it, and its messages keep waiting. An opening that ends
+// without a failure and without the chat taking its message is made again,
+// with a growing wait (bushost.RetryCap), and a sender whose message has
+// waited WakeNoticeWait for a chat that is not open is told (wake_unopened.go).
 
 const BackgroundIdle = 30 * time.Minute
 
@@ -76,6 +80,9 @@ type BusChats struct {
 	// wake pass did not open, each written in the log once per reason after
 	// WakeSkipWait (wake_skips.go); mu guards it.
 	skips wakeSkips
+	// unopened are the chats a message waits for that are not open, for
+	// telling their senders (wake_unopened.go); mu guards it.
+	unopened wakeUnopened
 }
 
 type BusChatsHost struct {
@@ -180,7 +187,7 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 		return
 	}
 	now := a.host.Clock()
-	var reconnect []bus.Wake
+	var reconnect []bushost.Decision
 	paths := map[string]string{}
 	a.mu.Lock()
 	a.runtime.ExpireWakeLocked(now)
@@ -224,7 +231,7 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 		}
 		decision, connect := a.runtime.ConsiderWakeLocked(chat, w.WorkspacePath, w.Newest, hidden, now)
 		if connect {
-			reconnect = append(reconnect, bus.Wake{Session: decision.Chat, WorkspacePath: decision.Path})
+			reconnect = append(reconnect, decision)
 		} else {
 			status := a.runtime.WakeStatusLocked(chat, w.Newest)
 			switch {
@@ -254,12 +261,14 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 			a.host.Log("info", "%s", line)
 		}
 	}
-	for _, w := range reconnect {
-		a.AskToConnect(w.Session, w.WorkspacePath, false)
+	for _, d := range reconnect {
+		a.noteRetry(d)
+		a.AskToConnect(d.Chat, d.Path, false)
 	}
 	a.yieldIdleBackground(paths)
 	a.OpenQueued(paths)
 	a.noteWaiting(ctx, b, paths)
+	a.noteUnopened(ctx, b, paths)
 	a.openWarm()
 }
 
@@ -438,7 +447,16 @@ func (a *BusChats) OpenQueued(paths map[string]string) {
 		if !ok {
 			return
 		}
+		a.noteRetry(decision)
 		a.AskToConnect(decision.Chat, decision.Path, decision.Background)
+	}
+}
+
+// noteRetry writes in the log that a chat is opened again for a message that
+// an earlier opening did not deliver (bushost.RetryCap).
+func (a *BusChats) noteRetry(d bushost.Decision) {
+	if d.Retry > 0 && a.host.Log != nil {
+		a.host.Log("warn", "chat %s still has a message asking it to answer after %d opening(s) for it ended without opening the chat or reporting a failure, so it is opened again", d.Chat, d.Retry)
 	}
 }
 
@@ -455,6 +473,9 @@ func (a *BusChats) AskToConnect(chat, cwd string, background bool) {
 			return
 		}
 		if !fresh {
+			if a.host.Log != nil {
+				a.host.Log("info", "chat %s was not opened for its waiting messages because an earlier opening of it (%s) is still running", chat, id)
+			}
 			return
 		}
 		if s := a.session(route.Target); s != nil && s.Parked() {
@@ -528,6 +549,9 @@ func (a *BusChats) OpenDeliveryAttempt(origin, id string) (Info, error) {
 		return Info{}, fmt.Errorf("waiting-chat attempts are unavailable")
 	}
 	info, err, owner := a.host.WakeAttempts.Open(origin, id, func(route WakeRoute) (WakeRoute, error) { return a.host.ResolveWake(route.Origin, route.Cwd) }, a.host.OpenDeliveryChat)
+	if errors.Is(err, errWakeRetired) && a.host.Log != nil {
+		a.host.Log("info", "chat %s was not opened for its waiting messages: its opening %s was retired before it ran", origin, id)
+	}
 	if owner {
 		a.completeWake(origin, err)
 		if err == nil {

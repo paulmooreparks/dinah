@@ -25,6 +25,10 @@ func (r WakeRoute) needsRecovery() bool {
 	return r.Origin == "" || r.Target == "" || r.Recipient == "" || r.TargetRecipient != r.Recipient || r.RoutingError != ""
 }
 
+// errWakeRetired is the error of an opening asked for after a newer one, or
+// none, took its place.
+var errWakeRetired = errors.New("this waiting-chat opening was retired; review the current recovery state")
+
 // WakeFailure is also the write-ahead record for an opening whose result is not
 // known after a crash. It never changes a bus delivery or recipient identity.
 type WakeFailure struct {
@@ -361,7 +365,7 @@ func (w *WakeAttempts) Open(origin, id string, current func(WakeRoute) (WakeRout
 	a := w.active[origin]
 	if a == nil || a.id != id {
 		w.mu.Unlock()
-		return Info{}, errors.New("this waiting-chat opening was retired; review the current recovery state"), false
+		return Info{}, errWakeRetired, false
 	}
 	if a.started {
 		w.mu.Unlock()

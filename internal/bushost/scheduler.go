@@ -14,6 +14,15 @@ const BackgroundSlots = 8
 const MaxBackgroundSlots = 64
 const ConnectPatience = 2 * time.Minute
 
+// RetryCap bounds the wait between openings made again for one message. An
+// opening that ended without a reported failure and without the chat taking
+// the message is made again after ConnectPatience, then after twice as long
+// each time, up to RetryCap. On 7 December 2026 such an opening left a chat
+// unopened for eight hours, until a newer message arrived. An opening that
+// failed with an error is not made again for the same message: its failure
+// was reported to the sender.
+const RetryCap = 30 * time.Minute
+
 // The chats of groups are opened in the background when the window starts, so
 // a mention finds them ready (docs/plans/group-reopen.md). At most WarmChats
 // are opened, WarmConcurrency at a time, and they do not use the
@@ -35,7 +44,7 @@ type Scheduler struct {
 	known           bool
 	queue           []queuedWake
 	connecting      map[string]request
-	tried           map[string]int64
+	tried           map[string]attempt
 	failed          map[string]failure
 	warmQueue       []Decision
 	warmed          bool
@@ -56,6 +65,14 @@ type request struct {
 	background bool
 	warm       bool
 }
+
+// attempt is the newest message an opening was made for, when the latest
+// opening for it was made, and how many times it has been made again.
+type attempt struct {
+	newest  int64
+	at      time.Time
+	retries int
+}
 type queuedWake struct {
 	chat   string
 	newest int64
@@ -64,9 +81,13 @@ type failure struct {
 	at  time.Time
 	err error
 }
+
+// Decision is a chat to open. Retry counts the openings already made for its
+// newest message, 0 for the first.
 type Decision struct {
 	Chat, Path string
 	Background bool
+	Retry      int
 }
 type Completion struct{ Asked, Background, Window, Warm bool }
 
@@ -155,7 +176,7 @@ func (s *Scheduler) NextWarm(open func(chat string) bool, now time.Time) (Decisi
 func (s *Scheduler) Expire(now time.Time) {
 	if s.connecting == nil {
 		s.connecting = map[string]request{}
-		s.tried = map[string]int64{}
+		s.tried = map[string]attempt{}
 	}
 	for id, r := range s.connecting {
 		if now.Sub(r.at) >= ConnectPatience {
@@ -174,16 +195,16 @@ func (s *Scheduler) Consider(chat, path string, newest int64, hidden, open bool,
 		// cancelled. The queue follows the current actionable snapshot.
 		s.queue[queued].newest = newest
 	}
-	if asked || hidden || s.tried[chat] >= newest {
+	if asked || hidden || !s.due(chat, newest, now) {
 		return Decision{}, false
 	}
 	if s.windows[chat] {
 		if queued >= 0 {
 			s.queue = slices.Delete(s.queue, queued, queued+1)
 		}
-		s.tried[chat] = newest
+		retry := s.admit(chat, newest, now)
 		s.connecting[chat] = request{at: now}
-		return Decision{Chat: chat, Path: path}, true
+		return Decision{Chat: chat, Path: path, Retry: retry}, true
 	}
 	if queued >= 0 {
 		return Decision{}, false
@@ -203,10 +224,40 @@ func (s *Scheduler) Status(chat string, newest int64) string {
 	if slices.ContainsFunc(s.queue, func(q queuedWake) bool { return q.chat == chat }) {
 		return "queued"
 	}
-	if s.tried[chat] >= newest && newest > 0 {
+	if t := s.tried[chat]; t.newest >= newest && newest > 0 {
 		return "tried"
 	}
 	return ""
+}
+
+// due reports whether an opening may be made for the message numbered newest:
+// none has been made for it, or the last one ended without a reported failure
+// and its wait (RetryCap) has passed while the message still waits.
+func (s *Scheduler) due(chat string, newest int64, now time.Time) bool {
+	t, ok := s.tried[chat]
+	if !ok || t.newest < newest {
+		return true
+	}
+	if f, failed := s.failed[chat]; failed && !f.at.Before(t.at) {
+		return false
+	}
+	wait := RetryCap
+	if t.retries < 5 {
+		wait = min(ConnectPatience<<t.retries, RetryCap)
+	}
+	return now.Sub(t.at) >= wait
+}
+
+// admit records an opening made at now for the message numbered newest and
+// returns how many were made for that message before it.
+func (s *Scheduler) admit(chat string, newest int64, now time.Time) int {
+	retries := 0
+	if t, ok := s.tried[chat]; ok && t.newest >= newest {
+		retries = t.retries + 1
+		newest = t.newest
+	}
+	s.tried[chat] = attempt{newest: newest, at: now, retries: retries}
+	return retries
 }
 
 // Waiting are the queued chats that still have a message waiting for them, in
@@ -229,15 +280,15 @@ func (s *Scheduler) Next(paths map[string]string, liveBackground int, now time.T
 		if !waiting {
 			continue
 		}
-		if s.tried[chat] >= pending.newest {
+		if !s.due(chat, pending.newest, now) {
 			continue
 		}
 		background := !s.windows[chat]
 		// Waiting for capacity is not an attempted connection. Record the
 		// attempt only on admission so temporary ineligibility stays retryable.
-		s.tried[chat] = pending.newest
+		retry := s.admit(chat, pending.newest, now)
 		s.connecting[chat] = request{at: now, background: background}
-		return Decision{Chat: chat, Path: path, Background: background}, true
+		return Decision{Chat: chat, Path: path, Background: background, Retry: retry}, true
 	}
 	return Decision{}, false
 }
