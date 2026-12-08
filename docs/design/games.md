@@ -52,7 +52,10 @@ type Rules interface {
     Name() string
     SeatRange() (min, max int)
     Partnerships(seats []SeatID) [][]SeatID // nil when every seat plays alone
-    Deal(seats []SeatState, seed Seed) (Hand, error)
+    // Deal starts a hand. game is nil for the first hand and is otherwise the
+    // Game of the last hand's Result. It returns the deal's own events, such as
+    // the blinds and each seat's cards tagged for that seat alone.
+    Deal(game json.RawMessage, seats []SeatID, seed Seed) (Hand, []Event, error)
     Prompt() string // the game's rules in words, for a model seat's system prompt
 }
 
@@ -82,6 +85,10 @@ type Viewer struct {
     Watcher bool   // a watcher of a table with no person seated may see every hand
 }
 ```
+
+The rules module owns the state that carries from one hand to the next, such as Hold 'Em's stacks and button, a Spades score or Bridge vulnerability, as an opaque JSON value. Each hand's Result holds that value as Game, the seats still in play and whether the game is over, and the table saves it and passes it to the next Deal without reading it. A player who joins between hands is seated by the rules module from its own starting state. The Games Engine Developer proposed this and the change to Deal on 9 December 2026, since the first sketch gave the state no home and gave the deal's events no way out.
+
+The deterministic shuffle draws its numbers from SHA-256 of the seed and a counter, with unbiased rejection sampling of our own. It does not use math/rand, because the Go library promises nothing about its generators or its IntN giving the same stream on a later release, and replay depends on that stream never changing.
 
 The table and its runner live beside it in the same package. A seat is a person or a model; a model seat is asked through the seam below.
 
