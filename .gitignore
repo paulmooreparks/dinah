@@ -16,3 +16,6 @@
 # The cleanup chats' worktrees (docs/plans/cleanup.md).
 /.worktrees/
 /.diagnostics
+
+# What go build writes at the top of the repository, whatever the program is called.
+/*.exe
