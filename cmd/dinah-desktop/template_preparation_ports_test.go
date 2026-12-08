@@ -39,6 +39,8 @@ func preparationTeamApp(t *testing.T) (*App, *bus.TemplatePreparationView, strin
 // role it is by its title.
 func TestAnUnresolvedRolesSettingsComeFromAProductSource(t *testing.T) {
 	a, _, _ := preparationTeamApp(t)
+	// A product that registers a source is linked into the test, so the case without one removes it first.
+	defer templateprep.SetRoleSettingsSourceForTest(nil)()
 	unresolved := func() *templateprep.TemplateInventoryFinding {
 		view, err := a.InventoryWorkspaceTemplate(templateprep.TemplateInventoryRequest{WorkspaceID: "explicit"})
 		if err != nil || len(view.Teams) != 1 {
@@ -117,6 +119,8 @@ func TestThePreparationRolesPortListsAndSavesRoles(t *testing.T) {
 func TestThePreparationRolesPortSaysWhereARolesSettingsCameFrom(t *testing.T) {
 	a, _, _ := preparationTeamApp(t)
 	ctx := context.Background()
+	// A product that registers a source is linked into the test, so the case without one removes it first.
+	defer templateprep.SetRoleSettingsSourceForTest(nil)()
 	from := func() (string, string) {
 		roles, err := preparationRoles{a}.List(ctx, "explicit")
 		if err != nil || len(roles) != 2 {
