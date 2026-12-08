@@ -258,3 +258,48 @@ func TestForgettingAWorkingChatCancelsItsTurn(t *testing.T) {
 		})
 	}
 }
+
+func TestNotFoundRecognizesDevinSessionNotFoundError(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{
+			name: "acp-resource-not-found",
+			raw:  `{"code":-32002,"message":"Resource not found"}`,
+			want: true,
+		},
+		{
+			name: "devin-session-not-found",
+			raw:  `{"code":-32016,"message":"Session not found","data":{"cognition.ai/errorKind":"session_not_found","cognition.ai/retryable":false}}`,
+			want: true,
+		},
+		{
+			name: "other-32016-error-kind",
+			raw:  `{"code":-32016,"message":"Rate limited","data":{"cognition.ai/errorKind":"rate_limited","cognition.ai/retryable":true}}`,
+			want: false,
+		},
+		{
+			name: "other-32016-without-data",
+			raw:  `{"code":-32016,"message":"Session not found"}`,
+			want: false,
+		},
+		{
+			name: "auth-required",
+			raw:  `{"code":-32000,"message":"Authentication required"}`,
+			want: false,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var err acp.Error
+			if uErr := json.Unmarshal([]byte(tc.raw), &err); uErr != nil {
+				t.Fatalf("unmarshal: %v", uErr)
+			}
+			if got := notFound(&err); got != tc.want {
+				t.Fatalf("notFound(%s) = %v, want %v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}

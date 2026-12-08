@@ -49,8 +49,9 @@ type SessionUpdateHandler interface {
 
 // Error is a JSON-RPC error object.
 type Error struct {
-	Code    int    `json:"code"`
-	Message string `json:"message"`
+	Code    int             `json:"code"`
+	Message string          `json:"message"`
+	Data    json.RawMessage `json:"data,omitempty"`
 }
 
 // Error is the agent's message alone, since the page shows it to the person;
@@ -75,6 +76,26 @@ const (
 func IsAuthRequired(err error) bool {
 	var e *Error
 	return errors.As(err, &e) && e.Code == CodeAuthRequired
+}
+
+// IsResourceNotFound reports whether an agent's answer says that the requested
+// session or resource does not exist. It accepts ACP's CodeResourceNotFound
+// (-32002) and Devin's structured session_not_found error data.
+func IsResourceNotFound(err error) bool {
+	var e *Error
+	if !errors.As(err, &e) {
+		return false
+	}
+	if e.Code == CodeResourceNotFound {
+		return true
+	}
+	if len(e.Data) == 0 {
+		return false
+	}
+	var data struct {
+		ErrorKind string `json:"cognition.ai/errorKind"`
+	}
+	return json.Unmarshal(e.Data, &data) == nil && data.ErrorKind == "session_not_found"
 }
 
 // Logf is where the package notes what is worth a line in the app's log,
