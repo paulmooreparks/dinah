@@ -114,8 +114,8 @@ The team is small and starts in stages (Table 1). Building stays on Claude, and 
 
 | Title | Provider and model | Starts | Why |
 |---|---|---|---|
-| Games Engine Developer | Claude, Fable 5.2 | now | It ports the rules and builds the table; the side-pot and replay work needs the strongest reasoning. |
-| Games Mockup Designer | Claude, Fable 5.2 | now | The mockup is the gate on all UI work and must follow PUDL closely. |
+| Games Engine Developer | Claude, Opus 5.5 | now | It ports the rules and builds the table; the side-pot and replay work needs the strongest reasoning. |
+| Games Mockup Designer | Claude, Opus 5.5 | now | The mockup is the gate on all UI work and must follow PUDL closely. |
 | Games Reviewer | Codex, its default model | at the first landing | It reviews each landing independently of the provider that wrote it. |
 
 *Note.* The AI-seat work is done by the Engine Developer once the seam is agreed; a fourth member is added only if the mockup is approved before the engine is ready for the UI.
