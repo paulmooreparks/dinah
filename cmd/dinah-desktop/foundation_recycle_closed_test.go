@@ -135,6 +135,12 @@ func TestClosedFoundationRecyclePinsQueueAndResumableDisplayNotification(t *test
 		if e != nil || n != 0 {
 			t.Fatal("restore woke retained queue", n, e)
 		}
+		if n, e := b.StoredSessionDeliveries(t.Context(), chat.ID); e != nil || n != 1 {
+			t.Fatal("restore changed or duplicated retained delivery", n, e)
+		}
+		if available, e := b.RecipientAvailable(t.Context(), chat.ID); e != nil || !available {
+			t.Fatal("restored recipient unavailable", available, e)
+		}
 		return nil
 	}); err != nil {
 		t.Fatal(err)

@@ -270,8 +270,29 @@ func TestAnImportedChatWithAModelThatIsNotOffered(t *testing.T) {
 		if info.ID != f.chat.ID {
 			t.Fatal("another chat opened")
 		}
-		if s := f.a.session(f.chat.ID); s == nil || !s.Open() {
+		s := f.a.session(f.chat.ID)
+		if s == nil || !s.Open() {
 			t.Fatal("the chat is not open")
+		}
+		// The new session was given the model the provider names the same, and no other.
+		given := []string{}
+		for _, call := range f.peer.calls.Snapshot() {
+			if p, ok := call.params.(acp.SetConfigOptionParams); ok && call.method == "session/set_config_option" && p.ConfigID == "model" {
+				raw, _ := json.Marshal(p.Value)
+				given = append(given, string(raw))
+			}
+		}
+		if len(given) != 1 || given[0] != `"changed"` {
+			t.Fatalf("the new session was given the models %v, want only \"changed\"", given)
+		}
+		var current string
+		for _, o := range s.Options() {
+			if o.ID == "model" {
+				_ = json.Unmarshal(o.CurrentValue, &current)
+			}
+		}
+		if current != "changed" {
+			t.Fatalf("the chat shows the model %q, want changed", current)
 		}
 	})
 	t.Run("neither", func(t *testing.T) {
@@ -348,4 +369,31 @@ func TestABackgroundOpeningDeliversToAnImportedChatWhoseSettingIsNotOffered(t *t
 	if got := f.savedOptions(t); got["effort"] != "high" {
 		t.Fatalf("the saved choice was not kept: %v", got)
 	}
+}
+
+// Open With for a model that is not offered, with "always", opens the chat with the
+// chosen model and stores the choice as a substitution for the provider, so that
+// the next chat with the same saved model opens with it, and says so.
+func TestOpenWithAlwaysOnAnImportedChatStoresTheSubstitution(t *testing.T) {
+	f := newReopenFixture(t, "codex", "", `{"model":"gone"}`, []acp.ConfigOption{modelOffer()})
+	if _, err := f.a.OpenSessionAt(f.ws, f.chat.ID); err == nil {
+		t.Fatal("the chat opened with a model nobody chose")
+	}
+	if _, err := f.a.OpenSessionWith(f.ws, f.chat.ID, "model", json.RawMessage(`"changed"`), true); err != nil {
+		t.Fatalf("Open With did not open the chat: %v", err)
+	}
+	f.a.mu.Lock()
+	stored := append([]OptionSubstitution(nil), f.a.settings.OptionSubstitutions["codex"]...)
+	f.a.mu.Unlock()
+	if len(stored) != 1 || string(stored[0].From) != `"gone"` || string(stored[0].To) != `"changed"` || stored[0].Option != "model" {
+		t.Fatalf("the choice was not stored as a substitution: %+v", stored)
+	}
+	// A second imported chat with the same saved model now opens with the substitute, and says so.
+	g := newReopenFixture(t, "codex", "", `{"model":"gone"}`, []acp.ConfigOption{modelOffer()})
+	g.a.settings.OptionSubstitutions = OptionSubstitutions{"codex": stored}
+	info, err := g.a.OpenSessionAt(g.ws, g.chat.ID)
+	if err != nil {
+		t.Fatalf("the stored substitution was not used: %v", err)
+	}
+	requireNote(t, info.Notes, "Changed")
 }

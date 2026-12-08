@@ -187,3 +187,23 @@ func TestFoundationReopenCapturesTheNextTurn(t *testing.T) {
 		t.Fatalf("captured next request %d times, want 1", captured)
 	}
 }
+
+func TestFoundationReopenWithNullSavedOptions(t *testing.T) {
+	a, source, peer := foundationSwitchApplicationFixture(t)
+	if err := a.foundation.SetSessionOptions(t.Context(), source.ID(), source.ProviderSessionID(), "", json.RawMessage("null")); err != nil {
+		t.Fatal(err)
+	}
+	a.runtime.PutProviderLocked("codex", newTestProvider(peer, acp.InitializeResult{AgentCapabilities: acp.AgentCapabilities{LoadSession: true}}))
+	a.runtime.RemoveConversationLocked(source.ID())
+	if _, err := a.OpenSessionAt(source.Cwd(), source.ID()); err != nil {
+		t.Fatal(err)
+	}
+	attached, err := a.foundation.Session(t.Context(), source.ProviderSessionID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var options map[string]json.RawMessage
+	if err = json.Unmarshal(attached.Options, &options); err != nil || len(options) == 0 {
+		t.Fatalf("reopen saved options %s: %v", attached.Options, err)
+	}
+}
