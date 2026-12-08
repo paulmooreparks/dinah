@@ -63,7 +63,11 @@ func (a *App) copyToLead(id, text string, attachments int) {
 	if lead == nil || lead.Group == "" {
 		return
 	}
-	member := a.sessionTitle(id, "")
+	// The member is named by the name its chat has, which the chat store keeps; the judged title is only a fallback.
+	a.mu.Lock()
+	stored := a.chatTitleLocked(id)
+	a.mu.Unlock()
+	member := a.sessionTitle(id, stored)
 	if member == "" {
 		member = "a chat that reports to you"
 	}

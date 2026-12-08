@@ -110,3 +110,97 @@ func TestThePreparationRolesPortListsAndSavesRoles(t *testing.T) {
 		t.Fatalf("saved remit %q %v", saved, err)
 	}
 }
+
+// The Roles port marks where each role's settings came from: the lead's from
+// its own chat, the member's from the product's source, and none when they
+// were not resolved.
+func TestThePreparationRolesPortSaysWhereARolesSettingsCameFrom(t *testing.T) {
+	a, _, _ := preparationTeamApp(t)
+	ctx := context.Background()
+	from := func() (string, string) {
+		roles, err := preparationRoles{a}.List(ctx, "explicit")
+		if err != nil || len(roles) != 2 {
+			t.Fatalf("roles: %+v %v", roles, err)
+		}
+		return roles[0].SettingsFrom, roles[1].SettingsFrom
+	}
+	if lead, member := from(); lead != templateprep.SettingsFromChat || member != "" {
+		t.Fatalf("without a source the settings came from %q and %q", lead, member)
+	}
+	restore := templateprep.SetRoleSettingsSourceForTest(func(q templateprep.RoleSettingsQuery) (templateprep.RoleSettings, bool) {
+		if q.Lead == nil {
+			return templateprep.RoleSettings{}, false
+		}
+		return *q.Lead, true
+	})
+	defer restore()
+	if lead, member := from(); lead != templateprep.SettingsFromChat || member != templateprep.SettingsFromSource {
+		t.Fatalf("with a source the settings came from %q and %q", lead, member)
+	}
+}
+
+// The Roles port gives a role's evidence: the brief its lead started it with,
+// and what it then said to its team, within the byte limit.
+func TestThePreparationRolesPortGivesARolesEvidence(t *testing.T) {
+	a, _, root := preparationTeamApp(t)
+	ctx := context.Background()
+	err := a.busHost().With(func(b *bus.Bus) error {
+		lead, err := b.RegisterSession(ctx, "private-lead", root, "Invented lead")
+		if err != nil {
+			return err
+		}
+		member, err := b.RegisterSession(ctx, "private-member", root, "Invented member")
+		if err != nil {
+			return err
+		}
+		group, err := b.SetLeadWithRemit(ctx, member.ID, lead.ID, "Stored member remit")
+		if err != nil {
+			return err
+		}
+		send := func(from bus.Session, text string, mentions ...string) error {
+			_, err := b.SendMentioning(ctx, bus.Sender{Session: &from}, "#"+group, text, nil, 0, mentions)
+			return err
+		}
+		if err := send(member, "Said before the brief."); err != nil {
+			return err
+		}
+		if err := b.TeamStartLine(ctx, lead.ID, group, "Invented member: Count the invented crates."); err != nil {
+			return err
+		}
+		for _, step := range []func() error{
+			func() error { return send(lead, "Count the invented crates.\nAll of them.", member.ID) },
+			func() error { return send(member, "There are twelve invented crates.") },
+			func() error { return send(member, "Two are empty.") },
+		} {
+			if err := step(); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	roles, err := preparationRoles{a}.List(ctx, "explicit")
+	if err != nil || len(roles) != 2 {
+		t.Fatalf("roles: %+v %v", roles, err)
+	}
+	brief, said, err := preparationRoles{a}.Evidence(ctx, "explicit", roles[1].ID, 6000)
+	if err != nil || brief != "Count the invented crates.\nAll of them." || len(said) != 2 || said[0] != "There are twelve invented crates." || said[1] != "Two are empty." {
+		t.Fatalf("the member's evidence: %q %q %v", brief, said, err)
+	}
+	if _, said, err = (preparationRoles{a}).Evidence(ctx, "explicit", roles[1].ID, len("Two are empty.")); err != nil || len(said) != 1 || said[0] != "Two are empty." {
+		t.Fatalf("within the limit: %q %v", said, err)
+	}
+	if brief, _, err = (preparationRoles{a}).Evidence(ctx, "explicit", roles[0].ID, 6000); err != nil || brief != "" {
+		t.Fatalf("the lead has a brief %q %v", brief, err)
+	}
+	for _, bad := range []struct {
+		role  string
+		limit int
+	}{{"no-such-role", 6000}, {roles[1].ID, 0}, {roles[1].ID, 1 << 20}} {
+		if _, _, err := (preparationRoles{a}).Evidence(ctx, "explicit", bad.role, bad.limit); err == nil {
+			t.Fatalf("evidence was given for %+v", bad)
+		}
+	}
+}

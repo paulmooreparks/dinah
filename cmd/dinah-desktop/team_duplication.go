@@ -237,11 +237,23 @@ func (a *App) memberRemit(ctx context.Context, b *bus.Bus, m bus.TeamMember) (re
 	if strings.TrimSpace(m.Remit) != "" {
 		return m.Remit, "kept"
 	}
-	brief, line, ok, err := b.StartBrief(ctx, m.Lead, m.Session)
-	if err != nil || !ok || !strings.HasSuffix(line, ": "+firstLine(brief.Text)) {
+	brief, ok := startBrief(ctx, b, m.Lead, m.Session)
+	if !ok {
 		return "", ""
 	}
 	return brief.Text, "start brief"
+}
+
+// startBrief is the brief a lead posted when it started a member: the lead's
+// first message mentioning the member, right after the line saying the lead
+// started a member, which ends with the brief's first line. It is false for a
+// member made some other way.
+func startBrief(ctx context.Context, b *bus.Bus, lead, member string) (bus.Assignment, bool) {
+	brief, line, ok, err := b.StartBrief(ctx, lead, member)
+	if err != nil || !ok || !strings.HasSuffix(line, ": "+firstLine(brief.Text)) {
+		return bus.Assignment{}, false
+	}
+	return brief, true
 }
 
 // teamStartRequest is what starting a member asks for. Lead is the chat to start it under, the caller when it is

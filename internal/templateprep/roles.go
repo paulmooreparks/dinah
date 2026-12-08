@@ -11,7 +11,17 @@ type PreparationRole struct {
 	Lead    string   `json:"lead,omitempty"`
 	Directs []string `json:"directs,omitempty"`
 	Remit   string   `json:"remit,omitempty"`
+	// SettingsFrom says where the role's settings came from: SettingsFromChat,
+	// SettingsFromSource, or empty when they were not resolved.
+	SettingsFrom string `json:"settingsFrom,omitempty"`
 }
+
+const (
+	// SettingsFromChat marks settings read from the role's own chat.
+	SettingsFromChat = "chat"
+	// SettingsFromSource marks settings a registered RoleSettingsSource gave.
+	SettingsFromSource = "source"
+)
 
 // RoleSettings are a role's program, model and other settings.
 type RoleSettings struct {

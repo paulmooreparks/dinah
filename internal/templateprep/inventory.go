@@ -26,6 +26,9 @@ type TeamCandidate struct {
 	Key, Title string
 	Team       workspaces.TemplateTeam
 	Findings   []TemplateInventoryFinding
+	// SettingsFrom says, by role item ID, where each resolved role's settings
+	// came from (SettingsFromChat or SettingsFromSource).
+	SettingsFrom map[string]string
 }
 
 // Observation comes only from trusted composition. Mapping and candidate keys
