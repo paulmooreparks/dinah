@@ -44,10 +44,10 @@ Paul ruled on 9 December 2026 that the games are an extension, the first to use 
 
 The consequences are these.
 
-- The engine, the rules modules and the extension's backend live in a repository of their own, `dinah-games`, as a Go module that builds against the public SDK and without Studio's source. Its engine packages use no operating-system service directly, so the backend can later move to the WASM guest that `docs/design/extension-isolation.md` recommends without rewriting the game logic.
-- The table's page and the Games list are the extension's views, drawn in its sandboxed frame with the host's PUDL assets, like the Git extension's windows.
+- Each game is an extension of its own (Paul, 9 December 2026), so Hold 'Em, Spades and Bridge install, update, disable and remove separately. They share the table engine as a Go library.
+- The engine and every game live in one public repository, `github.com/paulmooreparks/dinah-games`, which Paul wants as the showcase for Dinah extensions. It builds against the public SDK and without Studio's source, under the Apache 2.0 licence as the SDK and the Git extension are. Its engine packages use no operating-system service directly, so a backend can later move to the WASM guest that `docs/design/extension-isolation.md` recommends without rewriting the game logic.
+- A game's windows are its extension's views, drawn in its sandboxed frame with the host's PUDL assets, like the Git extension's windows. Each game's own window lists its tables and opens a new one, so no extension has to own a Games list that spans the others.
 - The table window drives play. A host callback is valid only during the action that received it, so the backend cannot ask a model on its own; the window calls an `advance` action for each model move and a `move` action for the person's, and each action saves the table before it returns. Closing the window cancels its pending action and stops the calls, which is Paul's rule that a closed window pauses the table. Because every move is saved, the table resumes where it stopped, mid-hand if need be, when the window opens again.
-- One Games extension holds every game for now, with a rules module per game inside it. Whether later games become extensions of their own is an open question below.
 
 ### G9. Dinah gives extensions three new host services
 
@@ -62,6 +62,18 @@ The extension needs two things the contract does not yet offer: asking a model a
 `host.ask` is the window's side of the player port the Dinah Team Lead built on 9 December 2026 (`internal/players`, commit c995c364): every tool refused, nothing reaching a chat, a transcript, the judge store or the person, two calls at once per provider apart from the judges. The installation screen says that an extension with `models.ask` spends the person's provider usage. The permission names and shapes are proposals for the owner of the SDK to settle. A host built before them refuses a package that asks for them, as the contract already says for new members.
 
 The action that asks a model must be allowed to run for a seat's whole clock, 120 seconds unless the table says otherwise, and the host service work confirms the action deadline allows it.
+
+### G10. Games are found in the launcher under Games, and an open game adds its own menu
+
+Dinah's rules for menus (`docs/design/menus.md`) put what opens a window in the launcher and keep commands in the bar, so a game is an entry in the launcher and the bar gains no Games menu. The launcher's categories are fixed in Dinah today, and an extension's views all land under Tools. An optional view member, `category`, lets a view say which launcher category it belongs in, from a list Dinah owns: Games is added to that list, and Tools remains the category of a view that gives none. A category Dinah does not know is refused when the package is installed, as unknown members already are, and the launcher hides Games while nothing is in it, as it hides Tools. Once a table is open, its window adds its own menu, Table, with Pause, End Game and Add a Player, as other windows add theirs; the site's table had the same menu.
+
+### G11. A pack installs several extensions together
+
+A publisher may bundle several extensions as a pack, such as a collection of card games. A pack is an archive holding the members' own signed packages and a small pack manifest, signed with the same publisher key, that gives the pack's name and its members. Installing it shows one consent screen listing every member and every permission they ask for, and then installs each member as an ordinary extension, which the person can still disable or remove alone. Settings shows the members under the pack's name; the launcher shows each game by its own name. The pack format is additive to contract 1 and changes nothing about a single extension, so it is built when the second game exists and not before.
+
+### G12. Dinah warns before an extension first spends the person's model usage
+
+Paul sees Dinah as a kind of operating system for AI: an application on a computer uses the computer's power, and an extension that asks models uses the person's tokens. That should be obvious and often is not. So the installation screen says that an extension with `models.ask` spends provider usage, and the first time such an extension asks a model in a run of Dinah, a toast says which extension is about to spend usage and on which providers, with a "Don't show this again" choice that Dinah remembers per extension. This is new UI and is mocked up before it is built.
 
 ## Interface
 
@@ -148,13 +160,13 @@ The engine and the mockup proceed in parallel, the host services are built by th
 | 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported | Engine Developer | 90 minutes | done in about 25 minutes, 19 tests green |
 | 1a. Move the engine from Studio into the new `dinah-games` module | Engine Developer | 15 minutes | tests green there |
 | 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving through the data port, the optional usage cap, the `advance` and `move` actions; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first review |
-| 3. Games list and table mockup in PUDL, clickable, as extension windows, maximised and at the floating window size | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
-| 4. Host services `host.models`, `host.ask` and `host.data` in the SDK and in Dinah | Dinah side, placed by the Director | set by the Director | landing in Dinah and an SDK release |
+| 3. Mockup in PUDL, clickable, maximised and at the floating window size: the Hold 'Em window with its tables and a new table, the table with its Table menu, the launcher's Games category, and the usage toast with "Don't show this again" | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
+| 4. Host services `host.models`, `host.ask` and `host.data`, the view member `category` with Games, and the usage toast, in the SDK and in Dinah | Dinah side, placed by the Director | set by the Director | landing in Dinah and an SDK release |
 | 5. Model seats: request, bio, talk, retry, fallback, usage, against a stand-in host | Engine Developer | 90 minutes | second review |
-| 6. The extension's views built to the approved mockup, signed and installed in Paul's Dinah | Engine Developer and Mockup Designer | 2 hours | Paul plays |
-| 7. Spades, then Bridge, as rules modules | Engine Developer | 90 minutes each | a release each |
+| 6. The Hold 'Em extension's views built to the approved mockup, signed and installed in Paul's Dinah | Engine Developer and Mockup Designer | 2 hours | Paul plays |
+| 7. Spades, then Bridge, each an extension of its own; the pack format once Spades exists | Engine Developer, and the Dinah side for packs | 90 minutes each | a release each |
 
-*Note.* The Director set these boxes on 9 December 2026. A box that runs out is reported with what is left and why. Each landing has a test that fails before it and runs only the suites it touches. Dinah's own changes go through one hosted gate by way of the Integrator and are handed over from a clean clone of the exact commit. The `dinah-games` repository has no remote yet, and nothing of it is pushed until Paul decides where it lives.
+*Note.* The Director set these boxes on 9 December 2026. A box that runs out is reported with what is left and why. Each landing has a test that fails before it and runs only the suites it touches. Dinah's own changes go through one hosted gate by way of the Integrator and are handed over from a clean clone of the exact commit. The `dinah-games` repository is pushed to its public GitHub home by the Integrator after the first review, with the forbidden-terms guard run on it first, since everything in it is public.
 
 ## Questions decided
 
@@ -162,8 +174,7 @@ The engine and the mockup proceed in parallel, the host services are built by th
 2. (Q35) Should an AI-only table pause when no window shows it? Paul decided that closing the table's window pauses the table, with no test of visibility and no waiting period. Under G8 the pause is immediate, and the table resumes from its last saved move.
 3. Should game play count against a provider's shared allowance? The Director decided on 9 December 2026 that it counts in the usage readouts and never blocks a call.
 4. Should the games ship in products built on Dinah? Paul decided on 9 December 2026 that they are an extension that such products do not ship by default, and that nothing should stop a person installing it.
+5. Should every game be inside one Games extension? Paul decided on 9 December 2026 that each game is an extension of its own and that several may be bundled as a pack (G11).
+6. Should the `dinah-games` repository be private or public? Paul decided on 9 December 2026 that it is public, as the showcase for Dinah extensions.
+7. Should the bar have a Games menu? My answer, under Dinah's menu rules, is no: games are in the launcher under Games, and an open table adds its own Table menu (G10).
 
-## Open questions
-
-1. Should every game stay inside one Games extension, or should each game become an extension of its own? I recommend one Games extension for now. A game of its own needs Dinah to gather several extensions into one Games list, which is new host contract, and splitting later changes only how the games are packaged.
-2. Should the `dinah-games` repository be private or public on GitHub? I recommend private until the first playable release, as pudl-poker is, and public afterwards beside the SDK and the Git extension.
