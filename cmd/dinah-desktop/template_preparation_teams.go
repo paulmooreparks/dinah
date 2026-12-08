@@ -45,7 +45,7 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 	roleCount, groupCount, projectionBytes := 0, 0, 0
 	var projectionErr error
 	for _, root := range roots {
-		candidate := templateprep.TeamCandidate{Key: root, Title: sessions[root].Title}
+		candidate := templateprep.TeamCandidate{Key: root, Title: sessions[root].Title, SettingsFrom: map[string]string{}}
 		roles := map[string]string{}
 		settled := map[string]templateprep.RoleSettings{}
 		seen := map[string]bool{}
@@ -82,7 +82,9 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 				finding("missing_stored_remit", "Team \""+candidate.Title+"\" has a role without a stored remit and cannot be selected.")
 			}
 			provider, model, options, resolved := a.preparationRoleSettings(id)
-			if !resolved {
+			if resolved {
+				candidate.SettingsFrom[portable] = templateprep.SettingsFromChat
+			} else {
 				// A product may supply a role's settings that the window could
 				// not resolve, given its lead's when they were resolved.
 				query := templateprep.RoleSettingsQuery{RoleID: portable, Title: row.Title}
@@ -91,6 +93,7 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 				}
 				if supplied, ok := templateprep.UnresolvedRoleSettings(query); ok && supplied.Provider != "" {
 					provider, model, options, resolved = supplied.Provider, supplied.Model, supplied.Options, true
+					candidate.SettingsFrom[portable] = templateprep.SettingsFromSource
 				}
 			}
 			if resolved {

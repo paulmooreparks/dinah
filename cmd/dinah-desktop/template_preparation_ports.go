@@ -107,7 +107,7 @@ func (p preparationRoles) List(ctx context.Context, workspaceID string) ([]templ
 				continue
 			}
 			sort.Strings(directs[role.ID])
-			out = append(out, templateprep.PreparationRole{ID: role.ID, Title: role.Title, Lead: role.Lead, Directs: directs[role.ID], Remit: role.Remit})
+			out = append(out, templateprep.PreparationRole{ID: role.ID, Title: role.Title, Lead: role.Lead, Directs: directs[role.ID], Remit: role.Remit, SettingsFrom: team.SettingsFrom[role.ID]})
 		}
 	}
 	return out, nil
@@ -127,6 +127,47 @@ func (p preparationRoles) SaveRemit(ctx context.Context, workspaceID, roleID, re
 		return &workspaceops.Problem{Code: "unknown_role", Reason: "The role is not in a team of this workspace."}
 	}
 	return p.a.busHost().With(func(b *bus.Bus) error { return b.SetRoleRemit(ctx, chat, chat, text) })
+}
+
+// preparationEvidenceLimit is the most bytes of what a role said that Evidence
+// returns.
+const preparationEvidenceLimit = 64 << 10
+
+// Evidence is what a role has been told and has said: the brief its lead
+// posted when it started it, empty when it has none, and what it then said to
+// its team, oldest first, the newest messages that fit maxBytes.
+func (p preparationRoles) Evidence(ctx context.Context, workspaceID, roleID string, maxBytes int) (string, []string, error) {
+	if maxBytes < 1 || maxBytes > preparationEvidenceLimit {
+		return "", nil, errors.New("a role's evidence is limited to between 1 and 65536 bytes")
+	}
+	record, metadata, err := p.a.preparationWorkspace(ctx, workspaceID)
+	if err != nil {
+		return "", nil, err
+	}
+	chat, ok := p.a.preparationRoleBusIDs(record, metadata)[roleID]
+	if !ok {
+		return "", nil, &workspaceops.Problem{Code: "unknown_role", Reason: "The role is not in a team of this workspace."}
+	}
+	var brief string
+	var said []string
+	err = p.a.busHost().With(func(b *bus.Bus) error {
+		lead, _, err := b.LeadOf(ctx, chat)
+		if err != nil {
+			return err
+		}
+		var after int64
+		if lead != "" {
+			if start, ok := startBrief(ctx, b, lead, chat); ok {
+				brief, after = start.Text, start.Message
+			}
+		}
+		said, err = b.RoleSaid(ctx, chat, after, maxBytes)
+		return err
+	})
+	if err != nil {
+		return "", nil, err
+	}
+	return brief, said, nil
 }
 
 func (p preparationJudge) For(_ context.Context, kind string) (*judge.Judges, bool, error) {

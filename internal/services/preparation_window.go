@@ -24,9 +24,15 @@ type PreparationPorts struct {
 
 // PreparationRoles reads the roles of a workspace's teams and saves a role's
 // description (its remit). Role IDs are the inventory's role item IDs.
+//
+// Evidence is what a role was told and has said, for drafting its
+// description: the brief its lead posted when it started it, empty when there
+// is none, and the messages it then sent to its team, oldest first, the newest
+// that fit maxBytes (at most 65536).
 type PreparationRoles interface {
 	List(ctx context.Context, workspaceID string) ([]templateprep.PreparationRole, error)
 	SaveRemit(ctx context.Context, workspaceID, roleID, remit string) error
+	Evidence(ctx context.Context, workspaceID, roleID string, maxBytes int) (brief string, said []string, err error)
 }
 
 // PreparationJudge gives the judge set the person chose for a declared kind,
