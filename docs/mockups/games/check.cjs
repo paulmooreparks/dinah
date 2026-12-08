@@ -48,6 +48,7 @@ async function geometry(p) {
     const centre = Array.from(document.querySelectorAll('.pk-pot, .pk-board')).filter(e => e.textContent.trim() || e.children.length);
     document.querySelectorAll('.pk-bet').forEach(b => centre.forEach(c => { if (meet(R(b), R(c))) faults.push('bet over the ' + c.className + ' ' + JSON.stringify([R(b), R(c)].map(r => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)])) + ' ' + b.className + ' ' + b.style.left + ',' + b.style.top); }));
     if (controls && !controls.hidden) plates.forEach(pl => { if (meet(R(controls), R(pl))) faults.push('moves cover the plate of ' + pl.querySelector('.pk-name-text').textContent); });
+    document.querySelectorAll('.sp-trick .pk-card').forEach(c => plates.forEach(pl => { if (meet(R(c), R(pl))) faults.push('trick card on the plate of ' + pl.querySelector('.pk-name-text').textContent); }));
     plates.forEach((a, i) => plates.slice(i + 1).forEach(b => { if (meet(R(a), R(b))) faults.push('plates touch: ' + a.querySelector('.pk-name-text').textContent + ' and ' + b.querySelector('.pk-name-text').textContent); }));
     plates.forEach(pl => { const b = pl.querySelector('.pk-info'), t = pl.querySelector('.pk-name-text'); if (b && t && meet(R(b), R(t))) faults.push('info button touches the name ' + t.textContent); });
     const area = R(document.querySelector('.pk-felt-wrap'));
@@ -121,6 +122,12 @@ async function spadesStates(p, tag, theme, ok) {
   await p.locator('.gm-toolbar [data-cmd="play"]').click();
   await p.waitForTimeout(2500);
   g = await geometry(p); ok(tag + ' Spades model table: nothing overlaps or is cut short', !g.length, g);
+  await p.locator('.gm-toolbar [data-cmd="reveal"]').click();
+  ok(tag + ' Spades Show Every Hand shows four hands', await p.locator('.sp-reveal-row').count() === 4);
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: path.join(out, 'sp-every-hand-' + tag + '.png') });
+  g = await geometry(p); ok(tag + ' Spades every hand shown: nothing overlaps or is cut short', !g.length, g);
+  await p.screenshot({ path: path.join(out, 'sp-every-hand-' + tag + '.png') });
   ok(tag + ' Spades model table fits', await fits());
   await p.screenshot({ path: path.join(out, 'sp-watched-' + tag + '.png') });
   await p.locator('#gm-close').click();

@@ -196,6 +196,12 @@
     o = o || {};
     return '<button type="button" class="btn btn-sm' + (o.primary ? ' btn-primary' : '') + '" data-cmd="' + cmd + '"' + (o.disabled ? ' disabled' : '') + ' title="' + esc(o.title || words) + '" aria-label="' + esc(words) + '">' + glyph(g) + '<span class="toolbar-words">' + esc(words) + '</span></button>';
   }
+  /* Show Every Hand, as in Hold 'Em: off and explained while a person is seated. */
+  function revealButton(t) {
+    var person = t.seats.some(function (s) { return s.kind === 'person'; });
+    var why = person ? "You are seated, so no seat's cards are shown" : 'Show Every Hand';
+    return '<button type="button" class="btn btn-sm" data-cmd="reveal" aria-pressed="' + !!t.reveal + '"' + (person ? ' disabled' : '') + ' title="' + esc(why) + '" aria-label="Show Every Hand">' + glyph('eye') + '<span class="toolbar-words">Show Every Hand</span></button>';
+  }
   function drawToolbar() {
     var html;
     if (route.view === 'home') html = '<div class="toolbar-group gm-end" role="group" aria-label="Tables">' + tb('new', 'New Table', 'plus', { primary: true }) + '</div>';
@@ -205,7 +211,7 @@
       html = '<div class="toolbar-group" role="group" aria-label="Go">' + tb('home', 'Tables', 'back') + '</div>' +
         '<span class="gm-state" data-tone="' + st[1] + '" title="' + st[0] + '">' + glyph(st[2]) + '<span class="gm-state-word">' + st[0] + '</span></span><span class="gm-meta" data-role="meta"></span>' +
         (t.status === 'finished' ? '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('delete', 'Delete', 'bin') + '</div>'
-          : '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('settings', 'Settings', 'gear') + tb('end', t.ending ? 'Keep Playing' : 'End Game', t.ending ? 'triangle' : 'flag') +
+          : '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + revealButton(t) + tb('settings', 'Settings', 'gear') + tb('end', t.ending ? 'Keep Playing' : 'End Game', t.ending ? 'triangle' : 'flag') +
             tb('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play', { primary: !playing, disabled: t.pausing || t.ending, title: t.ending ? 'The game ends after this hand' : t.pausing ? 'Pausing after this hand' : null }) + '</div>');
     }
     if (html !== lastToolbar) { $('gm-toolbar').innerHTML = html; lastToolbar = html; }
@@ -301,7 +307,7 @@
     $('gm-view').innerHTML =
       '<div class="pk-main sp-main">' +
         '<div class="pk-felt-wrap sp-wrap"><button type="button" class="icon-btn gm-side-toggle" data-cmd="side" aria-label="Moves, Hands and Players" title="Moves, Hands and Players" aria-pressed="false">' + glyph('list') + '</button>' +
-          '<div class="sp-score" data-role="score"></div>' +
+          '<div class="sp-score" data-role="score"></div><div class="sp-reveal" data-role="reveal" hidden></div>' +
           '<div class="sp-felt" data-role="felt"><div class="sp-center" data-role="center"></div></div>' +
           '<div class="sp-hand" data-role="hand"></div>' +
         '</div>' +
@@ -343,7 +349,7 @@
           '<div class="pk-state">' + (state || '&nbsp;') + '</div></div>';
       felt.appendChild(el);
     });
-    drawScore(t); drawCenter(t, base, spots); drawHand(t, me ? base : -1);
+    drawScore(t); drawReveal(t, !!me); drawCenter(t, base, spots); fitTrick(felt); drawHand(t, me ? base : -1);
     gmHost.placeTalk(felt.parentElement);
     drawLog(t); drawHistory(t); drawPlayers(t);
   }
@@ -388,6 +394,32 @@
     }
     el.innerHTML = '<div class="sp-trick" aria-label="The trick">' + slots + '</div>';
   }
+  /* The trick takes the free middle of the felt: if its cards would touch a
+     plate it is drawn smaller, by a scale that depends only on the layout,
+     so it does not change as cards are played. */
+  function fitTrick(felt) {
+    var trick = felt.querySelector('.sp-trick'); if (!trick) return;
+    var plates = Array.prototype.map.call(felt.querySelectorAll('.pk-plate'), function (p) { return p.getBoundingClientRect(); });
+    function meet(a, b) { return a.left < b.right + 4 && b.left < a.right + 4 && a.top < b.bottom + 4 && b.top < a.bottom + 4; }
+    for (var k = 1; k >= 0.45; k -= 0.05) {
+      trick.style.setProperty('--tscale', k.toFixed(2));
+      var cards = Array.prototype.map.call(trick.querySelectorAll('.pk-card'), function (c) { return c.getBoundingClientRect(); });
+      if (!cards.some(function (c) { return plates.some(function (p) { return meet(c, p); }); })) return;
+    }
+  }
+  /* Show Every Hand, on a table with nobody seated: each seat's hand under
+     the score, and each move's reasoning in Moves. */
+  function drawReveal(t, person) {
+    var el = q('reveal'), on = !!t.reveal && !person && t.hand && t.status !== 'finished';
+    el.hidden = !on; if (!on) { el.innerHTML = ''; return; }
+    el.innerHTML = t.seats.map(function (s, i) {
+      var bySuit = 'shcd'.split('').map(function (u) {
+        var c = t.hand.cards[i].filter(function (x) { return suitOf(x) === u; }).map(function (x) { return x.charAt(0) === 'T' ? '10' : x.charAt(0); });
+        return c.length ? '<span class="sp-suit-run' + (u === 'h' || u === 'd' ? ' pk-red-text' : '') + '">' + SUIT[u][0] + ' ' + c.join(' ') + '</span>' : '';
+      }).join('');
+      return '<div class="sp-reveal-row"><span class="sp-reveal-name">' + sideMark(i) + ' ' + esc(s.name) + '</span>' + bySuit + '</div>';
+    }).join('');
+  }
   /* The person's own hand along the bottom; on their turn only the legal
      cards can be pressed, and the others are greyed. */
   function drawHand(t, me) {
@@ -408,7 +440,8 @@
     h.log.forEach(function (a) {
       var n = esc(t.seats[a.seat].name);
       html += '<li class="pk-log-move"><span class="pk-log-what">' + (a.kind === 'bid' ? n + ' bids ' + bidWords(a.bid) : a.kind === 'play' ? n + ' plays ' + words(a.card) : n + ' wins the trick') + '</span>' +
-        (a.seconds != null ? '<span class="pk-log-time">' + a.seconds + 's</span>' : '') + (a.say ? '<q class="pk-log-say">' + esc(a.say) + '</q>' : '') + '</li>';
+        (a.seconds != null ? '<span class="pk-log-time">' + a.seconds + 's</span>' : '') + (a.say ? '<q class="pk-log-say">' + esc(a.say) + '</q>' : '') +
+        (t.reveal && a.kind !== 'wins' && !t.seats.some(function (x) { return x.kind === 'person'; }) ? '<details class="pk-reason"><summary>Reasoning</summary><p>' + (a.kind === 'bid' ? 'Counted the sure tricks and one likely one.' : 'Follow suit low; keep the high card for later.') + '</p></details>' : '') + '</li>';
     });
     var box = log.parentElement, stick = box.scrollHeight - box.scrollTop - box.clientHeight < 40;
     log.innerHTML = html; if (stick) box.scrollTop = box.scrollHeight;
@@ -496,6 +529,7 @@
       case 'side': { var on = !$('gm-window').classList.contains('show-side'); $('gm-window').classList.toggle('show-side', on); el.setAttribute('aria-pressed', String(on)); break; }
       case 'play': if (t.status === 'playing') t.pausing = true; else { t.status = 'playing'; t.pausing = false; step(t); } draw(); break;
       case 'end': t.ending = !t.ending; if (t.ending && t.status === 'paused') finish(t); draw(); break;
+      case 'reveal': t.reveal = !t.reveal; draw(); break;
       case 'settings': $('gm-settings-body').innerHTML = settingsFields(t, 'gm-set'); $('gm-settings').showModal(); break;
       case 'delete': confirmDelete(t.id); break;
     }

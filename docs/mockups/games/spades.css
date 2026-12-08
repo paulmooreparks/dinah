@@ -37,8 +37,15 @@
 .pk-sub .sp-side { margin-inline-end: 3px; height: .8rem; min-width: 1.3rem; padding: 0 2px; font-size: 8px; line-height: .8rem; vertical-align: 1px; }
 
 .sp-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
-.sp-trick { display: grid; grid-template-columns: repeat(3, var(--tcard-w)); grid-template-rows: repeat(3, var(--tcard-h)); gap: 4px; }
-.sp-trick .pk-card { width: var(--tcard-w); height: var(--tcard-h); }
+.sp-trick { --tscale: 1; display: grid; grid-template-columns: repeat(3, calc(var(--tcard-w) * var(--tscale))); grid-template-rows: repeat(3, calc(var(--tcard-h) * var(--tscale))); gap: calc(4px * var(--tscale)); }
+.sp-trick .pk-card { width: calc(var(--tcard-w) * var(--tscale)); height: calc(var(--tcard-h) * var(--tscale)); }
+.sp-trick .pk-rank, .sp-trick .pk-suit { font-size: calc(1rem * var(--tscale)); }
+/* Every hand, on a table with nobody seated. */
+.sp-reveal { flex: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(21rem, 1fr)); gap: 2px 16px; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.sp-reveal[hidden] { display: none; }
+.sp-reveal-row { display: flex; flex-wrap: wrap; gap: 2px 10px; align-items: center; }
+.sp-reveal-name { min-width: 8rem; font-weight: 600; white-space: nowrap; }
+.pk-red-text { color: var(--pk-card-red); }
 .sp-slot-top { grid-area: 1 / 2; }
 .sp-slot-left { grid-area: 2 / 1; }
 .sp-slot-right { grid-area: 2 / 3; }
@@ -71,6 +78,8 @@
 }
 @container (max-width: 600px) {
   .sp-main { --hcard-w: 1.9rem; --hcard-h: 2.7rem; }
+  .sp-reveal-name { min-width: 0; }
+  .sp-reveal-row { gap: 0 6px; }
   .sp-names { display: none; }
   .sp-cards { gap: 0; }
   .sp-card-btn + .sp-card-btn { margin-inline-start: -12px; }
