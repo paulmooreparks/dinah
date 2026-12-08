@@ -60,6 +60,9 @@ type TemplateInventoryFile struct {
 
 type TemplateInventoryFinding struct {
 	ItemID string `json:"itemId,omitempty"`
+	// Title is the stored title of the role a finding is about, so a page can
+	// say which role it means; it is empty for other findings.
+	Title  string `json:"title,omitempty"`
 	Code   string `json:"code"`
 	Reason string `json:"reason"`
 }

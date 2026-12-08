@@ -47,6 +47,7 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 	for _, root := range roots {
 		candidate := templateprep.TeamCandidate{Key: root, Title: sessions[root].Title}
 		roles := map[string]string{}
+		settled := map[string]templateprep.RoleSettings{}
 		seen := map[string]bool{}
 		var visit func(string, string)
 		visit = func(id, parent string) {
@@ -60,7 +61,7 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 			}
 			portable := a.preparationItemID("role", record.ID+"\x00"+root+"\x00"+id)
 			finding := func(code, reason string) {
-				candidate.Findings = append(candidate.Findings, templateprep.TemplateInventoryFinding{ItemID: portable, Code: code, Reason: reason})
+				candidate.Findings = append(candidate.Findings, templateprep.TemplateInventoryFinding{ItemID: portable, Title: strings.TrimSpace(sessions[id].Title), Code: code, Reason: reason})
 			}
 			if seen[id] {
 				finding("invalid_team_graph", "The team's stored hierarchy contains a repeated role or cycle.")
@@ -81,6 +82,20 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 				finding("missing_stored_remit", "Team \""+candidate.Title+"\" has a role without a stored remit and cannot be selected.")
 			}
 			provider, model, options, resolved := a.preparationRoleSettings(id)
+			if !resolved {
+				// A product may supply a role's settings that the window could
+				// not resolve, given its lead's when they were resolved.
+				query := templateprep.RoleSettingsQuery{RoleID: portable, Title: row.Title}
+				if lead, ok := settled[parent]; ok {
+					query.Lead = &lead
+				}
+				if supplied, ok := templateprep.UnresolvedRoleSettings(query); ok && supplied.Provider != "" {
+					provider, model, options, resolved = supplied.Provider, supplied.Model, supplied.Options, true
+				}
+			}
+			if resolved {
+				settled[id] = templateprep.RoleSettings{Provider: provider, Model: model, Options: options}
+			}
 			role.Provider, role.Model, role.Options = provider, model, options
 			encoded, encodeErr := json.Marshal(role)
 			if encodeErr != nil || len(encoded) > (16<<20)-projectionBytes {
