@@ -145,10 +145,10 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 
 *Note.* The Director set these boxes on 9 December 2026. A box that runs out is reported with what is left and why. Each landing has a test that fails before it, runs only the suites it touches, goes through one hosted gate by way of the Integrator, and is handed over from a clean clone of the exact commit.
 
-## Open questions
+## Questions decided
 
-These went to Paul through the Director on 9 December 2026 as Q34 and Q35, and the Director decided the third. Q34 and Q35 are built as recommended, each behind a table setting with a default, so that Paul's answer changes a default and nothing else.
+Paul answered the first two on 9 December 2026, and the Director decided the third. Both of Paul's answers are table settings with a default.
 
-1. (Q34) Should a table have its own usage cap, after which it pauses at the end of the hand? I recommend yes, set when the table is opened and shown at the table, because an AI-only table plays unattended and every move is a paid call.
-2. (Q35) Should an AI-only table keep playing while its window is closed? I recommend not, as on the site: a minute with no window showing the table pauses it after the hand in progress.
+1. (Q34) Should a table have its own usage cap, after which it pauses at the end of the hand? Paul decided that the cap is optional and off by default. A person who sets one when opening the table sees it at the table, and the table pauses at the end of the hand that reaches it.
+2. (Q35) Should an AI-only table pause when no window shows it? Paul decided yes, as on the site: a minute with no window showing the table pauses it after the hand in progress.
 3. Should game play count against a provider's shared allowance? The Director decided on 9 December 2026 that it counts in the usage readouts and never blocks a call, since the table's own cap is what stops play and judgements must keep working. The Director will tell Paul, and the decision can be reversed.
