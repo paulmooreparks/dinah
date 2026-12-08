@@ -242,7 +242,7 @@ func TestAChatMovesToAnotherWorkspaceByContinuation(t *testing.T) {
 	if head, err := a.ResolveSessionContinuation(s.ID()); err != nil || head != result.Session.ID {
 		t.Fatalf("the old chat links to %q (%v)", head, err)
 	}
-	tr, err := readTranscript(result.Session.ID)
+	tr, err := readTranscriptFile(result.Session.ID)
 	if err != nil || tr.ParentSessionID != s.ID() || !strings.EqualFold(filepath.ToSlash(tr.ParentWorkspace), filepath.ToSlash(s.Cwd())) || !strings.EqualFold(filepath.ToSlash(tr.Workspace), filepath.ToSlash(other)) {
 		t.Fatalf("the new chat's record %+v %v", tr, err)
 	}

@@ -107,7 +107,7 @@ func (a *App) ContinueMovedChat(id string) (SessionContinuationResult, error) {
 	if !providerHere(a, provider) {
 		return SessionContinuationResult{}, fmt.Errorf("%s is not on this computer; continue this chat from its saved history with another program", providerName(provider))
 	}
-	tr, err := readTranscript(id)
+	tr, err := a.readTranscript(id)
 	if err != nil {
 		return SessionContinuationResult{}, err
 	}

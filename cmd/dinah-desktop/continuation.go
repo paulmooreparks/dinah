@@ -2,11 +2,13 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"strings"
 
 	"studio/internal/appletcontext"
 	"studio/internal/bus"
+	"studio/internal/foundation"
 	"studio/internal/sessionhost"
 )
 
@@ -23,8 +25,55 @@ type SessionContinuationPreview = sessionhost.SessionContinuationPreview
 type SessionContinuationResult = sessionhost.SessionContinuationResult
 
 func transcriptPath(id string) string { return sessionhost.TranscriptPath(configDir(), id) }
-func readTranscript(id string) (*conversationTranscript, error) {
+
+// readTranscriptFile reads a chat's saved copy from the conversations folder,
+// where chats were kept before the chat store.
+func readTranscriptFile(id string) (*conversationTranscript, error) {
 	return sessionhost.ReadTranscript(configDir(), id)
+}
+
+// readTranscript is a chat's conversation as its saved copy gives it. With the
+// chat store it is read from the store, across the chat's history segments,
+// since the conversations folder is not written once chats are in the store:
+// from 3 December 2026 every caller of the file read had quietly lost its
+// input, and judgements such as reply suggestions and titles stopped.
+func (a *App) readTranscript(id string) (*conversationTranscript, error) {
+	if a.foundation == nil {
+		return readTranscriptFile(id)
+	}
+	return a.foundationTranscript(context.Background(), id)
+}
+
+// foundationTranscript builds a chat's transcript from the chat store: its
+// program, workspace and each message's role, text and completeness, in
+// order, including the history of the records it continues.
+func (a *App) foundationTranscript(ctx context.Context, id string) (*conversationTranscript, error) {
+	chat, err := a.foundation.Chat(ctx, id)
+	if err != nil {
+		return nil, err
+	}
+	tr := &conversationTranscript{SessionID: chat.ID, Provider: chat.Provider, Workspace: chat.Workspace, Complete: true}
+	err = a.foundation.StreamHistory(ctx, chat.ID, 0, func(_ foundation.HistorySegment, r *foundation.HistoryMessageReader) error {
+		var text strings.Builder
+		if err := r.WriteText("text", &text); err != nil {
+			return err
+		}
+		m := sessionhost.ConversationMessage{Role: r.Message.Role, Text: text.String(), Provider: r.Provider.Provider, MessageComplete: r.Message.Complete}
+		if len(r.Message.Metadata) > 0 {
+			var meta struct {
+				Delivered *sessionhost.DeliveredMessage `json:"delivered"`
+			}
+			if json.Unmarshal(r.Message.Metadata, &meta) == nil {
+				m.Delivered = meta.Delivered
+			}
+		}
+		tr.Messages = append(tr.Messages, m)
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return tr, nil
 }
 func writeTranscript(tr *conversationTranscript) error {
 	if folderClosed() {

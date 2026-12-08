@@ -89,7 +89,7 @@ func TestCleanupStagesRestoresAndFinallyDeletesThroughDocumentedHook(t *testing.
 	if !restored.OK || restored.Status != "restored" || a.session(id) != nil {
 		t.Fatalf("closed restore %+v", restored)
 	}
-	tr, err := readTranscript(id)
+	tr, err := readTranscriptFile(id)
 	if err != nil || len(tr.Messages) != 2 {
 		t.Fatal("restored transcript changed", tr, err)
 	}
@@ -257,7 +257,7 @@ func TestCleanupResumesEveryDurablePhaseAfterRestart(t *testing.T) {
 				if exists {
 					t.Fatal("restore reservation remained", record)
 				}
-				if _, err := readTranscript(id); err != nil {
+				if _, err := readTranscriptFile(id); err != nil {
 					t.Fatal(err)
 				}
 			default:

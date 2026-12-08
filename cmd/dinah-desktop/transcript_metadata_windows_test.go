@@ -32,14 +32,14 @@ func denySavedTranscriptBody(t *testing.T, path string) func() {
 }
 
 func TestSavedMessageCountReusesCommittedMetadata(t *testing.T) {
-	onComputer(t, t.TempDir())
+	a := onComputer(t, t.TempDir())
 	tr := &sessionhost.Transcript{SessionID: "metadata-count", Provider: "codex", Messages: []ConversationMessage{{Role: "you", Text: "Question"}, {Role: "agent", Text: "Answer"}, {Role: "tool", Text: strings.Repeat("example", 1<<18)}}}
 	if err := writeTranscript(tr); err != nil {
 		t.Fatal(err)
 	}
 	close := denySavedTranscriptBody(t, transcriptPath(tr.SessionID))
 	defer close()
-	if count, known := savedMessageCount(tr.SessionID); !known || count != 2 {
+	if count, known := a.savedMessageCount(tr.SessionID); !known || count != 2 {
 		t.Fatalf("count reread the body: %d %v", count, known)
 	}
 }
@@ -83,12 +83,12 @@ func TestWaitingRouteValidatesClosedWorkspace(t *testing.T) {
 }
 
 func TestSavedMessageCountRefreshesAfterOwnWriteAndExternalReplacement(t *testing.T) {
-	onComputer(t, t.TempDir())
+	a := onComputer(t, t.TempDir())
 	tr := &sessionhost.Transcript{SessionID: "count-progress", Messages: []ConversationMessage{{Role: "agent", Text: "first"}}}
 	if err := writeTranscript(tr); err != nil {
 		t.Fatal(err)
 	}
-	if n, ok := savedMessageCount(tr.SessionID); !ok || n != 1 {
+	if n, ok := a.savedMessageCount(tr.SessionID); !ok || n != 1 {
 		t.Fatal(n, ok)
 	}
 	tr.Messages = append(tr.Messages, ConversationMessage{Role: "you", Text: "next"})
@@ -96,7 +96,7 @@ func TestSavedMessageCountRefreshesAfterOwnWriteAndExternalReplacement(t *testin
 		t.Fatal(err)
 	}
 	close := denySavedTranscriptBody(t, transcriptPath(tr.SessionID))
-	n, ok := savedMessageCount(tr.SessionID)
+	n, ok := a.savedMessageCount(tr.SessionID)
 	close()
 	if !ok || n != 2 {
 		t.Fatal(n, ok)
@@ -105,7 +105,7 @@ func TestSavedMessageCountRefreshesAfterOwnWriteAndExternalReplacement(t *testin
 	if err := writeTranscript(tr); err != nil {
 		t.Fatal(err)
 	}
-	if n, ok := savedMessageCount(tr.SessionID); ok || n != 0 {
+	if n, ok := a.savedMessageCount(tr.SessionID); ok || n != 0 {
 		t.Fatal("deleted count", n, ok)
 	}
 	tr.Deleted = false
@@ -117,7 +117,7 @@ func TestSavedMessageCountRefreshesAfterOwnWriteAndExternalReplacement(t *testin
 	if err := os.WriteFile(transcriptPath(tr.SessionID), data, 0600); err != nil {
 		t.Fatal(err)
 	}
-	if n, ok := savedMessageCount(tr.SessionID); !ok || n != 3 {
+	if n, ok := a.savedMessageCount(tr.SessionID); !ok || n != 3 {
 		t.Fatal("external count", n, ok)
 	}
 }

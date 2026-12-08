@@ -206,8 +206,11 @@ func (a *App) SuggestReply(id string) (ReplySuggestion, error) {
 	if s == nil || s.State().Working {
 		return ReplySuggestion{}, nil
 	}
-	tr, err := readTranscript(id)
+	tr, err := a.readTranscript(id)
 	if err != nil {
+		// Nothing is suggested, and the log says why, so a suggestion that
+		// stops for good is not silent (it was from 3 December 2026).
+		logf("judge", "warn", "no reply suggestion for chat %s: its conversation could not be read: %v", id, err)
 		return ReplySuggestion{}, nil
 	}
 	in, ok := replyInput(tr.Messages)

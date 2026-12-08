@@ -159,7 +159,7 @@ func TestAStartedQueuedMessagesIdIsKeptInTheSavedCopy(t *testing.T) {
 	}
 	var started []string
 	for deadline := time.Now().Add(testWait); time.Now().Before(deadline); {
-		tr, err := readTranscript(next.ID)
+		tr, err := readTranscriptFile(next.ID)
 		if err == nil && len(tr.StartedQueueIDs) == 3 {
 			started = tr.StartedQueueIDs
 			break

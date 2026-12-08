@@ -77,7 +77,7 @@ func (a *App) copyToLead(id, text string, attachments int) {
 		return
 	}
 	from := 0
-	if tr, err := readTranscript(id); err == nil {
+	if tr, err := a.readTranscript(id); err == nil {
 		from = len(tr.Messages)
 	}
 	a.leadCopies.Store(id, pendingLeadCopy{group: lead.Group, lead: lead.Bus, leadTitle: lead.Title, member: member, from: from, wrote: []string{text}})
@@ -93,7 +93,7 @@ func (a *App) copyAnswerToLead(s *Session) {
 		return
 	}
 	pending := value.(pendingLeadCopy)
-	tr, err := readTranscript(s.ID())
+	tr, err := a.readTranscript(s.ID())
 	if err != nil || pending.from > len(tr.Messages) {
 		return
 	}

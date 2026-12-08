@@ -87,7 +87,7 @@ func (a *App) agentTitle(id, title string) string {
 		}
 	}
 	if messages == nil {
-		if tr, err := readTranscript(id); err == nil {
+		if tr, err := a.readTranscript(id); err == nil {
 			messages = tr.Messages
 		}
 	}

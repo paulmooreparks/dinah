@@ -99,7 +99,7 @@ func (a *App) beforeNativeOpen(ws, id string, override map[string]json.RawMessag
 		if readErr == nil && head.PendingHandoff && head.ParentSessionID != "" {
 			// Recovery still requires the complete persisted history. Ordinary
 			// native opens need only the small pending-handoff header above.
-			tr, readErr := readTranscript(id)
+			tr, readErr := a.readTranscript(id)
 			if readErr == nil && len(tr.Messages) == 0 && tr.Handoff != "" {
 				info, err := a.recoverNativeSession(ws, id, provider)
 				return info, true, err

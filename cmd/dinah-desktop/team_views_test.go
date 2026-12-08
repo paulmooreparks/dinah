@@ -442,7 +442,7 @@ func TestATeamChatsSendsAreMarkedInItsHistoryInOrder(t *testing.T) {
 	}
 	pass()
 	pass() // nothing is marked twice
-	tr, err := readTranscript(lead.ID())
+	tr, err := readTranscriptFile(lead.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -475,7 +475,7 @@ func TestATeamChatsSendsAreMarkedInItsHistoryInOrder(t *testing.T) {
 		t.Fatalf("%d events", len(events.Snapshot()))
 	}
 	// The member's own send is marked in the member's history.
-	if mt, err := readTranscript(member.ID()); err != nil || len(mt.Messages) == 0 || mt.Messages[len(mt.Messages)-1].Role != "sent" || mt.Messages[len(mt.Messages)-1].Delivered.ID != incoming {
+	if mt, err := readTranscriptFile(member.ID()); err != nil || len(mt.Messages) == 0 || mt.Messages[len(mt.Messages)-1].Role != "sent" || mt.Messages[len(mt.Messages)-1].Delivered.ID != incoming {
 		t.Fatalf("the member's history: %+v %v", mt, err)
 	}
 }

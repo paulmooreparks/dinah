@@ -83,16 +83,16 @@ func TestSavedMessageCountFollowsTheFile(t *testing.T) {
 	a, _ := providerTestApp(t)
 	ws := t.TempDir()
 	cleanupFixtureChat(t, a, "codex:counted", "codex", ws, "")
-	if count, known := savedMessageCount("codex:counted"); !known || count != 2 {
+	if count, known := a.savedMessageCount("codex:counted"); !known || count != 2 {
 		t.Fatalf("counted %d, %v", count, known)
 	}
 	if err := writeTranscript(&sessionhost.Transcript{SessionID: "codex:counted", Provider: "codex", Workspace: ws, Complete: true, Messages: []ConversationMessage{{Role: "you", Text: "One"}, {Role: "agent", Text: "Two"}, {Role: "you", Text: "A third, longer message"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if count, known := savedMessageCount("codex:counted"); !known || count != 3 {
+	if count, known := a.savedMessageCount("codex:counted"); !known || count != 3 {
 		t.Fatalf("after the file changed it counted %d, %v", count, known)
 	}
-	if _, known := savedMessageCount("codex:absent"); known {
+	if _, known := a.savedMessageCount("codex:absent"); known {
 		t.Fatal("a missing conversation has a known count")
 	}
 }

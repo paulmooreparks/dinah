@@ -228,7 +228,7 @@ func TestImportedMessagesAreDeduplicatedAndReferencesRewritten(t *testing.T) {
 	if lead.ID == 0 || lead.ReplyTo != person.ID || lead.FromSession == "" {
 		t.Fatalf("the lead's message: %+v", lead)
 	}
-	tr, err := readTranscript("codex:harbor")
+	tr, err := readTranscriptFile("codex:harbor")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -58,7 +58,7 @@ func (f *qualityHostCleanup) SeedLinkedRecords(ids []string) {
 	}
 	f.linked.draftID = v.ID
 	for _, id := range ids {
-		tr, err := readTranscript(id)
+		tr, err := readTranscriptFile(id)
 		if err != nil {
 			f.t.Fatal(err)
 		}

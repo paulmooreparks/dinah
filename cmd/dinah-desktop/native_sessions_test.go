@@ -201,7 +201,7 @@ func TestNativeExplicitRecoveryPromptsThenSurvivesTwoCloseRestartCycles(t *testi
 			if err != nil || info.ID != recovered.Session.ID {
 				t.Fatalf("reopen: %+v %v", info, err)
 			}
-			tr, err := readTranscript(info.ID)
+			tr, err := readTranscriptFile(info.ID)
 			if err != nil || tr.PendingHandoff || len(tr.ParentHistory) < 2 || tr.ParentHistory[0].Text != "Hello" || tr.ParentHistory[1].Text != "Hi there" || len(tr.Messages) == 0 {
 				t.Fatalf("handoff/history: %+v %v", tr, err)
 			}

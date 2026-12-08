@@ -81,7 +81,7 @@ func TestRecoveryConflictKeepsLogicalRecipientAndDeliversOnlyItsQueue(t *testing
 			if len(got) != 1 || !strings.Contains(got[0], "A question for Original owner") || strings.Contains(got[0], "A question for Separate owner") {
 				t.Fatalf("initial continuation did not carry exactly the original owner's waiting message: %q", got)
 			}
-			tr, err := readTranscript(result.Session.ID)
+			tr, err := readTranscriptFile(result.Session.ID)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -197,7 +197,7 @@ func TestRecoveryAmbiguousBranchesRequireExplicitDestination(t *testing.T) {
 	source, _, _, _ := recoveryConflict(t, a)
 	third := "codex:another-branch"
 	_, _ = closedChat(t, a, third, "Another recipient")
-	parent, err := readTranscript(source)
+	parent, err := readTranscriptFile(source)
 	if err != nil {
 		t.Fatal(err)
 	}

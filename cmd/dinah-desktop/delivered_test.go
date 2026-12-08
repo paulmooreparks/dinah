@@ -47,7 +47,7 @@ func newDeliveredChat(t *testing.T) *deliveredChat {
 
 func (d *deliveredChat) saved(t *testing.T) []ConversationMessage {
 	t.Helper()
-	tr, err := readTranscript(d.s.ID())
+	tr, err := readTranscriptFile(d.s.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
