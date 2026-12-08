@@ -3,7 +3,13 @@ const { launch } = require('./lib/page');
 (async () => {
   const ids = ['covered-chat', 'left-chat', 'right-chat'];
   const keys = ids.map(id => 'item-' + Buffer.from(JSON.stringify(['chat-session', 'C:/Fixture', id])).toString('base64url'));
-  const query = new URLSearchParams({ open: keys.join(','), top: keys[2], 'z.order': keys.join(',') });
+  // A saved layout has the docks it was saved with, as Dinah writes it, so
+  // the floating chats' fractions are of the space between those docks. A
+  // dock opening after the windows keeps their size (PUDL 0.115.1), so a
+  // layout without its docks would come back at other fractions.
+  const query = new URLSearchParams({ open: ['workspace', 'bus'].concat(keys).join(','), top: keys[2], 'z.order': keys.join(',') });
+  query.set('p.workspace', 'dock-left:0.06,0.05,0.55,0.75,0.25');
+  query.set('p.bus', 'dock-right:0.06,0.05,0.55,0.75,0.25');
   query.set('p.' + keys[0], 'floating:0.30,0.20,0.20,0.30');
   query.set('p.' + keys[1], 'floating:0.05,0.08,0.60,0.70');
   query.set('p.' + keys[2], 'floating:0.25,0.12,0.68,0.82');

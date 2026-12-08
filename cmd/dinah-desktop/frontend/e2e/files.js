@@ -169,6 +169,10 @@ const { press, openMenu } = require('./lib/commands');
     await openMenu(page, win, 'files-actions');
     await win.getByRole('menuitemcheckbox', { name: 'Show the Preview Pane', exact: true }).click();
     await win.locator('.fm-preview h1').waitFor();
+    // The preview's pictures are below what a new window shows since PUDL
+    // 0.115.1 opens it shorter, so the window is maximized first, as a reader
+    // looking at them would.
+    await page.evaluate(() => pudlWindows.snap(dinahWorkbench.key({ kind: 'files', path: '/workspaces' }), 'maximized'));
     await win.getByRole('button', { name: 'Expand Image: Resource Diagram', exact: true }).last().click();
     await page.locator('#media-viewer [data-media-stage] img').waitFor();
     ok('Files attachment previews open in the shared lightbox', await page.locator('#media-viewer [data-media-stage] img').evaluate(image => image.naturalWidth === 90));

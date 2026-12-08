@@ -113,8 +113,18 @@ const { openMenu } = require('./lib/commands');
     // Read back before activating a link above the followed end. An automatic
     // scrollIntoView does not express this user navigation and following can
     // restore the tail before the pointer reaches the chip.
+    // The reader scrolls back until the chip is in view, however tall the
+    // window opened (PUDL 0.115.1 opens it shorter).
     await p.locator('.win[data-chat-current] [data-view-id=activity]').hover();
+    const chipAbove = () => p.evaluate(() => {
+      const chip = [...document.querySelectorAll('.win[data-chat-current] [data-view-id=logs] .smart-chip')].find(el => el.textContent === 'the guide');
+      return chip.getBoundingClientRect().top < chip.closest('[data-view-id=activity]').getBoundingClientRect().top;
+    });
     await p.mouse.wheel(0, -180);
+    for (let i = 0; i < 20 && await chipAbove(); i++) {
+      await p.mouse.wheel(0, -120);
+      await p.evaluate(() => new Promise(resolve => requestAnimationFrame(resolve)));
+    }
     await p.waitForFunction(() => document.querySelector('.win[data-chat-current] [data-view-id=activity]').dataset.following === 'false');
     await p.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     ok('reading back leaves the guide chip visible and pointer-accessible', await p.evaluate(() => {
