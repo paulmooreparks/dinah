@@ -710,7 +710,18 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 		// A chat that closed itself in the background is opened as it is
 		// (bus_wake.go).
 		l.host.Unpark(s)
-		return s.InfoVersioned(), nil
+		if st := s.State(); st.Open && st.BusID != "" {
+			return s.InfoVersioned(), nil
+		}
+		// A chat the window still holds that is not open on the bus, such
+		// as one closed but not parked, is let go and loaded again below,
+		// as a chat the window does not hold is, so that it comes back open
+		// and on the bus. Returned as it was, its opening reported success
+		// and left it closed and off the bus, and on 8 December 2026 two
+		// chats held messages that way for over two hours.
+		l.mu.Lock()
+		l.runtime.RemoveExpectedLocked(id, s)
+		l.mu.Unlock()
 	}
 	if l.host.CanReattach != nil && !l.host.CanReattach(provider) {
 		return Info{}, errors.New("this provider needs a new session on the same chat; file handoff is unavailable in stage 1")
