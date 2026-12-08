@@ -2,6 +2,8 @@ package main
 
 import (
 	"errors"
+	"os"
+	"sync"
 
 	"studio/internal/agents"
 )
@@ -32,10 +34,22 @@ type ProviderDiscovery struct {
 
 // providerDiscovery is a copy of the setting, so that a search can run without
 // the settings lock. It is nil when the key is absent.
+//
+// A window under test, which says so with the shell-entry variable, has no usual
+// search: with the key absent it is the same as a present key with empty lists, so
+// no provider is offered, nothing is searched for, the person's install folders, the
+// account's search path and the registry are not read, and no program is started to
+// judge it. A test reaches a provider only through a key that lists its folders.
 func (a *App) providerDiscovery() *ProviderDiscovery {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.settings.ProviderDiscovery == nil {
+		if os.Getenv(product.ShellEntryVar()) != "" {
+			underTestNoDiscovery.Do(func() {
+				logf("provider", "info", "this window is under test and the providerDiscovery setting is not set, so no provider is offered or searched for")
+			})
+			return &ProviderDiscovery{}
+		}
 		return nil
 	}
 	return &ProviderDiscovery{
@@ -96,3 +110,7 @@ func desktopHint(scope *agents.Scope) string {
 // devinDesktopOf is the registry read; a test replaces it to see whether a
 // search made it.
 var devinDesktopOf = agents.DevinDesktop
+
+// underTestNoDiscovery makes the log say once that a window under test has no
+// provider because its discovery setting is absent.
+var underTestNoDiscovery sync.Once
