@@ -136,7 +136,7 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 | Step | Owner | Box (agent time) | Ends with |
 |---|---|---|---|
 | 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported (2,000 hands conserve chips, side pots, minimum raise, short all-in, odd chip) | Engine Developer | 90 minutes | tests green on a branch |
-| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving, the usage cap and the unwatched pause as settings; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first landing to the Integrator |
+| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving, the optional usage cap, and the pause when the table's window closes; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first landing to the Integrator |
 | 3. Games section and table mockup in PUDL, clickable, maximised and at the floating window size | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
 | 4. Players port built | Dinah Team Lead | 60 minutes of theirs, next in their queue after judged titles | port on master |
 | 5. Model seats: request, bio, talk, retry, fallback, usage, against a stand-in | Engine Developer | 90 minutes | second landing |
@@ -150,5 +150,5 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 Paul answered the first two on 9 December 2026, and the Director decided the third. Both of Paul's answers are table settings with a default.
 
 1. (Q34) Should a table have its own usage cap, after which it pauses at the end of the hand? Paul decided that the cap is optional and off by default. A person who sets one when opening the table sees it at the table, and the table pauses at the end of the hand that reaches it.
-2. (Q35) Should an AI-only table pause when no window shows it? Paul decided yes, as on the site: a minute with no window showing the table pauses it after the hand in progress.
+2. (Q35) Should an AI-only table pause when no window shows it? Paul decided that closing the table's window pauses the table. Whether a window is visible is not tested, and there is no waiting period. As with Pause, the pause takes effect when the hand in progress ends.
 3. Should game play count against a provider's shared allowance? The Director decided on 9 December 2026 that it counts in the usage readouts and never blocks a call, since the table's own cap is what stops play and judgements must keep working. The Director will tell Paul, and the decision can be reversed.
