@@ -131,7 +131,7 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 | 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported (2,000 hands conserve chips, side pots, minimum raise, short all-in, odd chip) | Engine Developer | 90 minutes | tests green on a branch |
 | 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving, the usage cap and the unwatched pause as settings; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first landing to the Integrator |
 | 3. Games section and table mockup in PUDL, clickable, maximised and at the floating window size | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
-| 4. Players port built | Dinah Team Lead | 90 minutes of theirs, placed in their queue by the Director | port on master |
+| 4. Players port built | Dinah Team Lead | 60 minutes of theirs, next in their queue after judged titles | port on master |
 | 5. Model seats: request, bio, talk, retry, fallback, usage, against a stand-in | Engine Developer | 90 minutes | second landing |
 | 6. Games section and Hold 'Em table built to the approved mockup | Engine Developer and Mockup Designer | 2 hours | third landing; Paul plays |
 | 7. Spades, then Bridge, as rules modules only | Engine Developer | 90 minutes each | a landing each |
@@ -140,8 +140,8 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 
 ## Open questions
 
-These went to Paul through the Director on 9 December 2026 as Q34 and Q35, and the third is proposed to the Director as a further question. Q34 and Q35 are built as recommended, each behind a table setting with a default, so that Paul's answer changes a default and nothing else.
+These went to Paul through the Director on 9 December 2026 as Q34 and Q35, and the Director decided the third. Q34 and Q35 are built as recommended, each behind a table setting with a default, so that Paul's answer changes a default and nothing else.
 
 1. (Q34) Should a table have its own usage cap, after which it pauses at the end of the hand? I recommend yes, set when the table is opened and shown at the table, because an AI-only table plays unattended and every move is a paid call.
 2. (Q35) Should an AI-only table keep playing while its window is closed? I recommend not, as on the site: a minute with no window showing the table pauses it after the hand in progress.
-3. Should game play count against a provider's shared allowance? The Dinah Team Lead and I recommend that it count in the usage readouts and never block a call, since the table's own cap is what stops play.
+3. Should game play count against a provider's shared allowance? The Director decided on 9 December 2026 that it counts in the usage readouts and never blocks a call, since the table's own cap is what stops play and judgements must keep working. The Director will tell Paul, and the decision can be reversed.
