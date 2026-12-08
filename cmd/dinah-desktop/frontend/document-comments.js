@@ -209,34 +209,37 @@
       c.append(area, acts);
       return c;
     }
-    /* Going to a comment selects its words where the applet shows them,
-       through the page's own find, marks its card, and scrolls the words
-       into view (Paul, 18 November 2026: the words were selected out of
-       sight). The scroll is the selection's own rectangle against the box
-       of the nearest ancestor that scrolls, so it rests on no browser's
-       choice of whether find scrolls. */
+    /* Going to a comment marks its card and has Docs select the commented
+       words and scroll them into view (Paul, 18 November 2026: the words
+       were selected out of sight), through Docs' own reveal action on this
+       window's instance (yavc.docs/reveal@1, Yavc.App v0.2.134). The comment
+       is on one occurrence of its words, counted as Docs counts them, so the
+       occurrences before its place in the text say which one. Other applets
+       have no such action, so only the card is marked there. */
     function goTo(t) {
       currentId = t.id;
       cards.querySelectorAll('.document-comment').forEach(function (c) { if (c.dataset.thread === currentId) c.dataset.current = 'true'; else delete c.dataset.current; });
       var words = (t.quote || '').split('\n')[0].trim();
-      if (words && options.applet && window.find) {
-        var sel = window.getSelection();
-        if (sel) { sel.removeAllRanges(); var start = document.createRange(); start.setStart(options.applet, 0); start.collapse(true); sel.addRange(start); }
-        window.find(words, true, false, false, false, false, false);
-        if (sel && sel.rangeCount && options.applet.contains(sel.getRangeAt(0).startContainer)) reveal(sel.getRangeAt(0));
-      }
+      var docs = words && options.applet ? options.applet.querySelector('.content-applet[data-applet="docs"]') : null;
+      if (!docs) return;
+      Promise.resolve(api().GetDraft(draftId)).then(function (v) {
+        var occurrence = occurrencesBefore(v && v.text || '', words, t.from);
+        // The text may have changed since the comment was made, so a count
+        // past the last match falls back to the first.
+        return revealWords(docs, words, occurrence).catch(function (err) { if (occurrence) return revealWords(docs, words, 0); throw err; });
+      }).catch(function () {});
     }
-    function reveal(range) {
-      var at = range.getBoundingClientRect(), el = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-      for (; el && el !== document.documentElement; el = el.parentElement) {
-        var overflow = getComputedStyle(el).overflowY;
-        if ((overflow === 'auto' || overflow === 'scroll') && el.scrollHeight > el.clientHeight) break;
-      }
-      if (!el || el === document.documentElement) return;
-      var box = el.getBoundingClientRect();
-      // Words already in view stay where they are; others come to a third of the way down.
-      if (at.top >= box.top && at.bottom <= box.bottom) return;
-      el.scrollBy({ top: at.top - box.top - box.height / 3 });
+    // The matches of words that start before the offset, ignoring capital
+    // letters as Docs' reveal does.
+    function occurrencesBefore(text, words, offset) {
+      var hay = text.toLowerCase(), needle = words.toLowerCase(), n = 0, i = hay.indexOf(needle);
+      while (i >= 0 && i < offset) { n++; i = hay.indexOf(needle, i + needle.length); }
+      return n;
+    }
+    function revealWords(root, text, occurrence) {
+      var detail = { ref: 'yavc.docs/reveal@1', input: { text: text, occurrence: occurrence }, grant: [] };
+      root.dispatchEvent(new CustomEvent('yavc-docs-action', { detail: detail }));
+      return detail.result ? Promise.resolve(detail.result) : Promise.reject(new Error('Docs did not take the action.'));
     }
     function step(direction) {
       if (shown === 'off' && list.some(function (t) { return !t.resolved; })) { setShownAll('open'); }
