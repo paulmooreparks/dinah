@@ -12,6 +12,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/profile"
+	"studio/internal/programs"
 )
 
 //go:embed lifecycle.go
@@ -193,6 +194,12 @@ func (l *ProviderLifecycle) startLock(provider string) *sync.Mutex {
 // start starts a provider: prepares it, launches it, initializes
 // it, records it and watches for its end. The caller holds the provider's start lock.
 func (l *ProviderLifecycle) start(adapter *ProviderSpec) (Connection, acp.InitializeResult, error) {
+	// A product may require something before any agent program starts, such
+	// as the helpers it installs beside the window (programs.RegisterBeforeAgentStart).
+	if err := programs.BeforeAgentStart(adapter.ID); err != nil {
+		l.state(adapter.ID, "failed", err.Error())
+		return nil, acp.InitializeResult{}, err
+	}
 	start, err := adapter.Prepare()
 	if err != nil {
 		return nil, acp.InitializeResult{}, err

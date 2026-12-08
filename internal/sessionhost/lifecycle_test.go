@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/programs"
 )
 
 type lifecycleConnection struct {
@@ -331,5 +332,29 @@ func TestAProviderStartHoldsBackNoOtherProvider(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("the second request did not reuse the start")
+	}
+}
+
+// A product's check before an agent program starts (programs.RegisterBeforeAgentStart)
+// stops the start with its error, and the program is not launched.
+func TestAProductCanRefuseAnAgentStart(t *testing.T) {
+	defer programs.ResetHooksForTest()()
+	l, _ := lifecycleFixture()
+	launched := false
+	spec := l.specs["codex"]
+	spec.Prepare = func() (ProviderStart, error) {
+		launched = true
+		return ProviderStart{}, errors.New("not reached")
+	}
+	l.specs["codex"] = spec
+	programs.RegisterBeforeAgentStart(func(provider string) error {
+		if provider == "codex" {
+			return errors.New("the invented helper is not beside the window")
+		}
+		return nil
+	})
+	err := l.Connect("codex")
+	if err == nil || err.Error() != "the invented helper is not beside the window" || launched {
+		t.Fatalf("the start went on: %v, launched %v", err, launched)
 	}
 }
