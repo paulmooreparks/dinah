@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"studio/internal/judge"
 )
 
 // calibrationServer is an Ollama with three models, one in its cloud, one local and
@@ -69,7 +72,16 @@ func calibrationApp(t *testing.T) (*App, *calibrationServer) {
 			}
 			_ = json.Unmarshal([]byte(input), &in)
 			text := "ready"
+			// A kind that a product declared with its own stand-in answer (judge.DeclareStandIn) is
+			// answered by it, found by the system prompt, which is the call's first message.
+			system := ""
+			if len(req.Messages) > 0 {
+				system = req.Messages[0].Content
+			}
+			declared, fromKind := judge.StandInAnswer(system, input)
 			switch {
+			case fromKind:
+				text = declared
 			case in.Models != nil:
 				b, _ := json.Marshal(map[string]any{"candidates": in.Models})
 				text = string(b)
@@ -263,5 +275,45 @@ func TestEveryDeclaredKindHasACalibrationCase(t *testing.T) {
 			continue
 		}
 		t.Errorf("the kind %s has no calibration case", name)
+	}
+}
+
+type standInKindIn struct {
+	Name string `json:"name" doc:"A name."`
+}
+
+type standInKindOut struct {
+	Greeting string `json:"greeting"`
+}
+
+// A kind a product declares, with a stand-in answer of its own, is answered by the calibration
+// stand-in without this file naming it.
+var standInWindowKind = judge.Declare(judge.Kind[standInKindIn, standInKindOut]{
+	Name:     "stand-in-window-test",
+	Describe: "Greets a name, for the stand-in test.",
+	System:   "You greet a name for a test of the stand-in judge.",
+	Form:     judge.JSONForm[standInKindOut](`an object with "greeting"`),
+	Deadline: 30 * time.Second,
+	Rule:     func(standInKindIn) standInKindOut { return standInKindOut{} },
+})
+
+func init() {
+	judge.DeclareStandIn(standInWindowKind, func(in standInKindIn) standInKindOut {
+		return standInKindOut{Greeting: "Hello, " + in.Name}
+	})
+	judge.DeclareCase(standInWindowKind, "a name to greet", standInKindIn{Name: "Ada"}, "a greeting that has the name",
+		func(out standInKindOut) bool { return strings.Contains(out.Greeting, "Ada") })
+}
+
+func TestTheCalibrationStandInAnswersAKindWithADeclaredStandInAnswer(t *testing.T) {
+	a, _ := calibrationApp(t)
+	choose(t, a, func(s *JudgementSettings) { s.Model = "tiny:4b" })
+	set, err := a.judges()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := judge.Call(context.Background(), set, standInWindowKind, standInKindIn{Name: "Ada"}, judge.Effect{})
+	if r.Used != judge.UsedJudge || r.Out.Greeting != "Hello, Ada" {
+		t.Fatalf("the stand-in did not answer the declared kind: %+v", r)
 	}
 }
