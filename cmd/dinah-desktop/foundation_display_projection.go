@@ -67,6 +67,11 @@ func (a *App) foundationProjectedPage(id string, cursor foundationProjectedCurso
 	if live != nil {
 		out.StreamGen, out.StreamThrough = live.StreamPosition()
 	}
+	// Read recovery status before paging so a concurrent commit cannot mark an older page complete.
+	incomplete, e := a.foundation.ImportedHistoryIncomplete(ctx, id)
+	if e != nil {
+		return out, e
+	}
 	var items []foundation.DisplayHistoryItem
 	if cursor.Picture != nil {
 		p := cursor.Picture
@@ -84,9 +89,16 @@ func (a *App) foundationProjectedPage(id string, cursor foundationProjectedCurso
 		out.Complete = page.Complete
 		out.Backfilling = page.Backfilling
 		out.Warning = page.Warning
+		out.HistoryUnavailable = page.HistoryUnavailable
 		out.HasBefore = page.HasBefore
 		if page.Before != "" {
 			out.Before = foundationToken(foundationProjectedCursor{Before: page.Before})
+		}
+	}
+	if incomplete {
+		out.Complete = false
+		if out.Warning == "" {
+			out.Warning = "The imported conversation is incomplete."
 		}
 	}
 	out.Available = true

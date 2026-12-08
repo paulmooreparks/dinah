@@ -3,9 +3,24 @@ package foundation
 import (
 	"bytes"
 	"context"
+	"database/sql"
 	"encoding/json"
-	"time"
 )
+
+// CleanupHistoryEmpty distinguishes a known empty local history from missing
+// evidence without scanning messages. Nonempty or inherited history remains
+// unknown to this metadata-only listing.
+func (s *Store) CleanupHistoryEmpty(ctx context.Context, id, token string) (empty bool, err error) {
+	query := `SELECT next_seq=1 AND NOT EXISTS(SELECT 1 FROM imported_unavailable_history WHERE chat_id=chats.id) AND NOT EXISTS(SELECT 1 FROM chat_history_owners WHERE owner_chat=chats.id) FROM chats WHERE id=?`
+	if token != "" {
+		err = s.withRetainedRead(ctx, id, token, func(tx *sql.Tx) error { return tx.QueryRowContext(ctx, query, id).Scan(&empty) })
+	} else {
+		if err = chatAvailable(ctx, s.db, id); err == nil {
+			err = s.db.QueryRowContext(ctx, query, id).Scan(&empty)
+		}
+	}
+	return empty, err
+}
 
 const recycleMetadataSchema = `
 CREATE TABLE IF NOT EXISTS provider_attachment_order(session_id TEXT PRIMARY KEY REFERENCES provider_sessions(id),chat_id TEXT NOT NULL REFERENCES chats(id),ordinal INTEGER NOT NULL CHECK(ordinal>0),UNIQUE(chat_id,ordinal));
@@ -24,8 +39,8 @@ func (s *Store) RecycleChat(ctx context.Context, id, token string) (Chat, error)
 	}
 	var chat Chat
 	var updated int64
-	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.workspace,c.title,c.active_session,c.generation,c.updated_at,c.head,COALESCE(p.provider,''),COALESCE(p.model,'') FROM chats c LEFT JOIN provider_sessions p ON p.id=c.active_session AND p.chat_id=c.id WHERE c.id=? AND c.visible=0 AND c.deleting=0`, id).Scan(&chat.ID, &chat.Workspace, &chat.Title, &chat.ActiveSessionID, &chat.Generation, &updated, &chat.Head, &chat.Provider, &chat.Model)
-	chat.UpdatedAt = time.UnixMicro(updated).UTC().Format(time.RFC3339Nano)
+	err := s.db.QueryRowContext(ctx, `SELECT c.id,c.workspace,c.title,c.active_session,c.generation,c.updated_at,c.head,COALESCE(p.provider,''),COALESCE(p.model,''),EXISTS(SELECT 1 FROM imported_unavailable_history u WHERE u.chat_id=c.id) FROM chats c LEFT JOIN provider_sessions p ON p.id=c.active_session AND p.chat_id=c.id WHERE c.id=? AND c.visible=0 AND c.deleting=0`, id).Scan(&chat.ID, &chat.Workspace, &chat.Title, &chat.ActiveSessionID, &chat.Generation, &updated, &chat.Head, &chat.Provider, &chat.Model, &chat.HistoryUnavailable)
+	chat.UpdatedAt = formatChatActivity(updated)
 	return chat, err
 }
 

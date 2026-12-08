@@ -32,7 +32,7 @@ func applySchema5(ctx context.Context, db *sql.DB, version int) error {
 			}
 		}
 	}
-	if _, err = tx.ExecContext(ctx, schema+retainedSchema+recycleSchema+recycleMetadataSchema); err != nil {
+	if _, err = tx.ExecContext(ctx, schema+retainedSchema+recycleSchema+recycleMetadataSchema+offlineImportSchema); err != nil {
 		return err
 	}
 	if err = initializeRecycleHostSchema(ctx, tx); err != nil {

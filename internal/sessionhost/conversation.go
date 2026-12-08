@@ -35,6 +35,7 @@ type Conversation struct {
 	activity             *Activity
 	history              History
 	residency            historyResidency
+	importedReplay       *importedReplayCapture
 	foundationCapture    *FoundationCapture
 	foundationGeneration int64
 	// resumed is set once for a chat reopened with session/resume.

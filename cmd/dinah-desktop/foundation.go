@@ -332,18 +332,19 @@ type foundationDisplayMessage struct {
 	TextSource        *foundationTextSource         `json:"textSource,omitempty"`
 }
 type foundationDisplay struct {
-	Work          *sessionhost.FoundationWork `json:"work,omitempty"`
-	StreamGen     string                      `json:"streamGen,omitempty"`
-	StreamThrough uint64                      `json:"streamThrough"`
-	Available     bool                        `json:"available"`
-	Complete      bool                        `json:"complete"`
-	Recoverable   bool                        `json:"recoverable"`
-	Messages      []foundationDisplayMessage  `json:"messages"`
-	HasBefore     bool                        `json:"hasBefore"`
-	Before        string                      `json:"before"`
-	Warning       string                      `json:"warning,omitempty"`
-	Backfilling   bool                        `json:"backfilling"`
-	Local         bool                        `json:"local"`
+	Work               *sessionhost.FoundationWork `json:"work,omitempty"`
+	StreamGen          string                      `json:"streamGen,omitempty"`
+	StreamThrough      uint64                      `json:"streamThrough"`
+	Available          bool                        `json:"available"`
+	Complete           bool                        `json:"complete"`
+	Recoverable        bool                        `json:"recoverable"`
+	Messages           []foundationDisplayMessage  `json:"messages"`
+	HasBefore          bool                        `json:"hasBefore"`
+	Before             string                      `json:"before"`
+	Warning            string                      `json:"warning,omitempty"`
+	Backfilling        bool                        `json:"backfilling"`
+	HistoryUnavailable bool                        `json:"historyUnavailable,omitempty"`
+	Local              bool                        `json:"local"`
 }
 
 type foundationTextRequest struct {

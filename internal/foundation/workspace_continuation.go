@@ -256,11 +256,20 @@ func (s *Store) RecipientHead(ctx context.Context, recipient string) (string, er
 }
 
 func (s *Store) RecipientWorkspace(ctx context.Context, recipient string) (string, error) {
-	if _, err := s.RecipientHead(ctx, recipient); err != nil {
+	current, err := s.RecipientHead(ctx, recipient)
+	if err != nil {
 		return "", err
 	}
 	var workspace string
-	err := s.db.QueryRowContext(ctx, "SELECT workspace FROM chats WHERE id=? AND deleting=0", recipient).Scan(&workspace)
+	err = s.db.QueryRowContext(ctx, "SELECT workspace FROM imported_recipient_homes WHERE recipient=?", recipient).Scan(&workspace)
+	if !errors.Is(err, sql.ErrNoRows) {
+		return workspace, err
+	}
+	segments, err := s.HistorySegments(ctx, current, 0)
+	if err != nil {
+		return "", err
+	}
+	err = s.db.QueryRowContext(ctx, "SELECT workspace FROM chats WHERE id=? AND deleting=0", segments[0].ChatID).Scan(&workspace)
 	return workspace, err
 }
 
