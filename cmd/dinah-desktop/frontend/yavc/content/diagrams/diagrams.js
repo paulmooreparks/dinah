@@ -2390,22 +2390,33 @@
             } catch (err) { say('The diagram could not be exported: ' + err.message, 'warn'); }
         }
         /* A picture of the drawing at one, two or three times its size, drawn
-           from the SVG through an image, which loads nothing from outside. */
+           from the SVG through an image, which loads nothing from outside.
+           Wait for decode() after onload so WebKit finishes rasterizing the
+           SVG and its embedded fonts before drawImage, and size the outer
+           root <svg> tag rather than matching an inner <svg> (as D2 emits). */
         function pngOf(t, scale) {
             return new Promise(function (resolve, reject) {
                 var size = t.size || { w: 800, h: 600 };
                 var img = new Image();
-                img.onload = function () {
+                function draw() {
                     var c = document.createElement('canvas');
                     c.width = Math.max(1, Math.round(size.w * scale));
                     c.height = Math.max(1, Math.round(size.h * scale));
                     var g = c.getContext('2d');
                     g.drawImage(img, 0, 0, c.width, c.height);
                     c.toBlob(function (b) { if (b) { resolve(b); } else { reject(new Error('the browser could not make the picture')); } }, 'image/png');
+                }
+                img.onload = function () {
+                    if (typeof img.decode === 'function') { img.decode().then(draw, draw); }
+                    else { draw(); }
                 };
                 img.onerror = function () { reject(new Error('the drawing could not be read as a picture')); };
                 var svg = t.svg;
-                if (!/<svg[^>]*\swidth=/.test(svg)) { svg = svg.replace(/<svg\b/, '<svg width="' + size.w + '" height="' + size.h + '"'); }
+                var open = /^\s*(?:<\?xml[^>]*\?>\s*)?<svg\b[^>]*>/.exec(svg);
+                if (open && !/\swidth\s*=/.test(open[0])) {
+                    var at = open[0].lastIndexOf('<svg') + 4;
+                    svg = svg.slice(0, at) + ' width="' + Math.round(size.w) + '" height="' + Math.round(size.h) + '"' + svg.slice(at);
+                }
                 img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
             });
         }

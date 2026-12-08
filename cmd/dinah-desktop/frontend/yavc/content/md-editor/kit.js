@@ -256,10 +256,17 @@
        with a form, what its form is filled in with (null for Cancel). */
     function markdownFor(item, ctx) {
         var host = ctx && ctx.pictures ? ctx.pictures() : null;
-        if (item.name === 'figure') { return askFigure(null, host); }
-        if (FORMS[item.name]) { return askShortcode(item.name, null, host); }
+        /* A form that refuses to open, as when an edit is unfinished, throws before it returns its promise. It is made a rejection, so that the
+           caller shows its reason as a notice and nothing is lost in a promise no one reads. */
+        try {
+            if (item.name === 'figure') { return askFigure(null, host); }
+            if (FORMS[item.name]) { return askShortcode(item.name, null, host); }
+        } catch (err) { return Promise.reject(err); }
         return Promise.resolve(item.markdown);
     }
+    /* What a menu command does with a form that failed: a refusal the person can act on, such as an unfinished edit, is a lasting notice
+       ('warn', as print's refusals are, decision 189), and any other failure is an error. */
+    function refusalNotice(say) { return function (err) { if (say) { say(String(err && err.message || err), err && err.refusal ? 'warn' : true); } }; }
     /* Whether a shortcode goes in a line of text, rather than on a line of its own. */
     function isInlineForm(name) { return !!(FORMS[name] && FORMS[name].inline); }
 
@@ -435,7 +442,7 @@
             var view = ctx.text && ctx.text();
             if (view && isInlineForm(item.name)) { textInsertInline(view, md); }
             else if (view) { textInsert(view, md); } else if (ctx.append) { ctx.append(md); }
-        }).catch(function (err) { if (ctx.say && !(ctx.signal && ctx.signal.aborted)) ctx.say(err.message || String(err),true); });
+        }).catch(function (err) { if (!(ctx.signal && ctx.signal.aborted)) refusalNotice(ctx.say)(err); });
     }
 
     /* The command entries for a host's command table: the formats, the
@@ -531,7 +538,7 @@
             if (t === '-') { items.push('-'); return; }
             items.push(row({ id: 'table-' + t[0], label: t[1], op: t[0], run: function () { var p = pageHere(); if (p) { p.run(t[0]); } } }, true));
         });
-        items.push(row({ id: 'table-cell-colour', label: 'Cell Color…', op: 'cell-colour', run: function () { var p = pageHere(); if (p) { askCellColour(p, ctx.pictures ? ctx.pictures() : null); } } }, true));
+        items.push(row({ id: 'table-cell-colour', label: 'Cell Color…', op: 'cell-colour', run: function () { var p = pageHere(); if (p) { var host = ctx.pictures ? ctx.pictures() : null; Promise.resolve().then(function () { return askCellColour(p, host); }).catch(refusalNotice(ctx.say || host && host.say)); } } }, true));
         items.push('-');
         [['default', 'Default Alignment'], ['left', 'Align Column Left'], ['center', 'Center Column'], ['right', 'Align Column Right']].forEach(function (option) {
             var value = option[0] === 'default' ? '' : option[0];
@@ -690,14 +697,15 @@
         function onPage(md) { if (md && window.yavcMdEditor._page) { window.yavcMdEditor._page.insertMarkdown(md); } }
         var out = SHORTCODES.map(function (i) {
             var it = { id: i.id, label: i.label.replace(/…$/, ''), words: i.name + ' ' + i.label.toLowerCase() };
-            if (i.name === 'figure') { it.run = function () { askFigure(null, pictures ? pictures() : null).then(onPage); }; }
+            if (i.name === 'figure') { it.run = function () { var host = pictures ? pictures() : null; Promise.resolve().then(function () { return askFigure(null, host); }).then(onPage).catch(refusalNotice(host && host.say)); }; }
             else if (FORMS[i.name]) {
                 it.run = function () {
-                    askShortcode(i.name, null, pictures ? pictures() : null).then(function (md) {
+                    var host = pictures ? pictures() : null;
+                    Promise.resolve().then(function () { return askShortcode(i.name, null, host); }).then(function (md) {
                         var page = window.yavcMdEditor._page;
                         if (!md || !page) { return; }
                         if (isInlineForm(i.name) && page.insertInline) { page.insertInline(md); } else { page.insertMarkdown(md); }
-                    });
+                    }).catch(refusalNotice(host && host.say));
                 };
             }
             else { it.markdown = i.markdown; }
@@ -949,7 +957,7 @@
     // Forms compare source snapshots, so include pending rich edits both when
     // opening and when checking a form, before its host's delayed copy arrives.
     function formCurrent(host) {
-        if (host && host.flush && host.flush() === false) { throw new Error('Finish the current edit before opening this form.'); }
+        if (host && host.flush && host.flush() === false) { var unfinished = new Error('Finish the current edit before opening this form.'); unfinished.refusal = true; throw unfinished; }
         var owner = host && host.identity && host.identity(), source = host && host.text && host.text();
         return function () {
             return !host || !(host.signal && host.signal.aborted) && (!host.current || host.current()) &&
@@ -962,7 +970,7 @@
         var body = '<div class="md-figure-fields">' +
             '<div class="form-group"><label class="form-label" for="' + id + 'src">Picture</label>' +
             '<div class="yavc-path-field"><input class="form-input" id="' + id + 'src" data-key="src" data-file-path data-accept=".png,.jpg,.jpeg,.gif,.webp,.svg" value="' + esc(f ? f.src : '') + '" autocomplete="off" spellcheck="false" placeholder="cat.png, ~/Pictures/cat.png or https://…" required>' +
-            (pictures ? '<button type="button" class="btn" data-browse-for="' + id + 'src">Browse…</button>' : '') + '</div>' +
+            (pictures ? '<button type="button" class="btn" data-browse-for="' + id + 'src">' + window.yavcUtil.glyph('folder') + 'Browse…</button>' : '') + '</div>' +
             '<p class="form-help">A picture beside the document, one in your home folder, one of the site\'s, or an address on the web.</p></div>' +
             '<div class="form-group"><label class="form-label" for="' + id + 'alt">What It Shows</label>' +
             '<input class="form-input" id="' + id + 'alt" data-key="alt" value="' + esc(f ? f.alt : '') + '" autocomplete="off">' +
@@ -1148,7 +1156,7 @@
                 else if (f.kind === 'select') { control = '<span class="form-select-wrap"><select class="form-select" id="' + fid + '" data-key="' + f.key + '" data-value="' + esc(v) + '"><option value="' + esc(v) + '">' + esc(v || 'Loading…') + '</option></select></span>'; }
                 else if (f.kind === 'number') { control = '<span class="number-field"><input class="form-input" type="number" id="' + fid + '" data-key="' + f.key + '" value="' + esc(v) + '" min="' + f.min + '" max="' + f.max + '" step="1"></span>'; }
                 else { control = '<input class="form-input" id="' + fid + '" data-key="' + f.key + '" value="' + esc(v) + '" autocomplete="off" spellcheck="false"' + (f.placeholder ? ' placeholder="' + esc(f.placeholder) + '"' : '') + '>'; }
-                if (f.browse && host && host.site) { control = '<div class="yavc-path-field">' + control.replace('data-key=', 'data-file-path' + (f.accept ? ' data-accept="' + esc(f.accept) + '"' : '') + (f.maxBytes ? ' data-max-bytes="' + f.maxBytes + '"' : '') + ' data-key=') + '<button type="button" class="btn" data-browse-for="' + fid + '">Browse…</button></div>'; }
+                if (f.browse && host && host.site) { control = '<div class="yavc-path-field">' + control.replace('data-key=', 'data-file-path' + (f.accept ? ' data-accept="' + esc(f.accept) + '"' : '') + (f.maxBytes ? ' data-max-bytes="' + f.maxBytes + '"' : '') + ' data-key=') + '<button type="button" class="btn" data-browse-for="' + fid + '">' + window.yavcUtil.glyph('folder') + 'Browse…</button></div>'; }
                 return '<div class="form-group"><label class="form-label" for="' + fid + '">' + esc(f.label) + '</label>' + control + help + '</div>';
             }).join('') + '<p class="form-error" id="' + id + 'error" data-role="error" role="alert" hidden></p></div>';
         var dlg = null, errorLine = null;
@@ -2224,7 +2232,7 @@
 
     window.yavcMdEditor = {
         here: HERE, stamp: STAMP, placeholder: PLACEHOLDER, pages: pages, pageSetup: pageSetup, styles: styles, macros: macros, exports: documentExports,
-        colourRows: pickerRows, wireColours: wirePickers, formCurrent: formCurrent,
+        colourRows: pickerRows, wireColours: wirePickers, formCurrent: formCurrent, refusalNotice: refusalNotice,
         libs: libs, markdownListKeys: markdownListKeys, languageServices: languageServices, codeTheme: codeTheme, codeSearch: codeSearch, findBar: findBar, pageView: pageView, mermaid: mermaid, drawMermaid: drawDiagram, loadScript: loadScript,
         FORMATS: FORMATS, STYLES: STYLES, INSERTS: INSERTS, SHORTCODES: SHORTCODES, MENU: MENU, STOCK_CLASSES: STOCK_CLASSES,
         tableCommand: tableCommand, quoteState: quoteState, wordCount: wordCount, readingMinutes: readingMinutes,

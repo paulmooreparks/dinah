@@ -51,8 +51,9 @@
 .doc-page span.sc-no-export { outline: 0; text-decoration: underline dashed var(--doc-muted); }
 .doc-page .sc-no-export-label { display: flex; align-items: center; gap: var(--space-1); color: var(--doc-muted); font-size: 0.8em; }
 .doc-page hr { border: 0; border-top: 1px solid var(--dinah-content-border); margin: 1.2em 0; }
-.doc-page li > input[type="checkbox"] { margin: 0 0.4em 0 0; vertical-align: middle; }
-.doc-page li:has(> input[type="checkbox"]) { list-style: none; }
+.doc-page li > input[type="checkbox"],
+.doc-page li > p:first-child > input[type="checkbox"] { margin: 0 0.4em 0 0; vertical-align: middle; }
+.doc-page li:has(> input[type="checkbox"], > p:first-child > input[type="checkbox"]) { list-style: none; }
 .doc-page table { border-collapse: collapse; margin: 0.6em 0; max-width: 100%; }
 .doc-page th, .doc-page td { min-width: 6em; padding: 4px 10px; border: 1px solid var(--dinah-content-border); text-align: left; vertical-align: top; overflow-wrap: break-word; }
 .doc-page :is(th, td) :is(a, code) { overflow-wrap: anywhere; }

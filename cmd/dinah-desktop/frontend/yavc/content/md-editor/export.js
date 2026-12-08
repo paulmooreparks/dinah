@@ -3,25 +3,68 @@
 (function () {
     'use strict';
     var LIMIT = 1024 * 1024, IMAGE_LIMIT = 16 * 1024 * 1024, fontReady = null;
-    function pdfFont(K) {
-        if (!fontReady) { fontReady = K.loadScript(K.here + 'vendor/fontkit-1.1.1/fontkit.js' + K.stamp).then(function () {
-            return fetch(K.here + 'vendor/pdfmake-0.2.23/Roboto-Regular.ttf' + K.stamp).then(function (r) { if (!r.ok) { throw new Error('The PDF font could not be loaded.'); } return r.arrayBuffer(); });
-        }).then(function (buffer) { return window.fontkit.create(new Uint8Array(buffer)); }).catch(function (err) { fontReady = null; throw err; }); }
+    /* PDF text is drawn in Noto Sans, subset to the Latin, Greek and Cyrillic letters, accents and marks a note uses (vendor/noto-sans-2.015/BUILD.md).
+       A character Noto Sans does not have and the bundled Roboto does, such as the less-than-or-equal sign or a black circle, is drawn in Roboto, so nothing that Roboto alone could
+       draw is refused now (DESIGN.md decision 222). NOTO is in the order bold and italic choose: regular, bold, italic, bold italic. */
+    var NOTO = ['NotoSans-Regular.ttf', 'NotoSans-Bold.ttf', 'NotoSans-Italic.ttf', 'NotoSans-BoldItalic.ttf'], ROBOTO = ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Italic.ttf', 'Roboto-MediumItalic.ttf'];
+    function pdfFonts(K) {
+        if (!fontReady) {
+            var get = function (url) { return fetch(url + K.stamp).then(function (r) { if (!r.ok) { throw new Error('The PDF font could not be loaded.'); } return r.arrayBuffer(); }); };
+            fontReady = K.loadScript(K.here + 'vendor/fontkit-1.1.1/fontkit.js' + K.stamp).then(function () {
+                return Promise.all(NOTO.map(function (name) { return get(K.here + 'vendor/noto-sans-2.015/' + name); }).concat(ROBOTO.map(function (name) { return get(K.here + 'vendor/pdfmake-0.2.23/' + name); })));
+            }).then(function (buffers) {
+                return { noto: window.fontkit.create(new Uint8Array(buffers[0])), roboto: window.fontkit.create(new Uint8Array(buffers[4])), buffers: buffers };
+            }).catch(function (err) { fontReady = null; throw err; });
+        }
         return fontReady;
     }
     var RIGHT_TO_LEFT = /[\u0590-\u08FF\uFB1D-\uFDFF\uFE70-\uFEFF]/;
-    function checkGlyphs(blocks, font) {
+    function drawable(fonts, cp) { return fonts.noto.hasGlyphForCodePoint(cp) || fonts.roboto.hasGlyphForCodePoint(cp); }
+    function checkGlyphs(blocks, fonts) {
         blocks.forEach(function (b) {
-            (b.runs || []).forEach(function (r) { for (var char of r.text) { if (!/[\n\r\t]/.test(char) && !font.hasGlyphForCodePoint(char.codePointAt(0))) {
+            (b.runs || []).forEach(function (r) { for (var char of String(r.text || '')) { if (!/[\n\r\t]/.test(char) && !drawable(fonts, char.codePointAt(0))) {
                 /* Hebrew and Arabic are a refusal that Print can answer (DESIGN.md decision 192); the PDF writer has neither the layout nor the font. */
                 if (RIGHT_TO_LEFT.test(char)) { var rtl = new Error('This document has right-to-left text (Hebrew or Arabic), which the PDF writer has no layout or font for. Export to Word instead.'); rtl.refusal = true; rtl.rightToLeft = true; throw rtl; }
                 throw new Error('The bundled PDF font cannot display ' + char + '. Export to Word or replace that character before exporting PDF.');
             } } });
-            if (b.blocks) { checkGlyphs(b.blocks, font); }
-            (b.items || []).forEach(function (item) { checkGlyphs(item, font); });
-            (b.rows || []).forEach(function (row) { row.forEach(function (cell) { checkGlyphs([{ runs: cell.runs }], font); }); });
+            if (b.blocks) { checkGlyphs(b.blocks, fonts); }
+            (b.items || []).forEach(function (item) { checkGlyphs(item, fonts); });
+            (b.rows || []).forEach(function (row) { row.forEach(function (cell) { checkGlyphs([{ runs: cell.runs }], fonts); }); });
         });
     }
+    /* The model a PDF writer draws: the same blocks with every run's text in its composed form (NFC), since a composed letter draws better than a
+       letter and a combining mark, and each run cut where its characters move between Noto Sans and Roboto. A run drawn in Roboto has fallback set.
+       A combining mark stays with the letter before it. The text only changes for drawing; the document, its file and the Word export are not touched. */
+    function pdfModel(model, fonts) {
+        function split(runs) {
+            return (runs || []).flatMap(function (r) {
+                if (r.field || r.footnote || typeof r.text !== 'string') { return [r]; }
+                var out = [], text = r.text.normalize('NFC'), piece = '', fallback = null;
+                for (var char of text) {
+                    var cp = char.codePointAt(0), mark = /\p{M}/u.test(char) && piece;
+                    var use = mark ? fallback : !fonts.noto.hasGlyphForCodePoint(cp) && fonts.roboto.hasGlyphForCodePoint(cp);
+                    if (piece && use !== fallback) { out.push(Object.assign({}, r, { text: piece, fallback: fallback || undefined })); piece = ''; }
+                    piece += char; fallback = use;
+                }
+                if (piece || !out.length) { out.push(Object.assign({}, r, { text: piece, fallback: fallback || undefined })); }
+                return out;
+            });
+        }
+        function blocks(list) {
+            return (list || []).map(function (b) {
+                var c = Object.assign({}, b);
+                if (b.runs) { c.runs = split(b.runs); }
+                if (b.blocks) { c.blocks = blocks(b.blocks); }
+                if (b.items) { c.items = b.items.map(blocks); }
+                if (b.rows) { c.rows = b.rows.map(function (row) { return row.map(function (cell) { return Object.assign({}, cell, { runs: split(cell.runs) }); }); }); }
+                return c;
+            });
+        }
+        var furniture = {};
+        Object.keys(model.furniture || {}).forEach(function (kind) { furniture[kind] = (model.furniture[kind] || []).map(function (cell) { return Object.assign({}, cell, { runs: split(cell.runs) }); }); });
+        return Object.assign({}, model, { blocks: blocks(model.blocks), furniture: furniture, footnotes: (model.footnotes || []).map(function (note) { return Object.assign({}, note, { blocks: blocks(note.blocks) }); }) });
+    }
+    function base64(buffer) { var bytes = new Uint8Array(buffer), out = ''; for (var i = 0; i < bytes.length; i += 0x8000) { out += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); } return btoa(out); }
     function settings(front) { return window.yavcDocumentPages.settings(front); }
     /* The front matter's date as the exported files' created and modified dates, or null when it has none or it is not a real
        calendar date. A date alone is midnight UTC, and a time without a zone is taken as UTC, so every browser writes the same instant. */
@@ -125,6 +168,7 @@
         var found = await window.yavcMdEditor.pictureData(path, pictures);
         return !found ? '' : found.url ? found.url : new Blob([found.bytes]);
     }
+    function refuse(message) { var err = new Error(message); err.refusal = true; return err; }
     async function prepare(options) {
         var source = String(options.text || ''), K = window.yavcMdEditor, engine = options.engine;
         if (new TextEncoder().encode(source).length > LIMIT) { throw new Error('Document exports are limited to 1 MiB of Markdown.'); }
@@ -177,7 +221,7 @@
                 });
             }
         }
-        if (fragment.querySelector('.sc-problem,.sc-glyph,.dinah-diagram-placeholder,[data-diagram-src],[data-applet],iframe,video,audio,svg,canvas,math,details,code[data-code-src]')) { throw new Error('This document contains an invalid shortcode, diagram, glyph, embedded app, SVG, interactive element or external code listing that this export cannot represent yet.'); }
+        if (fragment.querySelector('.sc-problem,.sc-glyph,.dinah-diagram-placeholder,[data-diagram-src],[data-applet],iframe,video,audio,svg,canvas,math,details,code[data-code-src]')) { throw refuse('This document contains an invalid shortcode, diagram, glyph, embedded app, SVG, interactive element or external code listing that this export cannot represent yet.'); }
         var pictures = new Map();
         fragment.querySelectorAll('img').forEach(function (img) { pictures.set(img, { source: img.getAttribute('src'), path: img.dataset.attachment }); img.removeAttribute('src'); img.removeAttribute('srcset'); img.removeAttribute('loading'); });
         var boundary = document.createElement('div'), surface = document.createElement('div');
@@ -245,7 +289,7 @@
             [surface].concat(Array.from(surface.querySelectorAll('*'))).forEach(function (element) {
                 var css = getComputedStyle(element);
                 if (css.display === 'none') { return; }
-                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) && !(trustedNotes.has(element)&&css.display==='grid') || css.float !== 'none' || css.columnCount !== 'auto' && +css.columnCount > 1 || css.columnWidth !== 'auto' || +css.opacity !== 1) { throw new Error('This document uses a layout that Office export cannot represent yet.'); }
+                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) && !(trustedNotes.has(element)&&css.display==='grid') || css.float !== 'none' || css.columnCount !== 'auto' && +css.columnCount > 1 || css.columnWidth !== 'auto' || +css.opacity !== 1) { throw refuse('This document uses a layout that Office export cannot represent yet.'); }
             });
             var blocks = [],notes=[];
             function children(parent, target) { parent.childNodes.forEach(function (node) { block(node, target); }); }
@@ -264,10 +308,10 @@
                 }
                 if (node.matches('table')) {
                     var rows = Array.from(node.rows).map(function (row) { return Array.from(row.cells).map(function (cell) {
-                        if (cell.colSpan !== 1 || cell.rowSpan !== 1) { throw new Error('Merged table cells are not supported by document export.'); }
+                        if (cell.colSpan !== 1 || cell.rowSpan !== 1) { throw refuse('Merged table cells are not supported by document export.'); }
                         return { runs: inline(cell), style: typography(cell), rtl: getComputedStyle(cell).direction === 'rtl' };
                     }); });
-                    if (rows.length && rows.some(function (r) { return r.length !== rows[0].length; })) { throw new Error('Export tables must be rectangular.'); }
+                    if (rows.length && rows.some(function (r) { return r.length !== rows[0].length; })) { throw refuse('Export tables must be rectangular.'); }
                     if (rows.length) { target.push({ kind: 'table', rows: rows }); } return;
                 }
                 if (node.matches('ul,ol')) {
@@ -281,12 +325,12 @@
                 }
                 if (node.matches('blockquote')) { var quoted = []; children(node, quoted); if (quoted.length) { target.push({ kind: 'quote', blocks: quoted }); } return; }
                 var css = getComputedStyle(node);
-                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) || css.float !== 'none') { throw new Error('This document uses a layout that Office export cannot represent yet.'); }
+                if (/^(flex|grid|inline-flex|inline-grid)$/.test(css.display) || css.float !== 'none') { throw refuse('This document uses a layout that Office export cannot represent yet.'); }
                 children(node, target);
             }
             children(surface, blocks);
-            noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw new Error('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw new Error('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
-            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: collapsible ? ['Collapsible sections are exported open, without their frame.'] : [], pdfWarnings: ['PDF uses Roboto instead of the document font.'] };
+            noteNodes.forEach(function(node,label){var content=[];children(node.querySelector(':scope > .doc-footnote-body'),content);function check(items){items.forEach(function(b){if(b.kind==='table'||b.kind==='break')throw refuse('Footnote export supports paragraphs, lists, quotations and pictures. Move tables or page breaks into the document body.');if((b.runs||[]).some(function(r){return r.footnote;}))throw refuse('A footnote cannot contain another footnote reference in Office export.');if(b.blocks)check(b.blocks);(b.items||[]).forEach(check);});}check(content);notes.push({label:label,number:noteContext[label],blocks:content});});
+            return { blocks: blocks, footnotes:notes, page: page, furniture: running, properties: props, date: documentDate(props.date), warnings: collapsible ? ['Collapsible sections are exported open, without their frame.'] : [], pdfWarnings: ['PDF uses Noto Sans instead of the document font.'] };
         } finally { if (controller) { controller.destroy(); } boundary.remove(); }
     }
     function docxDocument(model, D) {
@@ -336,10 +380,12 @@
             sections: [{ headers: { default: running('header'), first: running('header', !model.page.furniture.first) }, footers: { default: running('footer'), first: running('footer') }, properties: { titlePage: !model.page.furniture.first, page: { size: { width: Math.round(model.page.width * 20), height: Math.round(model.page.height * 20) }, margin: { header: Math.max(0, m[1] / 2 - 6) * 20, footer: Math.max(0, m[3] / 2 - 6) * 20, left: m[0] * 20, top: m[1] * 20, right: m[2] * 20, bottom: m[3] * 20 } } }, children: children.length ? children : [new D.Paragraph({})] }] });
     }
     function pdfDefinition(model) {
-        function runs(items) { return items.map(function (r) { return { text: r.text, bold: r.bold, italics: r.italic, color: '#' + (r.color || '202124'), fontSize: r.size || 11,
+        function runs(items) { return items.map(function (r) { var run = { text: r.text, bold: r.bold, italics: r.italic, color: '#' + (r.color || '202124'), fontSize: r.size || 11,
             decoration: [r.underline ? 'underline' : null, r.strike ? 'lineThrough' : null].filter(Boolean), background: r.mark ? '#ffff00' : undefined,
             link: r.link && r.link[0] !== '#' ? new URL(r.link, location.href).href : undefined, linkToDestination: r.link && r.link[0] === '#' ? r.link.slice(1) : undefined,
-            sup: r.sup, sub: r.sub }; }); }
+            sup: r.sup, sub: r.sub };
+            // pdfmake reads a run's font key even when it is undefined, so only a run drawn in the fallback has one (pdfModel).
+            if (r.fallback) { run.font = 'Roboto'; } return run; }); }
         function write(blocks) { return blocks.map(function (b) {
             if (b.kind === 'paragraph') { return { text: runs(b.runs), alignment: (b.style || {}).align, lineHeight: (b.style || {}).leading, margin: [0, b.level ? 8 : 0, 0, (b.style || {}).after || 0], id: b.id, headlineLevel:(b.style||{}).keepNext?b.level||1:undefined, preserveLeadingSpaces: !!b.code }; }
             if (b.kind === 'list') { var list = {}; list[b.ordered ? 'ol' : 'ul'] = b.items.map(function (item) { return { stack: write(item) }; }); list.start = b.start; list.margin = [0, 0, 0, 6]; return list; }
@@ -357,7 +403,7 @@
         return { content: write(model.blocks), pageSize: { width: model.page.width, height: model.page.height }, pageMargins: model.page.margins, header: running('header'), footer: running('footer'),
             pageBreakBefore:function(current,following,next,previous){return !!current.headlineLevel&&!following.length&&next.length>0&&previous.length>0;},
             background: { canvas: [{ type: 'rect', x: 0, y: 0, w: model.page.width, h: model.page.height, color: '#' + (model.page.background || 'ffffff') }] },
-            defaultStyle: { font: 'Roboto', fontSize: 11, color: '#202124' },
+            defaultStyle: { font: 'NotoSans', fontSize: 11, color: '#202124' },
             info: Object.assign({ title: model.properties.title || '', author: model.properties.author || '', subject: model.properties.subject || '', keywords: model.properties.keywords || '' },
                 model.date ? { creationDate: model.date, modDate: model.date } : {}) };
     }
@@ -371,14 +417,21 @@
             await K.loadScript(K.here + 'vendor/docx-9.15.2/index.js' + K.stamp);
             blob = await window.docx.Packer.toBlob(docxDocument(model, window.docx), false, model.date ? [{ path: 'docProps/core.xml', data: coreProperties(model.properties, model.date) }] : []);
         } else {
-            if((model.footnotes||[]).length){
+            var fonts = await pdfFonts(K), drawn = pdfModel(model, fonts);
+            if((drawn.footnotes||[]).length){
                 await K.loadScript(K.here+'pdf-notes.js'+K.stamp);
-                blob=await window.yavcFootnotePDF.write(model,K);
+                blob=await window.yavcFootnotePDF.write(drawn,K);
             }else{
-            checkGlyphs(model.blocks.concat([].concat(model.furniture.header, model.furniture.footer)), await pdfFont(K));
+            checkGlyphs(drawn.blocks.concat([].concat(drawn.furniture.header, drawn.furniture.footer)), fonts);
             await K.loadScript(K.here + 'vendor/pdfmake-0.2.23/pdfmake.min.js' + K.stamp);
-            await K.loadScript(K.here + 'vendor/pdfmake-0.2.23/vfs_fonts.js' + K.stamp);
-            blob = await new Promise(function (resolve, reject) { var timer = setTimeout(function () { reject(new Error('PDF generation did not finish. Try a smaller document.')); }, 30000); try { window.pdfMake.createPdf(pdfDefinition(model)).getBlob(function (value) { clearTimeout(timer); resolve(value); }); } catch (err) { clearTimeout(timer); reject(err); } });
+            /* pdfmake's documented createPdf(definition, tableLayouts, fonts, vfs), given Noto Sans and the Roboto it falls back to from the vendored
+               font files. The bundled vfs_fonts.js is not needed: it registers Roboto where it cannot be read back, and the files are beside it. */
+            var vfs = {}; NOTO.concat(ROBOTO).forEach(function (name, i) { vfs[name] = base64(fonts.buffers[i]); });
+            var families = { NotoSans: { normal: NOTO[0], bold: NOTO[1], italics: NOTO[2], bolditalics: NOTO[3] }, Roboto: { normal: ROBOTO[0], bold: ROBOTO[1], italics: ROBOTO[2], bolditalics: ROBOTO[3] } };
+            /* They are also pdfmake's defaults from now on (its documented addVirtualFileSystem and setFonts, which vfs_fonts.js used for Roboto), so a
+               caller that makes a PDF from pdfDefinition with pdfMake.createPdf after an export draws with the same fonts. */
+            window.pdfMake.addVirtualFileSystem(vfs); window.pdfMake.setFonts(families);
+            blob = await new Promise(function (resolve, reject) { var timer = setTimeout(function () { reject(new Error('PDF generation did not finish. Try a smaller document.')); }, 30000); try { window.pdfMake.createPdf(pdfDefinition(drawn), null, families, vfs).getBlob(function (value) { clearTimeout(timer); resolve(value); }); } catch (err) { clearTimeout(timer); reject(err); } });
             }
         }
         if (options.current && !options.current()) { throw new Error('The document changed during export. Export it again.'); }
