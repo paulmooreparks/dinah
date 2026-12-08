@@ -1,4 +1,4 @@
-# Hold 'Em and Spades mockup
+# Hold 'Em, Spades and Bridge mockup
 
 Open `index.html` in a browser from this checkout. It opens on the Hold 'Em window with no query string. Every player, bio and usage figure is invented, and nothing calls a provider; a small betting engine plays the model seats at random, always choosing one of the legal moves.
 
@@ -27,6 +27,18 @@ Open `spades.html`, or choose Spades in the launcher's Games category. Spades is
 4. The score above the felt shows each partnership's bid, tricks, score and bags, and whether spades are broken.
 5. Model Spades is a table of models only. It opens paused, and Play starts it. Show Every Hand lists each seat's hand under the score and adds each move's reasoning to Moves. Where the felt is too short for the trick's cross, the trick is laid out in a row across the middle, each card marked with who played it, so its cards never touch a plate and are never less than half the height of a card in hand. Closing the window pauses it, and reopening never restarts it.
 6. Long Night ended at the hand limit, and Quick Game was won on points. Each shows the winning partnership.
+
+## Bridge
+
+Open `bridge.html`, or choose Bridge in the launcher's Games category. Bridge is Chicago bridge, an extension of its own on the same shared host script.
+
+1. The Bridge window lists its tables. New Table has four seats in two partnerships and a hand limit of 20 deals, counting deals that are passed out, with no buy-in and no other settings.
+2. Tuesday Bridge opens on your call; East dealt and passed. The auction is the usual four columns with the dealer marked. The bidding box offers a level, then the strains that level allows, then Pass, and Double or Redouble only where allowed.
+3. Bid 1♠ and pass when it comes back. The contract, the declarer, any doubling and who is vulnerable show above the felt.
+4. After the opening lead the dummy lies face up beside its seat. On the dummy's turn you play from it: its legal cards are raised and your own hand is greyed. On a phone-width window the dummy has a row of its own under the felt.
+5. Late Round has you as the dummy. The declarer plays your cards, and you press nothing.
+6. The Score tab is the Chicago score sheet: the round's four deals with the dealer, who is vulnerable, the contract and each side's score, the part scores carried and the totals.
+7. Model Bridge is a table of models only, with Show Every Hand. Club Night shows the winning partnership, and Even Match a shared win.
 
 ## Check
 

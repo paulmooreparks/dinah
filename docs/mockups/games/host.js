@@ -11,11 +11,11 @@
 
   /* The launcher, as Dinah's lists it: a category list and its entries.
      Each game is an extension of its own, found under Games. */
-  var PAGES = { 'Hold \'Em': 'index.html', 'Spades': 'spades.html' };
+  var PAGES = { 'Hold \'Em': 'index.html', 'Spades': 'spades.html', 'Bridge': 'bridge.html' };
   var LAUNCH = [
     ['documents', 'Diagrams', 'branch'], ['documents', 'Docs', 'document'], ['documents', 'Editor', 'file'], ['documents', 'Files', 'folder'], ['documents', 'Slides', 'image'],
     ['chats', 'Org Chart', 'branch'], ['terminals', 'Terminal', 'terminal'], ['tools', 'Git', 'commit'],
-    ['games', 'Hold \'Em', 'diamond'], ['games', 'Spades', 'diamond'], ['settings', 'Settings', 'gear']
+    ['games', 'Hold \'Em', 'diamond'], ['games', 'Spades', 'diamond'], ['games', 'Bridge', 'diamond'], ['settings', 'Settings', 'gear']
   ];
   var CATS = [['', 'All'], ['documents', 'Documents'], ['chats', 'Chats'], ['terminals', 'Terminals'], ['tools', 'Tools'], ['games', 'Games'], ['settings', 'Settings']];
   var launchCat = 'games';
@@ -91,7 +91,7 @@
      details. */
   function placeTalk(wrap) {
     var area = wrap.getBoundingClientRect();
-    var blocks = Array.prototype.map.call(wrap.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-pot, .pk-controls:not([hidden]), .gm-side-toggle, .sp-score, .sp-reveal, .sp-hand, .sp-who'), function (e) { return e.getBoundingClientRect(); })
+    var blocks = Array.prototype.map.call(wrap.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-pot, .pk-controls:not([hidden]), .gm-side-toggle, .sp-score, .sp-reveal, .sp-hand, .sp-who, .br-strip, .br-dummy'), function (e) { return e.getBoundingClientRect(); })
       .filter(function (r) { return r.width && r.height; });
     function meet(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
     wrap.querySelectorAll('.pk-say').forEach(function (say) {

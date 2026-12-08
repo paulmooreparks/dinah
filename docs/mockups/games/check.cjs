@@ -16,6 +16,7 @@ const { acquire } = require(path.join(e2e, 'lib/browser-lock'));
 const out = path.join(require('os').tmpdir(), 'games-mockup'); fs.mkdirSync(out, { recursive: true });
 const url = pathToFileURL(path.join(__dirname, 'index.html')).href;
 const spadesUrl = pathToFileURL(path.join(__dirname, 'spades.html')).href;
+const bridgeUrl = pathToFileURL(path.join(__dirname, 'bridge.html')).href;
 
 async function boxes(p) {
   return p.evaluate(() => {
@@ -55,10 +56,15 @@ async function geometry(p) {
       document.querySelectorAll('.sp-trick .pk-card').forEach(c => { if (R(c).height < least - 0.5) faults.push('trick card too small: ' + Math.round(R(c).height) + ' under ' + Math.round(least)); });
       document.querySelectorAll('.sp-trick .sp-who').forEach(w => { if (shown(w)) plates.forEach(pl => { if (meet(R(w), R(pl))) faults.push('trick label on a plate'); }); });
     }
+    document.querySelectorAll('.br-dummy').forEach(d => {
+      plates.forEach(pl => { if (meet(R(d), R(pl))) faults.push('dummy on the plate of ' + pl.querySelector('.pk-name-text').textContent); });
+      document.querySelectorAll('.sp-trick .pk-card, .sp-trick .sp-who').forEach(c => { if (shown(c) && meet(R(d), R(c))) faults.push('trick under the dummy'); });
+      d.querySelectorAll('.br-chip').forEach(c => { if (!inside(R(c))) faults.push('dummy card off screen'); });
+    });
     plates.forEach((a, i) => plates.slice(i + 1).forEach(b => { if (meet(R(a), R(b))) faults.push('plates touch: ' + a.querySelector('.pk-name-text').textContent + ' and ' + b.querySelector('.pk-name-text').textContent); }));
     plates.forEach(pl => { const b = pl.querySelector('.pk-info'), t = pl.querySelector('.pk-name-text'); if (b && t && meet(R(b), R(t))) faults.push('info button touches the name ' + t.textContent); });
     const area = R(document.querySelector('.pk-felt-wrap'));
-    const talkBlocks = Array.from(document.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-controls:not([hidden]), .sp-score, .sp-reveal:not([hidden]), .sp-who')).filter(shown);
+    const talkBlocks = Array.from(document.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-controls:not([hidden]), .sp-score, .sp-reveal:not([hidden]), .sp-who, .br-strip, .br-dummy')).filter(shown);
     if (pot && pot.textContent.trim()) talkBlocks.push(pot);
     document.querySelectorAll('.pk-say').forEach(say => {
       if (!shown(say)) return;
@@ -146,6 +152,91 @@ async function spadesStates(p, tag, theme, ok) {
   await p.screenshot({ path: path.join(out, 'sp-limit-' + tag + '.png') });
   await open('#t=s4');
   ok(tag + ' Spades: a game won on points shows its winners', /East and West win/.test(await p.locator('.sp-outcome').innerText()));
+}
+
+/* The Bridge window and table, at the same sizes and in the same themes. */
+async function bridgeStates(p, tag, theme, ok) {
+  const open = async hash => {
+    await p.goto('about:blank'); await p.goto(bridgeUrl + (hash || ''));
+    await p.waitForFunction(() => document.documentElement.dataset.mockReady === 'true');
+    if (theme === 'dark' && await p.evaluate(() => document.documentElement.dataset.theme) !== 'dark') await p.click('#gm-theme');
+    await p.waitForTimeout(150);
+  };
+  const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.gm-toolbar').scrollWidth <= document.querySelector('.gm-toolbar').clientWidth + 1);
+  await open('');
+  ok(tag + ' Bridge opens on its tables', await p.locator('.gm-table-grid tbody tr').count() === 5 && await p.locator('#gm-win-title').innerText() === 'Bridge');
+  await p.screenshot({ path: path.join(out, 'br-home-' + tag + '.png') });
+  await p.locator('.gm-toolbar [data-cmd="new"]').click();
+  await p.locator('.sp-seat-row').first().waitFor();
+  ok(tag + ' Bridge form: four seats, a hand limit of 20, no buy-in or settings', await p.locator('.sp-seat-row').count() === 4 && await p.locator('.sp-pair').count() === 2 &&
+    await p.locator('.gm-new [data-f="limit"]').inputValue() === '20' && await p.locator('.gm-new [data-f="stack"], .gm-new [data-f="pace"], .gm-new [data-f="cap"], .gm-new .switch').count() === 0);
+  ok(tag + ' Bridge form fits', await fits());
+  await p.screenshot({ path: path.join(out, 'br-new-' + tag + '.png') });
+
+  await open('#t=b1');
+  ok(tag + ' Bridge auction marks the dealer', await p.locator('.br-auction-table th.is-dealer').innerText().then(s => /East/.test(s)));
+  ok(tag + ' Bridge box offers no Double before an opponent bids', await p.locator('.br-box [data-call="X"], .br-box [data-call="XX"]').count() === 0 && await p.locator('.br-box [data-level]').count() === 7);
+  let g = await geometry(p); ok(tag + ' Bridge auction: nothing overlaps or is cut short', !g.length, g);
+  ok(tag + ' Bridge auction fits', await fits());
+  await p.screenshot({ path: path.join(out, 'br-auction-' + tag + '.png') });
+  await p.locator('.br-box [data-level="1"]').click();
+  ok(tag + ' Bridge strains for one', await p.locator('.br-box [data-call^="1"]').count() === 5);
+  await p.locator('.br-box [data-call="1s"]').click();
+  await p.waitForFunction(() => document.querySelector('.br-box [data-call="P"]'), null, { timeout: 30000 });
+  const offered = await p.evaluate(() => { const t = __bridge.tables.b1, ok = __bridge.legalCalls(t.hand, 0); return { level: Array.from(document.querySelectorAll('.br-box [data-level]')).map(b => +b.dataset.level), min: Math.min.apply(null, ok.filter(c => /^\d/.test(c)).map(c => +c[0])), x: document.querySelectorAll('.br-box [data-call="X"]').length, okX: ok.includes('X') }; });
+  ok(tag + ' Bridge box offers only legal levels and calls', offered.level[0] === offered.min && offered.x === (offered.okX ? 1 : 0), offered);
+  await p.locator('.br-box [data-call="P"]').click();
+  await p.waitForFunction(() => document.querySelectorAll('.br-chip:not(:disabled)').length > 0, null, { timeout: 30000 });
+  ok(tag + ' Bridge shows the contract and declarer', /2♠ by South/.test(await p.locator('.br-strip').innerText()) && /Vulnerable/.test(await p.locator('.br-strip').innerText()));
+  const dummy = await p.evaluate(() => {
+    const t = __bridge.tables.b1, ok = __bridge.legal(t, t.hand.dummy);
+    const on = Array.from(document.querySelectorAll('.br-chip:not(:disabled)')).map(b => b.dataset.dummy);
+    return { same: on.length === ok.length && on.every(c => ok.includes(c)), ownOff: Array.from(document.querySelectorAll('.sp-card-btn')).every(b => b.disabled && b.classList.contains('is-greyed')) };
+  });
+  ok(tag + ' Bridge: the declarer plays the dummy\'s legal cards, own hand greyed', dummy.same && dummy.ownOff, dummy);
+  g = await geometry(p); ok(tag + ' Bridge dummy: nothing overlaps or is cut short', !g.length, g);
+  await p.screenshot({ path: path.join(out, 'br-dummy-' + tag + '.png') });
+  if (await p.locator('#gm-toasts .toast-close').count()) await p.locator('#gm-toasts .toast-close').click();
+  await p.locator('.br-chip:not(:disabled)').first().click();
+  await p.waitForFunction(() => document.querySelectorAll('.sp-card-btn:not(:disabled)').length > 0 || document.querySelectorAll('.br-chip:not(:disabled)').length > 0, null, { timeout: 30000 });
+  const own = await p.evaluate(() => {
+    const t = __bridge.tables.b1, h = t.hand;
+    if (h.turn !== 0) return { skip: true };
+    const ok = __bridge.legal(t, 0), on = Array.from(document.querySelectorAll('.sp-card-btn:not(:disabled)')).map(b => b.dataset.card);
+    return { same: on.length === ok.length && on.every(c => ok.includes(c)), chipsOff: document.querySelectorAll('.br-chip:not(:disabled)').length === 0 };
+  });
+  ok(tag + ' Bridge: on the declarer\'s own turn, own legal cards only', own.skip || (own.same && own.chipsOff), own);
+  g = await geometry(p); ok(tag + ' Bridge play: nothing overlaps or is cut short', !g.length, g);
+
+  await open('#t=b2');
+  const asDummy = await p.evaluate(() => ({ note: (document.querySelector('.br-hand-note') || {}).textContent || '', pressable: document.querySelectorAll('.sp-card-btn:not(:disabled)').length }));
+  ok(tag + ' Bridge: as the dummy, the person presses nothing', /dummy/.test(asDummy.note) && asDummy.pressable === 0, asDummy);
+  g = await geometry(p); ok(tag + ' Bridge as dummy: nothing overlaps or is cut short', !g.length, g);
+  await p.screenshot({ path: path.join(out, 'br-as-dummy-' + tag + '.png') });
+  await p.locator('[data-tab="score"]').evaluate(b => b.click());
+  ok(tag + ' Bridge score sheet: four deals, part scores and totals', await p.locator('.br-sheet tbody tr').count() === 4 && /Part scores carried/.test(await p.locator('.br-sheet').textContent()));
+
+  await open('#t=b3');
+  ok(tag + ' Bridge model table opens paused', !(await p.evaluate(() => __bridge.playing('b3'))));
+  await p.locator('.gm-toolbar [data-cmd="play"]').click();
+  await p.waitForTimeout(2500);
+  g = await geometry(p); ok(tag + ' Bridge model table: nothing overlaps or is cut short', !g.length, g);
+  await p.locator('.gm-toolbar [data-cmd="reveal"]').click();
+  ok(tag + ' Bridge Show Every Hand shows four hands', await p.locator('.sp-reveal-row').count() === 4);
+  await p.waitForTimeout(1500);
+  g = await geometry(p); ok(tag + ' Bridge every hand shown: nothing overlaps or is cut short', !g.length, g);
+  ok(tag + ' Bridge model table fits', await fits());
+  await p.screenshot({ path: path.join(out, 'br-every-hand-' + tag + '.png') });
+  await p.locator('#gm-close').click();
+  ok(tag + ' Bridge: closing pauses at once', !(await p.evaluate(() => __bridge.playing('b3'))));
+  await p.locator('#gm-reopen').click();
+  ok(tag + ' Bridge: reopening does not restart', !(await p.evaluate(() => __bridge.playing('b3'))));
+
+  await open('#t=b4');
+  ok(tag + ' Bridge: the finished game shows its winners', /North and South win/.test(await p.locator('.sp-outcome').innerText()));
+  await p.screenshot({ path: path.join(out, 'br-finished-' + tag + '.png') });
+  await open('#t=b5');
+  ok(tag + ' Bridge: a tie is a shared win', /shared win/i.test(await p.locator('.sp-outcome').innerText()));
 }
 
 async function noHoverOnly(p) {
@@ -275,6 +366,7 @@ async function noHoverOnly(p) {
       ok(tag + ' a finished game shows its standings', await p.locator('.pk-standings tbody tr').count() === 2);
       await p.screenshot({ path: path.join(out, 'finished-' + tag + '.png') });
       await spadesStates(p, tag, theme, ok);
+      await bridgeStates(p, tag, theme, ok);
       ok(tag + ' no page errors', errors.length === 0, errors);
       await p.close();
     }

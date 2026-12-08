@@ -1,0 +1,89 @@
+/* Bridge (bridge.js), on the Spades table's styles: the auction and the
+   contract above the felt, the bidding box in its middle, the dummy beside
+   its seat, and the Chicago score sheet beside the table. */
+
+/* The auction as the usual four columns, West to South, the dealer marked;
+   beside it the contract, who is vulnerable and the totals. Its height is
+   fixed, so the felt does not move as calls are made. */
+.br-strip { flex: none; display: flex; align-items: stretch; gap: var(--space-4); height: 6.2rem; padding-inline-end: 2.6rem; min-width: 0; }
+.br-auction { flex: none; height: 100%; overflow-y: auto; }
+.br-auction-table { border-collapse: collapse; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.br-auction-table th, .br-auction-table td { width: 3.4rem; padding: 1px 4px; text-align: center; white-space: nowrap; }
+.br-auction-table thead th { position: sticky; top: 0; background: var(--bg); color: var(--text-muted); font-weight: 600; }
+.br-auction-table thead th.is-dealer { color: var(--text); }
+.br-auction-table .pk-dealer { min-width: 1rem; height: 1rem; font-size: 8px; vertical-align: 1px; }
+.br-call { font-weight: 700; }
+.br-call.is-pass { font-weight: 400; color: var(--text-muted); }
+.br-info { min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: var(--text-xs); }
+.br-line { margin: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.br-line strong { font-size: var(--text-sm); }
+.br-totals .sp-side { height: .9rem; font-size: 8px; vertical-align: 1px; }
+
+/* The bidding box: the level, then the strain, then Pass and, where
+   allowed, Double or Redouble. A call that cannot be made is absent. */
+.sp-center .pk-controls.br-box { position: static; margin: 0; width: max-content; flex-direction: column; flex-wrap: nowrap; gap: 6px; }
+.br-row { display: flex; gap: 4px; justify-content: center; }
+.br-level, .br-strain { min-width: 2.2rem; justify-content: center; }
+.br-level[aria-pressed="true"] { border-color: var(--accent); }
+.br-gap { display: inline-block; width: 2.2rem; }
+
+/* The dummy, by suit, face up beside its seat; its cards are raised and
+   pressable only when the person declares and it is the dummy's turn. */
+.br-dummy { position: absolute; z-index: 2; padding: 4px 6px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); box-shadow: var(--shadow-card); font-size: var(--text-sm); }
+.br-dummy.is-yours { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring), var(--shadow-card); }
+.br-dummy-head { font-size: var(--text-xs); font-weight: 600; color: var(--text-muted); }
+.br-dummy.is-yours .br-dummy-head { color: var(--accent); }
+.br-dummy-row { display: flex; align-items: center; gap: 3px; min-height: 1.65rem; }
+.br-dummy-suit { width: 1rem; text-align: center; }
+.br-void { color: var(--text-muted); }
+.br-chip { min-width: 1.5rem; height: 1.5rem; padding: 0 3px; border: 1px solid rgba(0, 0, 0, .25); border-radius: 4px; background: var(--pk-card); color: var(--pk-card-ink); font: inherit; font-weight: 700; box-shadow: 0 1px 2px rgba(0, 0, 0, .3); cursor: pointer; }
+.br-chip.pk-red-text { color: var(--pk-card-red); }
+.br-chip:disabled { cursor: default; box-shadow: none; }
+.br-chip:not(:disabled):hover, .br-chip:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.br-chip.is-greyed { opacity: .4; }
+
+.br-dummy-slot { display: none; }
+
+/* The person as the dummy: the declarer plays their hand. */
+.sp-hand.is-dummy { flex-direction: column; align-items: center; }
+.br-hand-note { margin: 0 0 4px; font-size: var(--text-xs); color: var(--text-muted); }
+
+/* The Chicago score sheet. */
+.br-sheet { width: 100%; border-collapse: collapse; font-size: var(--text-xs); font-variant-numeric: tabular-nums; }
+.br-sheet th, .br-sheet td { padding: 3px 4px; border-top: 1px solid var(--border); text-align: start; white-space: nowrap; }
+.br-sheet thead th { border-top: 0; color: var(--text-muted); font-weight: 600; }
+.br-sheet .pk-num { text-align: end; }
+.br-sheet tr.is-now td, .br-sheet tr.is-now th { font-weight: 700; }
+.br-sheet tfoot th, .br-sheet tfoot td { font-weight: 600; }
+.br-history { margin-top: var(--space-3); }
+
+/* A narrower window: the levels and the strains share a row, so the box
+   takes two rows and fits between the plates. */
+.br-break { display: none; }
+@container (max-width: 900px) {
+  .sp-center .pk-controls.br-box { flex-direction: row; flex-wrap: wrap; justify-content: center; max-width: calc(100cqw - 2 * var(--seat-w) - 3rem); gap: 4px; padding: 6px; }
+  .br-box .br-row { display: contents; }
+  .br-box .br-break { display: block; flex-basis: 100%; height: 0; }
+  .br-box .br-gap { display: none; }
+  /* The dummy in two columns of suits, so it takes half the height. */
+  .br-dummy { display: grid; grid-template-columns: auto auto; column-gap: 12px; padding: 3px 6px; }
+  .br-dummy-head { grid-column: 1 / -1; }
+  .br-dummy-row { min-height: 1.45rem; }
+  .br-chip { min-width: 1.35rem; height: 1.35rem; font-size: var(--text-xs); }
+}
+@container (max-width: 600px) {
+  .br-main .sp-center { top: 55%; }
+  .br-dummy-slot { display: flex; flex: none; height: 2.2rem; justify-content: center; align-items: center; }
+  .br-dummy-slot .br-dummy { position: static; display: flex; align-items: center; gap: 6px; padding: 2px 4px; }
+  .br-dummy-slot .br-dummy-head { display: none; }
+  .br-dummy-slot .br-dummy-row { min-height: 0; gap: 1px; }
+  .br-dummy-slot .br-chip { min-width: 1.15rem; height: 1.4rem; padding: 0 1px; font-size: 11px; }
+  .br-dummy-slot .br-dummy-suit { width: .8rem; font-size: 12px; }
+  .br-main:not(.has-person) .sp-felt { margin-bottom: 0; }
+  .sp-center .pk-controls.br-box { max-width: calc(100cqw - 2.5rem); }
+  .br-strip { flex-direction: column; gap: 4px; height: 9.6rem; }
+  .br-auction { height: 4.6rem; }
+  .br-auction-table th, .br-auction-table td { width: 4rem; }
+  .br-gap { width: 1.9rem; }
+  .br-level, .br-strain { min-width: 1.9rem; padding-inline: 4px; }
+}

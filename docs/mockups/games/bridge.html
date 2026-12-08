@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bridge mockup</title>
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/pudl/pudl.css">
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/app.css">
+<link rel="stylesheet" href="poker.css">
+<link rel="stylesheet" href="games.css">
+<link rel="stylesheet" href="spades.css">
+<link rel="stylesheet" href="bridge.css">
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-fields.js" defer></script>
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-menu.js" defer></script>
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-toolbar.js" defer></script>
+<script src="host.js" defer></script>
+<script src="bridge.js" defer></script>
+</head>
+<body>
+<!-- The review bar is the mockup's own and is not proposed product UI. -->
+<header class="gm-review">
+  <h1>Bridge</h1><span class="gm-review-tag">Mockup · invented players</span>
+  <label for="gm-size">Window</label>
+  <span class="form-select-wrap"><select id="gm-size" class="form-select"><option value="max">Maximised</option><option value="float">Floating</option></select></span>
+  <button id="gm-theme" class="btn btn-sm" type="button">Dark</button>
+</header>
+<!-- Dinah's own bar, drawn by the host. A table window adds its Table menu. -->
+<nav class="gm-hostbar" aria-label="Dinah">
+  <button type="button" class="btn btn-sm" id="gm-launcher-btn" popovertarget="gm-launcher" aria-label="Launcher" title="Launcher"><span class="glyph" style="--glyph: var(--glyph-app)" aria-hidden="true"></span><span class="toolbar-words">Launcher</span></button>
+  <span class="gm-host-title">File</span><span class="gm-host-title">Edit</span><span class="gm-host-title">View</span><span class="gm-host-title">Window</span>
+  <div class="menu" id="gm-table-menu-wrap" hidden><button type="button" class="gm-host-title gm-host-menu" id="gm-table-menu-btn" popovertarget="gm-table-menu">Table</button>
+    <nav class="menu-panel" popover id="gm-table-menu" data-menu-anchor="gm-table-menu-btn" aria-label="Table"></nav></div>
+</nav>
+<section class="menu-panel start-menu gm-launcher" id="gm-launcher" popover aria-label="Launcher">
+  <div class="start-search"><input class="md-filter" type="search" aria-label="Find a tool or applet" placeholder="Find a tool or applet" id="gm-launcher-find"></div>
+  <div class="gm-launcher-body">
+    <ul class="row-list start-category-list gm-launcher-cats" id="gm-launcher-cats"></ul>
+    <ul class="row-list start-items gm-launcher-items" id="gm-launcher-items"></ul>
+  </div>
+</section>
+<div class="toast-region gm-toast-region" id="gm-toasts" aria-live="polite"></div>
+<main class="gm-desk" id="gm-desk">
+  <section class="gm-window pudl-poker" id="gm-window" aria-labelledby="gm-win-title">
+    <div class="gm-titlebar">
+      <span class="glyph" style="--glyph: var(--glyph-diamond)" aria-hidden="true"></span>
+      <h2 class="gm-win-title" id="gm-win-title">Bridge</h2>
+      <button type="button" class="icon-btn" aria-label="Close" title="Close" id="gm-close"><span class="glyph" style="--glyph: var(--glyph-close)" aria-hidden="true"></span></button>
+    </div>
+    <div class="toolbar gm-toolbar" role="toolbar" aria-label="Games" id="gm-toolbar"></div>
+    <div class="gm-view" id="gm-view"></div>
+    <div class="gm-statusbar" id="gm-status" role="status"></div>
+  </section>
+  <div class="gm-closed" id="gm-closed" hidden>
+    <button type="button" class="btn" id="gm-reopen"><span class="glyph" style="--glyph: var(--glyph-diamond)" aria-hidden="true"></span><span id="gm-reopen-words">Bridge</span></button>
+  </div>
+</main>
+<div class="popover pointer pk-pop gm-pop" id="gm-pop" popover></div>
+<dialog class="dialog pk-dialog" id="gm-add" aria-labelledby="gm-add-title">
+  <form method="dialog" id="gm-add-form">
+    <h3 class="dialog-title" id="gm-add-title">Add Player</h3>
+    <div class="pk-add-seat gm-seats" id="gm-add-seat"></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="gm-add-cancel">Cancel</button><button type="submit" class="btn btn-primary"><span class="glyph" style="--glyph: var(--glyph-plus)" aria-hidden="true"></span>Add</button></div>
+  </form>
+</dialog>
+<dialog class="dialog pk-dialog" id="gm-settings" aria-labelledby="gm-settings-title">
+  <form method="dialog" id="gm-settings-form">
+    <h3 class="dialog-title" id="gm-settings-title">Table Settings</h3>
+    <div class="gm-settings-grid" id="gm-settings-body"></div>
+    <div class="dialog-actions"><button type="button" class="btn" id="gm-settings-cancel">Cancel</button><button type="submit" class="btn btn-primary">Save</button></div>
+  </form>
+</dialog>
+<dialog class="dialog pk-dialog" id="gm-confirm" aria-labelledby="gm-confirm-title">
+  <form method="dialog">
+    <h3 class="dialog-title" id="gm-confirm-title"><span class="glyph pk-warn" style="--glyph: var(--glyph-warning)" aria-hidden="true"></span><span id="gm-confirm-text"></span></h3>
+    <div class="dialog-actions"><button type="submit" class="btn" value="cancel">Cancel</button><button type="submit" class="btn btn-danger" value="ok">Delete</button></div>
+  </form>
+</dialog>
+</body>
+</html>
