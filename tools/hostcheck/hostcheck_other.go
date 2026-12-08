@@ -9,7 +9,7 @@ import (
 	"runtime"
 	"strings"
 
-	"studio/internal/hostintegration"
+	"studio/tools/hostintegration"
 )
 
 // Elsewhere than Windows the ordinary installation writes no PATH entry and no

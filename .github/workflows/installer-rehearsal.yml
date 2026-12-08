@@ -1,8 +1,5 @@
 # Rehearses Dinah's packaged installer on disposable GitHub-hosted machines
-# with invented data. It publishes nothing. It runs when the named rehearsal
-# branch below is pushed, using the pinned extension commit in the environment
-# block, and it can be started by hand once the workflow file is on the default
-# branch:
+# with invented data. It publishes nothing. It is started by hand:
 #
 #   gh workflow run installer-rehearsal.yml --ref <branch> -f extension_ref=<commit>
 #
@@ -15,9 +12,6 @@
 name: Installer rehearsal
 
 on:
-  push:
-    branches:
-      - integrator/installer-rehearsal-20261204
   workflow_dispatch:
     inputs:
       extension_ref:
@@ -172,7 +166,7 @@ jobs:
         env:
           CGO_ENABLED: "0"
         run: |
-          go test -count=1 -v ./internal/installlayout/ ./internal/hostintegration/ ./tools/packageinventory/ ./tools/layoutcheck/ ./tools/recoverycheck/ ./tools/hostcheck/
+          go test -tags hostrehearsal -count=1 -v ./internal/installlayout/ ./tools/hostintegration/ ./tools/packageinventory/ ./tools/layoutcheck/ ./tools/recoverycheck/ ./tools/hostcheck/
           go test -count=1 -v -run 'TestAPinnedCopy|TestReleasingAGeneration|TestADamagedPinFile|TestPinsRefuse|TestThePinFile|TestAHold|TestAnInterruptedGeneration|TestHolds' ./internal/programs/
 
   # Installs the packaged programs in local mode and measures the machine

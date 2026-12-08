@@ -1,4 +1,4 @@
-//go:build windows
+//go:build windows && hostrehearsal
 
 package hostintegration
 
@@ -11,8 +11,9 @@ import (
 )
 
 // testKey makes a private key under the current user and removes it after the
-// test. Nothing outside it is read or written, so these tests never touch the
-// user's PATH or file associations.
+// test. Because that still touches HKEY_CURRENT_USER, this file builds only
+// with -tags hostrehearsal on disposable runners and never during ordinary
+// go test runs. Nothing outside the private key is read or written.
 func testKey(t *testing.T) (*Host, string) {
 	base := fmt.Sprintf(`Software\DinahRehearsalTest-%d`, time.Now().UnixNano())
 	k, _, err := registry.CreateKey(registry.CURRENT_USER, base, registry.ALL_ACCESS)

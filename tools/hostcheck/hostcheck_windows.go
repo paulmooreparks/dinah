@@ -9,7 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"studio/internal/hostintegration"
+	"studio/tools/hostintegration"
 	"studio/internal/profile"
 	"studio/internal/programs"
 )

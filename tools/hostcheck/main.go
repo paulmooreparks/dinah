@@ -32,7 +32,7 @@ import (
 	"strings"
 	"time"
 
-	"studio/internal/hostintegration"
+	"studio/tools/hostintegration"
 	"studio/internal/installlayout"
 	"studio/internal/profile"
 	"studio/internal/programs"
