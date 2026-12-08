@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"path/filepath"
 	"sort"
@@ -167,7 +168,12 @@ func (a *App) projectPreparationTeams(record workspaces.Record, metadata bus.Tem
 func (a *App) preparationRoleSettings(busID string) (string, string, map[string]string, bool) {
 	chat := ""
 	if a.foundation != nil {
-		chat = a.chatRecipientLocked(busID)
+		// The role's chat is the live record its bus identity names. After a
+		// program switch or workspace continuation that record has an ID of
+		// its own, and the earlier records stay as hidden history.
+		if head, err := a.foundation.RecipientHead(context.Background(), busID); err == nil {
+			chat = head
+		}
 	}
 	bindings := map[string]string{}
 	if a.foundation == nil {
