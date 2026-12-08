@@ -22,6 +22,41 @@ async function boxes(p) {
     return pick.map(e => { const r = e.getBoundingClientRect(); return [e.className.split(' ')[0] + ':' + (e.closest('[data-seat]') ? e.closest('[data-seat]').dataset.seat : e.dataset.cmd || e.dataset.tab || ''), Math.round(r.x), Math.round(r.y), Math.round(r.width), Math.round(r.height)].join(' '); });
   });
 }
+
+/* What must never overlap or be cut short at a table: every move the
+   person can press lies inside the window's visible area, the pot label
+   touches no card, no bet touches a plate, no two plates touch, and no
+   text on a plate is clipped. */
+async function geometry(p) {
+  return p.evaluate(() => {
+    const faults = [];
+    const R = e => e.getBoundingClientRect();
+    const meet = (a, b) => a.left < b.right - 0.5 && b.left < a.right - 0.5 && a.top < b.bottom - 0.5 && b.top < a.bottom - 0.5;
+    const shown = e => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden';
+    const view = R(document.querySelector('#gm-view')), win = R(document.querySelector('#gm-window'));
+    const inside = r => r.left >= Math.max(view.left, win.left) - 0.5 && r.right <= Math.min(view.right, win.right) + 0.5 && r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5;
+    const controls = document.querySelector('.pk-controls');
+    if (controls && !controls.hidden) controls.querySelectorAll('button, input').forEach(c => { if (shown(c) && !inside(R(c))) faults.push('move off screen: ' + (c.textContent.trim() || c.getAttribute('aria-label'))); });
+    const pot = document.querySelector('.pk-pot');
+    const board = document.querySelector('.pk-board');
+    if (board) document.querySelectorAll('.pk-seat .pk-card').forEach(c => { if (shown(c) && meet(R(board), R(c))) faults.push('a seat card over the board'); });
+    if (pot && pot.textContent.trim()) document.querySelectorAll('#gm-view .pk-card').forEach(c => { if (shown(c) && meet(R(pot), R(c))) faults.push('pot label under a card'); });
+    const plates = Array.from(document.querySelectorAll('.pk-plate')).filter(shown);
+    document.querySelectorAll('.pk-bet').forEach(b => plates.forEach(pl => { if (meet(R(b), R(pl))) faults.push('bet under the plate of ' + pl.querySelector('.pk-name-text').textContent); }));
+    const centre = Array.from(document.querySelectorAll('.pk-pot, .pk-board')).filter(e => e.textContent.trim() || e.children.length);
+    document.querySelectorAll('.pk-bet').forEach(b => centre.forEach(c => { if (meet(R(b), R(c))) faults.push('bet over the ' + c.className + ' ' + JSON.stringify([R(b), R(c)].map(r => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)])) + ' ' + b.className + ' ' + b.style.left + ',' + b.style.top); }));
+    if (controls && !controls.hidden) plates.forEach(pl => { if (meet(R(controls), R(pl))) faults.push('moves cover the plate of ' + pl.querySelector('.pk-name-text').textContent); });
+    plates.forEach((a, i) => plates.slice(i + 1).forEach(b => { if (meet(R(a), R(b))) faults.push('plates touch: ' + a.querySelector('.pk-name-text').textContent + ' and ' + b.querySelector('.pk-name-text').textContent); }));
+    plates.forEach(pl => {
+      const box = R(pl);
+      pl.querySelectorAll(':scope > div, .pk-name-text').forEach(line => {
+        const r = R(line);
+        if (line.scrollWidth > line.clientWidth + 1 || line.scrollHeight > line.clientHeight + 1 || r.bottom > box.bottom - 1 + 0.5) faults.push('cut short on ' + pl.querySelector('.pk-name-text').textContent + ': ' + line.className);
+      });
+    });
+    return faults;
+  });
+}
 async function noHoverOnly(p) {
   return p.evaluate(() => Array.from(document.querySelectorAll('#gm-window button:not(:disabled), #gm-window a')).filter(b => b.getClientRects().length).every(b => {
     const s = getComputedStyle(b); return s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.5;
@@ -37,6 +72,7 @@ async function noHoverOnly(p) {
     for (const [w, h] of [[1440, 900], [1920, 1080], [390, 844]]) for (const size of ['max', 'float']) for (const theme of ['light', 'dark']) {
       if (w === 390 && size === 'float') continue;
       const tag = `${w}-${size}-${theme}`;
+      if (process.env.GAMES_ONLY && !process.env.GAMES_ONLY.split(',').includes(tag)) continue;
       const p = await browser.newPage({ viewport: { width: w, height: h } });
       const errors = []; p.on('pageerror', e => errors.push(String(e)));
       await p.goto(url);
@@ -80,6 +116,8 @@ async function noHoverOnly(p) {
       const moves = await p.locator('.pk-controls button[data-move]:visible').allTextContents();
       ok(tag + ' person sees fold, call and raise only', moves.join('|') === 'Fold|Call 60|Raise to 100', moves);
       ok(tag + ' person table fits', await fits());
+      await p.screenshot({ path: path.join(out, 'my-turn-' + tag + '.png') });
+      const g1 = await geometry(p); ok(tag + ' person table: nothing overlaps or is cut short', !g1.length, g1);
       ok(tag + ' Show Every Hand is shown but off while seated', await p.locator('.gm-toolbar [data-cmd="reveal"]').isVisible() && await p.locator('.gm-toolbar [data-cmd="reveal"]').isDisabled());
       ok(tag + ' table controls are always shown', await noHoverOnly(p));
       await p.screenshot({ path: path.join(out, 'my-turn-' + tag + '.png') });
@@ -102,6 +140,7 @@ async function noHoverOnly(p) {
       await p.locator('.pk-controls [data-move="call"]').click();
       await p.waitForTimeout(2600);
       const afterCall = await boxes(p);
+      const g2 = await geometry(p); ok(tag + ' after the call: nothing overlaps or is cut short', !g2.length, g2);
       ok(tag + ` the first model asked brings Dinah's toast`, /Hold 'Em is using your models/.test(await p.locator('#gm-toasts').innerText()) && /Claude, Codex and Ollama/.test(await p.locator('#gm-toasts').innerText()));
       await p.screenshot({ path: path.join(out, 'toast-' + tag + '.png') });
       await p.locator('#gm-toasts [data-quiet]').check();
@@ -125,6 +164,8 @@ async function noHoverOnly(p) {
       await p.waitForTimeout(3000);
       const b2 = await boxes(p);
       ok(tag + ' nothing moves while models play', JSON.stringify(b1) === JSON.stringify(b2), b1.filter((b, i) => b !== b2[i]));
+      ok(tag + ' the status bar shows its words whole', await p.locator('#gm-status').evaluate(e => Array.from(e.children).every(c => c.scrollWidth <= c.clientWidth + 1) && e.scrollWidth <= e.clientWidth + 1));
+      const g3 = await geometry(p); ok(tag + ' watched table: nothing overlaps or is cut short', !g3.length, g3);
       await p.locator('#gm-close').click();
       ok(tag + ' closing the window pauses the table at once', !(await p.evaluate(() => __games.playing('t2'))) && await p.locator('#gm-reopen').isVisible());
       await p.locator('#gm-reopen').click();

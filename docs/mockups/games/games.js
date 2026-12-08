@@ -415,7 +415,7 @@
     var t = tables[route.id];
     $('gm-view').innerHTML =
       '<div class="pk-main">' +
-        '<div class="pk-felt-wrap"><div class="pk-felt" data-role="felt"><div class="pk-center"><div class="pk-board" data-role="board"></div><div class="pk-pot" data-role="pot"></div>' +
+        '<div class="pk-felt-wrap"><button type="button" class="icon-btn gm-side-toggle" data-cmd="side" aria-label="Moves, Hands and Players" title="Moves, Hands and Players" aria-pressed="false">' + glyph('list') + '</button><div class="pk-felt" data-role="felt"><div class="pk-center"><div class="pk-pot" data-role="pot"></div><div class="pk-board" data-role="board"></div>' +
           '<div class="pk-outcome" data-role="outcome" role="status" aria-live="polite" hidden></div></div></div>' +
           '<div class="pk-controls" data-role="controls" hidden>' +
             '<button type="button" class="btn" data-move="fold">Fold</button><button type="button" class="btn" data-move="check">Check</button><button type="button" class="btn" data-move="call"></button>' +
@@ -446,11 +446,12 @@
     var count = seated.length, me = seated.filter(function (s) { return s.kind === 'person'; })[0], first = seated.indexOf(me || seated[0]);
     var winners = {}; if (h && h.over && h.pots) h.pots.forEach(function (p) { p.winners.forEach(function (w) { winners[w] = true; }); });
     var person = !!me;
+    felt.closest('.pk-main').classList.toggle('has-person', person);
     seated.forEach(function (s, at) {
       var i = idx(t, s), k = (at - first + count) % count, angle = (90 + 360 * k / count) * Math.PI / 180;
       var x = 50 + 49 * Math.cos(angle), y = 50 + 50 * Math.sin(angle), acting = h && !h.over && h.acting === i && t.status !== 'finished';
       var el = document.createElement('div');
-      el.className = 'pk-seat' + (s.folded ? ' is-folded' : '') + (acting ? ' is-acting' : '') + (s.kind === 'person' ? ' is-me' : '') + (winners[i] ? ' is-winner' : '') +
+      el.className = 'pk-seat' + (k === 0 ? ' at-bottom' : '') + (s.folded ? ' is-folded' : '') + (acting ? ' is-acting' : '') + (s.kind === 'person' ? ' is-me' : '') + (winners[i] ? ' is-winner' : '') +
         (Math.sin(angle) > 0.3 ? ' say-below' : '') + (Math.cos(angle) < -0.3 ? ' say-start' : Math.cos(angle) > 0.3 ? ' say-end' : '');
       el.style.left = x + '%'; el.style.top = y + '%';
       el.dataset.seat = i;
@@ -459,10 +460,10 @@
       var cards = s.cards ? (s.folded ? '' : s.cards.map(function (c) { return card(show ? c : null); }).join('')) : '';
       var state = s.stack === 0 && !s.bet && !(h && dealtIn(s)) ? 'Out' : s.folded ? 'Folded' : (s.stack === 0 && s.cards) ? 'All in' : acting ? (s.kind === 'person' ? 'Your move' : 'Thinking <span data-role="clock"></span>') : '';
       el.innerHTML = (s.say && h && !h.over ? '<div class="pk-say" role="note">“' + esc(s.say) + '”</div>' : '') +
-        '<div class="pk-cards">' + cards + '</div>' +
-        '<div class="pk-plate"><div class="pk-name"><span class="pk-name-text">' + esc(s.name) + '</span>' + marks +
-          '<button type="button" class="icon-btn pk-info" data-info="' + i + '" aria-label="About ' + esc(s.name) + '" title="About ' + esc(s.name) + '">' + glyph('info') + '</button></div>' +
-          '<div class="pk-sub">' + (s.kind === 'person' ? '&nbsp;' : esc(s.provider + ' · ' + s.model)) + '</div>' +
+        '<div class="pk-cards">' + cards + marks + '</div>' +
+        '<div class="pk-plate"><button type="button" class="icon-btn pk-info" data-info="' + i + '" aria-label="About ' + esc(s.name) + '" title="About ' + esc(s.name) + '">' + glyph('info') + '</button>' +
+          '<div class="pk-name"><span class="pk-name-text">' + esc(s.name) + '</span></div>' +
+          '<div class="pk-sub">' + (s.kind === 'person' ? '&nbsp;' : '<span class="pk-prov">' + esc(s.provider) + ' · </span>' + esc(s.model)) + '</div>' +
           '<div class="pk-stack">' + num(s.stack) + '</div>' +
           '<div class="pk-usage">' + (usageWords(s) || '&nbsp;') + '</div>' +
           /* One line says the seat's state in play and its hand at the end. */
@@ -470,8 +471,9 @@
             : '<div class="pk-state">' + (state || '&nbsp;') + '</div>') + '</div>';
       felt.appendChild(el);
       if (s.bet > 0 && h && !h.over) {
-        var bet = document.createElement('div'); bet.className = 'pk-bet';
-        bet.style.left = (50 + 34 * Math.cos(angle)) + '%'; bet.style.top = (50 + 23 * Math.sin(angle)) + '%';
+        var bet = document.createElement('div'); bet.className = 'pk-bet' + (k === 0 ? ' bet-bottom' : '');
+        var slim = felt.clientWidth < 320;
+        bet.style.left = (50 + (slim ? 14 : 27) * Math.cos(angle)) + '%'; bet.style.top = (50 + (Math.sin(angle) > 0 ? (slim ? 30 : 21) : (slim ? 34 : 26)) * Math.sin(angle)) + '%';
         bet.innerHTML = '<span class="pk-chip" aria-hidden="true"></span>' + num(s.bet); felt.appendChild(bet);
       }
     });
@@ -480,6 +482,7 @@
     q('board').innerHTML = slots; q('board').hidden = over;
     var pot = h ? h.pot + t.seats.reduce(function (n, s) { return n + s.bet; }, 0) : 0;
     q('pot').textContent = h && !over && !h.over ? 'Pot ' + num(pot) : over ? '' : ' ';
+    placeBets(felt);
     var out = q('outcome');
     if (over) {
       var rows = t.seats.slice().sort(function (a, c) { return c.stack - a.stack; });
@@ -497,6 +500,38 @@
       }).join('');
     } else { out.hidden = true; out.innerHTML = ''; }
     drawLog(t); drawHistory(t); drawPlayers(t); drawControls(t);
+  }
+
+  /* A bet keeps its place between its seat and the pot unless that place
+     touches a plate or the board; then it moves along the same line to the
+     first clear place. The place depends only on the layout, so a bet does
+     not move between one drawing and the next. */
+  function placeBets(felt) {
+    /* Positions are measured from the inside of the felt's border, as a
+       bet's percentages are. */
+    var o = felt.getBoundingClientRect(), W = felt.clientWidth, H = felt.clientHeight;
+    var ox = o.left + felt.clientLeft, oy = o.top + felt.clientTop;
+    var plates = Array.prototype.map.call(felt.querySelectorAll('.pk-plate'), function (p) { return p.getBoundingClientRect(); });
+    var board = felt.querySelector('.pk-board').getBoundingClientRect(), pot = felt.querySelector('.pk-pot').getBoundingClientRect();
+    function meet(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+    felt.querySelectorAll('.pk-bet:not(.bet-bottom)').forEach(function (bet) {
+      var r = bet.getBoundingClientRect(), w = r.width, hgt = r.height;
+      var x0 = r.left + w / 2 - ox, y0 = r.top + hgt / 2 - oy, cx = W / 2, cy = H / 2;
+      /* Try the place first, then further from the pot, then nearer it. */
+      var steps = [0];
+      for (var s = 0.05; s <= 0.6; s += 0.05) { steps.push(-s); steps.push(s); }
+      var len = Math.max(1, Math.hypot(cx - x0, cy - y0)), px = -(cy - y0) / len, py = (cx - x0) / len;
+      var sides = [0, 14, -14, 28, -28, 42, -42, 56, -56];
+      for (var n = 0; n < steps.length * sides.length; n++) {
+        var st = steps[n % steps.length], sd = sides[Math.floor(n / steps.length)];
+        var x = x0 + (cx - x0) * st + px * sd, y = y0 + (cy - y0) * st + py * sd;
+        if (x < w / 2 || x > W - w / 2 || y < hgt / 2 || y > H - hgt / 2) continue;
+        var box = { left: ox + x - w / 2 - 4, right: ox + x + w / 2 + 4, top: oy + y - hgt / 2 - 4, bottom: oy + y + hgt / 2 + 4 };
+        if (!plates.some(function (p) { return meet(box, p); }) && !meet(box, board) && !(pot.height && meet(box, pot))) {
+          bet.style.left = (100 * x / W) + '%'; bet.style.top = (100 * y / H) + '%'; return;
+        }
+      }
+    });
   }
 
   function drawLog(t) {
@@ -643,6 +678,7 @@
       case 'add-seat': { var rows = $('gm-seat-rows'), last = rows.lastElementChild; rows.appendChild(seatRow('model', last.querySelector('[data-f="provider"]').value, last.querySelector('[data-f="model"]').value)); numberSeats(); break; }
       case 'remove-seat': el.closest('.pk-seat-row').remove(); numberSeats(); break;
       case 'reveal': t.reveal = !t.reveal; draw(); break;
+      case 'side': { var on = !$('gm-window').classList.contains('show-side'); $('gm-window').classList.toggle('show-side', on); el.setAttribute('aria-pressed', String(on)); break; }
       case 'play':
         if (t.status === 'playing') t.pausing = true; else { t.status = 'playing'; t.pausing = false; step(t); }
         draw(); break;
