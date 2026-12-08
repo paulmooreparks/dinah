@@ -93,3 +93,78 @@ func TestSharedExemptSet(t *testing.T) {
 		})
 	}
 }
+
+// mapTerms are the words a source map test hides in its fields: an invented
+// one always, and every term of the private list that is plain letters and
+// digits when DINAH_FORBIDDEN_TERMS names the list, read at test time as the
+// guard reads it, so no real term is written here. Each is matched by a
+// pattern of its own, and none is ever printed.
+func mapTerms(t *testing.T) ([]string, []term) {
+	t.Helper()
+	words := []string{"quillfeather"}
+	if path := os.Getenv("DINAH_FORBIDDEN_TERMS"); path != "" {
+		listed, err := readTerms(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain := regexp.MustCompile(`^\(\?i\)[A-Za-z0-9]+$`)
+		for _, tm := range listed {
+			if source := tm.re.String(); plain.MatchString(source) {
+				words = append(words, strings.TrimPrefix(source, "(?i)"))
+			}
+		}
+	}
+	var terms []term
+	for i, w := range words {
+		terms = append(terms, term{line: i + 1, re: regexp.MustCompile("(?i)" + regexp.QuoteMeta(w))})
+	}
+	return words, terms
+}
+
+// mapPatch is a patch adding a generated source map, as a release commit has.
+func mapPatch(sourceMap string) string {
+	return "patch\tdiff --git a/dist/min/app.css.map b/dist/min/app.css.map\nnew file mode 100644\n--- /dev/null\n+++ b/dist/min/app.css.map\n@@ -0,0 +1 @@\n+" + sourceMap + "\n\\ No newline at end of file\n\x00"
+}
+
+// A version-3 source map whose "mappings" field is only the base64 VLQ
+// alphabet is not matched there, since that field encodes numbers. PUDL's
+// release candidate e9e3bf59 was held on 8 December 2026 by a match inside
+// the mappings of its generated dist/min/pudl.css.map.
+func TestASourceMapsEncodedMappingsAreNotReadAsWords(t *testing.T) {
+	words, terms := mapTerms(t)
+	for i, w := range words {
+		sourceMap := `{"version":3,"file":"app.min.css","sources":["app.css"],"names":[],"mappings":"AAAA,CAAC;` + w + `,EAAE"}`
+		var out strings.Builder
+		if hits, _ := scan(mapPatch(sourceMap), terms, &out); hits != 0 {
+			t.Fatalf("term %d inside a source map's encoded mappings stopped the scan", i+1)
+		}
+		lines := strings.Split(termscanpolicy.WithoutSourceMapMappings("{\n"+sourceMap[1:]), "\n")
+		if len(lines) != 2 {
+			t.Fatalf("emptying the mappings changed the map's lines")
+		}
+	}
+}
+
+// Every other field of a source map is still read in full, and a map that
+// does not parse, is not version 3, or has anything outside the VLQ alphabet
+// in its mappings is read whole.
+func TestASourceMapsOtherFieldsAreStillRead(t *testing.T) {
+	words, terms := mapTerms(t)
+	for i, w := range words {
+		for _, sourceMap := range []string{
+			`{"version":3,"file":"app.min.css","sources":["app.css"],"names":["` + w + `"],"mappings":"AAAA"}`,
+			`{"version":3,"sources":["` + w + `.css"],"names":[],"mappings":"AAAA"}`,
+			`{"version":3,"sources":[],"names":[],"sourcesContent":["a ` + w + ` b"],"mappings":"AAAA"}`,
+			`{"version":3,"sources":[],"names":[],"mappings":"AAAA","x_extra":"` + w + `"}`,
+			`{"version":3,"sources":[],"names":[],"mappings":"AAAA ` + w + `"}`,
+			`{"version":2,"sources":[],"names":[],"mappings":"AAAA` + w + `"}`,
+			`{"version":3,"sources":[],"names":[],"mappings":"AAAA` + w + `"`,
+			`{"version":3,"mappings":"AAAA","mappings":"` + w + `"}`,
+		} {
+			var out strings.Builder
+			if hits, _ := scan(mapPatch(sourceMap), terms, &out); hits != 1 {
+				t.Fatalf("term %d outside a source map's encoded mappings was not found (%d hits)", i+1, hits)
+			}
+		}
+	}
+}

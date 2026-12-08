@@ -78,7 +78,7 @@ func loadForbiddenTerms(path string) ([]*regexp.Regexp, error) {
 
 // scanForbidden reports each tracked file, relative to root, whose path or text matches a pattern, as
 // "file:line: term N of the list" with N the pattern's place in the list. Files under vendor/, minified scripts
-// and binary files are not read.
+// and binary files are not read, and a source map's encoded "mappings" field is not matched.
 func scanForbidden(root string, files []string, patterns []*regexp.Regexp) []string {
 	var found []string
 	for _, f := range files {
@@ -95,7 +95,9 @@ func scanForbidden(root string, files []string, patterns []*regexp.Regexp) []str
 		if err != nil || bytes.IndexByte(data, 0) >= 0 {
 			continue
 		}
-		for n, line := range strings.Split(string(data), "\n") {
+		// A source map's encoded mappings are numbers, not words
+		// (termscanpolicy.WithoutSourceMapMappings).
+		for n, line := range strings.Split(termscanpolicy.WithoutSourceMapMappings(string(data)), "\n") {
 			for i, re := range patterns {
 				if re.MatchString(line) {
 					found = append(found, fmt.Sprintf("%s:%d: term %d of the list", slash, n+1, i+1))

@@ -129,7 +129,7 @@ func nonExemptPatch(body string) string {
 			continue
 		}
 		kept.WriteString("\ndiff --git ")
-		kept.WriteString(part)
+		kept.WriteString(withoutMapMappings(part))
 	}
 	return kept.String()
 }
@@ -153,4 +153,41 @@ func patchPath(path string) string {
 
 func exemptPatchPath(path string) bool {
 	return path == "/dev/null" || termscanpolicy.Exempt(path)
+}
+
+// withoutMapMappings empties the "mappings" field of a source map that a
+// file patch adds or removes whole, under termscanpolicy's rule, so the
+// numbers it encodes are not read as words. The added lines and the removed
+// lines are each read as one text; anything that is not a source map under
+// that rule, or a map only partly in the patch, is left to be scanned whole.
+func withoutMapMappings(part string) string {
+	lines := strings.Split(part, "\n")
+	for _, sign := range []string{"+", "-"} {
+		var at []int
+		var content []string
+		hunk := false
+		for i, line := range lines {
+			if strings.HasPrefix(line, "@@") {
+				hunk = true
+				continue
+			}
+			if hunk && strings.HasPrefix(line, sign) {
+				at = append(at, i)
+				content = append(content, line[1:])
+			}
+		}
+		text := strings.Join(content, "\n")
+		kept := termscanpolicy.WithoutSourceMapMappings(text)
+		if kept == text {
+			continue
+		}
+		out := strings.Split(kept, "\n")
+		if len(out) != len(at) {
+			continue
+		}
+		for k, i := range at {
+			lines[i] = sign + out[k]
+		}
+	}
+	return strings.Join(lines, "\n")
 }
