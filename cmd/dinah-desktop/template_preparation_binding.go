@@ -41,7 +41,7 @@ func (a *App) bindTemplatePreparation(name string) (services.PreparationPorts, s
 	planning := workspaceops.NewPlanningBinding(a.workspaceOperationContext(false), a.planWorkspaceOperation)
 	owner := &templatePreparationOwner{service: service, registration: registration, planning: planning}
 	a.templatePreparation.bindings[name] = owner
-	return services.PreparationPorts{Files: files, Planning: planning.Port()}, owner, nil
+	return services.PreparationPorts{Files: files, Planning: planning.Port(), Roles: preparationRoles{a}, Judge: preparationJudge{a}}, owner, nil
 }
 
 // The trusted whole-page bridge selects an existing host-created registration.

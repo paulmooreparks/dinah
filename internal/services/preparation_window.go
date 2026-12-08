@@ -6,6 +6,7 @@ import (
 	"sort"
 	"time"
 
+	"studio/internal/judge"
 	"studio/internal/servicechats"
 	"studio/internal/taskhost"
 	"studio/internal/templateprep"
@@ -17,6 +18,22 @@ import (
 type PreparationPorts struct {
 	Files    templateprep.TemplatePreparationFiles
 	Planning workspaceops.PlanningPort
+	Roles    PreparationRoles
+	Judge    PreparationJudge
+}
+
+// PreparationRoles reads the roles of a workspace's teams and saves a role's
+// description (its remit). Role IDs are the inventory's role item IDs.
+type PreparationRoles interface {
+	List(ctx context.Context, workspaceID string) ([]templateprep.PreparationRole, error)
+	SaveRemit(ctx context.Context, workspaceID, roleID, remit string) error
+}
+
+// PreparationJudge gives the judge set the person chose for a declared kind,
+// and whether that judge runs on this computer, so a product can call its own
+// kinds with judge.Call and tell the person before anything leaves it.
+type PreparationJudge interface {
+	For(ctx context.Context, kind string) (set *judge.Judges, local bool, err error)
 }
 
 // PreparationOwner belongs to trusted composition and never reaches the adapter.
