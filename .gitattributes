@@ -4,3 +4,9 @@
 /cmd/dinah-desktop/frontend/pudl/** -text
 /internal/web/static/pudl/** -text
 /cmd/dinah-desktop/frontend/yavc/** -text
+
+# Upstream licence texts arrive verbatim, some with trailing spaces, and must
+# not be edited: the Yavc.App tree is pinned by byte digests, and the notices
+# file copies those texts. Git's whitespace check therefore skips both.
+/cmd/dinah-desktop/frontend/yavc/** -whitespace
+/THIRD-PARTY-NOTICES.md -whitespace
