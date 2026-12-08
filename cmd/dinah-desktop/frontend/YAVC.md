@@ -1,7 +1,7 @@
 # yavc.app content release
 
 <!-- upstream-adoption:start -->
-The current applet release is v0.2.132. Its bundled PUDL version is 0.115.0; the host supplies 0.115.0.
+The current applet release is v0.2.132. Its bundled PUDL version is 0.115.0; the host supplies 0.115.1.
 
 Equal versions require identical PUDL bytes. A patch difference requires the same major and minor versions. Release provenance and attestation status are retained in `upstream-releases.json`; product checks and installation are separate.
 <!-- upstream-adoption:end -->
