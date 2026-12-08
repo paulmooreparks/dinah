@@ -184,7 +184,7 @@ func (s *Service) inventoryLocked(workspace, id, freshness string) (*inventorySt
 
 func preparedRows(inv *inventoryState, handles []string) ([]TemplateInventoryFile, error) {
 	if len(handles) == 0 || len(handles) > maxCandidates {
-		return nil, problem("limit_exceeded", "Select between one and 2000 prepared files.")
+		return nil, problem("limit_exceeded", "Select between one and 10000 prepared files.")
 	}
 	index := map[string]TemplateInventoryFile{}
 	for _, row := range inv.View.Files {

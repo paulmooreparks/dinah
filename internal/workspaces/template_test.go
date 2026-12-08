@@ -130,3 +130,16 @@ func TestTemplateRefusesAmbiguousJSONAndRoleCycles(t *testing.T) {
 		t.Fatal("role cycle accepted")
 	}
 }
+
+func TestTemplatePathRefusesNamesWithCharactersThatCannotBeShown(t *testing.T) {
+	for _, bad := range []string{"CUserspaulAppDataLocalTempgap02_att.json", "notes/a\u0007b.md", "notes/͸.md", "bad\xffname.md"} {
+		if _, err := TemplatePath(bad); err == nil || err.Error() != "The name has characters that cannot be shown." {
+			t.Fatalf("%q: %v", bad, err)
+		}
+	}
+	for _, good := range []string{"notes/readme.md", "Übersicht/Kündigung.md", "メモ/概要.md", "a b/c d.md"} {
+		if _, err := TemplatePath(good); err != nil {
+			t.Fatalf("%q: %v", good, err)
+		}
+	}
+}

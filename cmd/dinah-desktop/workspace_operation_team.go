@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"strings"
 
@@ -247,16 +248,33 @@ func (a *App) applyOperationGroup(ctx context.Context, r workspaceops.Record, it
 		budget = *group.TurnBudget
 	}
 	var key string
-	err := a.busHost().With(func(b *bus.Bus) error {
-		var err error
-		key, _, err = b.CreateKeyedGroup(ctx, operationOrigin(r, item.ID), group.Title, members, budget)
-		return err
-	})
+	// The starter's group may have the title of a group chat that is already on this computer, as when it was
+	// prepared from a team here. The new workspace's group then takes the title with the workspace's name after it,
+	// and a number if that is taken too, so that the step lands and the title tells the two apart.
+	var err error
+	for try := 0; try < 20; try++ {
+		title := group.Title
+		if try == 1 {
+			title += " (" + groupSuffix(r) + ")"
+		} else if try > 1 {
+			title += " (" + groupSuffix(r) + " " + strconv.Itoa(try) + ")"
+		}
+		err = a.busHost().With(func(b *bus.Bus) error {
+			var e error
+			key, _, e = b.CreateKeyedGroup(ctx, operationOrigin(r, item.ID), title, members, budget)
+			return e
+		})
+		if !errors.Is(err, bus.ErrGroupTitleTaken) {
+			break
+		}
+	}
 	if errors.Is(err, bus.ErrGroupTitleTaken) {
-		return workspaceops.StepResult{State: "failed", Code: "group_title_taken", Reason: "Another group chat already has this title."}, nil
+		return workspaceops.StepResult{State: "failed", Code: "group_title_taken", Reason: "Other group chats already have this title and the ones made from it, so the team's group chat was not made."}, nil
 	}
 	if err != nil {
-		return workspaceops.StepResult{}, err
+		// The person is told in a sentence; the cause stays in the log.
+		logf("workspace", "error", "operation %s could not make the group chat for %s: %v", r.ID, item.ID, err)
+		return workspaceops.StepResult{State: "failed", Code: "group_failed", Reason: "The team's group chat could not be made. Create the workspace again, or leave the team out."}, nil
 	}
 	workspaceOperationCrash("group-made")
 	a.teamsChanged()
@@ -417,4 +435,13 @@ func operationTeamPrograms(req workspaceops.PlanRequest, pkg *workspaces.Templat
 func (a *App) SettleOperationItem(id, item, resolution, chat, token string) (workspaceops.View, error) {
 	result, err := a.operationService().Settle(a.workspaceOperationContext(true), id, item, resolution, chat, token)
 	return result, workspaceops.PublicError(err)
+}
+
+// groupSuffix is what tells a new workspace's group chat from one of the same title: the workspace's name, or its
+// folder's name when it has none.
+func groupSuffix(r workspaceops.Record) string {
+	if name := strings.TrimSpace(r.Name); name != "" {
+		return name
+	}
+	return filepath.Base(r.Target)
 }
