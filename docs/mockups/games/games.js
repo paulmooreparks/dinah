@@ -774,6 +774,7 @@
   gmHost.reviewBar();
 
   window.__games = { tables: tables, playing: function (id) { return running(tables[id]) && shown(tables[id]); } };
+  gmHost.onFonts(function () { if (route.view === 'table') drawTableState(tables[route.id]); });
   go();
   document.documentElement.dataset.mockReady = 'true';
 })();

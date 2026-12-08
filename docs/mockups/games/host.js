@@ -100,9 +100,12 @@
         say.style.left = '0px'; say.style.top = '0px'; say.style.right = 'auto'; say.style.bottom = 'auto'; say.style.transform = 'none'; say.style.margin = '0';
         /* Its width is measured once and then fixed, since a bubble's width
            would otherwise depend on where it is placed. */
+        /* Measured as a plain block, so no line is clamped away, and fixed
+           at its full size, so it cannot grow after it is placed. */
+        say.style.display = 'block';
         say.style.width = 'max-content'; say.style.height = 'auto';
-        var w = Math.ceil(say.getBoundingClientRect().width); say.style.width = w + 'px';
-        var h = Math.ceil(say.getBoundingClientRect().height); say.style.height = h + 'px';
+        var w = Math.ceil(say.getBoundingClientRect().width) + 2; say.style.width = w + 'px';
+        var h = Math.ceil(say.scrollHeight + 2); say.style.height = h + 'px';
         var mid = sr.left + sr.width / 2;
         var spots = [[mid - w / 2, sr.top - h - 4], [mid - w / 2, sr.bottom + 4], [sr.left - w - 4, sr.bottom - h - 4], [sr.right + 4, sr.bottom - h - 4], [sr.left - w - 4, sr.top], [sr.right + 4, sr.top]];
         for (var n = 0; n < spots.length; n++) {
@@ -123,7 +126,7 @@
       if (tryPlace()) return;
       say.classList.add('is-short');
       if (tryPlace()) return;
-      say.hidden = true;
+      say.hidden = true; say.style.display = 'none';
     });
   }
 
@@ -138,5 +141,13 @@
     $('gm-size').addEventListener('change', function () { setSize(this.value); });
   }
 
-  window.gmHost = { esc: esc, glyph: glyph, launcher: launcher, tableMenu: tableMenu, firstAsk: firstAsk, placeTalk: placeTalk, reviewBar: reviewBar };
+  /* Text is measured to place talk, the trick and the dummy, so a table is
+     laid out again when a font finishes loading and widens its text. */
+  function onFonts(fn) {
+    if (!document.fonts) return;
+    document.fonts.ready.then(fn);
+    document.fonts.addEventListener('loadingdone', fn);
+  }
+
+  window.gmHost = { esc: esc, glyph: glyph, launcher: launcher, tableMenu: tableMenu, firstAsk: firstAsk, placeTalk: placeTalk, reviewBar: reviewBar, onFonts: onFonts };
 })();

@@ -577,6 +577,7 @@
   gmHost.reviewBar();
 
   window.__spades = { tables: tables, legal: legal, playing: function (id) { return running(tables[id]) && shown(tables[id]); } };
+  gmHost.onFonts(function () { if (route.view === 'table') drawTableState(tables[route.id]); });
   go();
   document.documentElement.dataset.mockReady = 'true';
 })();

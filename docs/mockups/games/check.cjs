@@ -56,6 +56,10 @@ async function geometry(p) {
       document.querySelectorAll('.sp-trick .pk-card').forEach(c => { if (R(c).height < least - 0.5) faults.push('trick card too small: ' + Math.round(R(c).height) + ' under ' + Math.round(least)); });
       document.querySelectorAll('.sp-trick .sp-who').forEach(w => { if (shown(w)) plates.forEach(pl => { if (meet(R(w), R(pl))) faults.push('trick label on a plate'); }); });
     }
+    if (spMain) {
+      const half = parseFloat(getComputedStyle(spMain).getPropertyValue('--hcard-h')) * parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
+      document.querySelectorAll('.br-chip').forEach(c => { if (R(c).height < half - 0.5) faults.push('dummy card too small: ' + Math.round(R(c).height) + ' under ' + Math.round(half)); });
+    }
     document.querySelectorAll('.br-dummy').forEach(d => {
       plates.forEach(pl => { if (meet(R(d), R(pl))) faults.push('dummy on the plate of ' + pl.querySelector('.pk-name-text').textContent); });
       document.querySelectorAll('.sp-trick .pk-card, .sp-trick .sp-who').forEach(c => { if (shown(c) && meet(R(d), R(c))) faults.push('trick under the dummy'); });
@@ -69,6 +73,7 @@ async function geometry(p) {
     document.querySelectorAll('.pk-say').forEach(say => {
       if (!shown(say)) return;
       const r = R(say);
+      if (say.scrollHeight > say.clientHeight + 1 || (!say.classList.contains('is-short') && say.scrollWidth > say.clientWidth + 1)) faults.push('talk clipped in its bubble: ' + say.textContent.slice(0, 20) + ' ' + JSON.stringify([say.scrollWidth, say.clientWidth, say.scrollHeight, say.clientHeight, say.className, say.getAttribute('style')]));
       if (r.left < area.left - 0.5 || r.right > area.right + 0.5 || r.top < area.top - 0.5 || r.bottom > area.bottom + 0.5) faults.push('talk out of view: ' + say.textContent.slice(0, 20));
       talkBlocks.forEach(b => { if (meet(r, R(b))) faults.push('talk over a ' + b.className.split(' ')[0] + ': ' + say.textContent.slice(0, 20) + ' ' + JSON.stringify([r, R(b)].map(x => [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)])) + ' seat ' + say.parentElement.className + ' style ' + say.getAttribute('style')); });
     });
@@ -168,8 +173,9 @@ async function bridgeStates(p, tag, theme, ok) {
   await p.screenshot({ path: path.join(out, 'br-home-' + tag + '.png') });
   await p.locator('.gm-toolbar [data-cmd="new"]').click();
   await p.locator('.sp-seat-row').first().waitFor();
-  ok(tag + ' Bridge form: four seats, a hand limit of 20, no buy-in or settings', await p.locator('.sp-seat-row').count() === 4 && await p.locator('.sp-pair').count() === 2 &&
-    await p.locator('.gm-new [data-f="limit"]').inputValue() === '20' && await p.locator('.gm-new [data-f="stack"], .gm-new [data-f="pace"], .gm-new [data-f="cap"], .gm-new .switch').count() === 0);
+  ok(tag + ' Bridge form: four seats, a hand limit of 20, no buy-in, and the table settings', await p.locator('.sp-seat-row').count() === 4 && await p.locator('.sp-pair').count() === 2 &&
+    await p.locator('.gm-new [data-f="limit"]').inputValue() === '20' && await p.locator('.gm-new [data-f="stack"]').count() === 0 &&
+    await p.locator('.gm-new [data-f="pace"], .gm-new [data-f="turn"], .gm-new [data-f="cap"], .gm-new .switch').count() === 4 && await p.locator('.gm-new [data-f="cap"]').inputValue() === '');
   ok(tag + ' Bridge form fits', await fits());
   await p.screenshot({ path: path.join(out, 'br-new-' + tag + '.png') });
 
@@ -194,8 +200,8 @@ async function bridgeStates(p, tag, theme, ok) {
     return { same: on.length === ok.length && on.every(c => ok.includes(c)), ownOff: Array.from(document.querySelectorAll('.sp-card-btn')).every(b => b.disabled && b.classList.contains('is-greyed')) };
   });
   ok(tag + ' Bridge: the declarer plays the dummy\'s legal cards, own hand greyed', dummy.same && dummy.ownOff, dummy);
-  g = await geometry(p); ok(tag + ' Bridge dummy: nothing overlaps or is cut short', !g.length, g);
   await p.screenshot({ path: path.join(out, 'br-dummy-' + tag + '.png') });
+  g = await geometry(p); ok(tag + ' Bridge dummy: nothing overlaps or is cut short', !g.length, g);
   if (await p.locator('#gm-toasts .toast-close').count()) await p.locator('#gm-toasts .toast-close').click();
   await p.locator('.br-chip:not(:disabled)').first().click();
   await p.waitForFunction(() => document.querySelectorAll('.sp-card-btn:not(:disabled)').length > 0 || document.querySelectorAll('.br-chip:not(:disabled)').length > 0, null, { timeout: 30000 });
@@ -218,6 +224,9 @@ async function bridgeStates(p, tag, theme, ok) {
 
   await open('#t=b3');
   ok(tag + ' Bridge model table opens paused', !(await p.evaluate(() => __bridge.playing('b3'))));
+  await p.locator('.gm-toolbar [data-cmd="settings"]').click();
+  ok(tag + ' Bridge Settings has pace, seconds, cap and talk', await p.locator('#gm-settings[open] [data-f="pace"], #gm-settings[open] [data-f="turn"], #gm-settings[open] [data-f="cap"], #gm-settings[open] .switch').count() === 4);
+  await p.locator('#gm-settings-cancel').click();
   await p.locator('.gm-toolbar [data-cmd="play"]').click();
   await p.waitForTimeout(2500);
   g = await geometry(p); ok(tag + ' Bridge model table: nothing overlaps or is cut short', !g.length, g);

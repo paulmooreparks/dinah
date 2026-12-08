@@ -219,7 +219,7 @@ button.gm-host-title:hover, button.gm-host-title[aria-expanded="true"] { backgro
    touch; a line of talk is placed by script, and a short one is one line. */
 .pk-name { padding: 0 calc(20px + 6px); }
 .pk-say { z-index: 4; }
-.pk-seat .pk-say[hidden] { display: none !important; }
+.pk-say[hidden] { display: none !important; }
 .pk-say.is-short { -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; max-width: 10rem; display: block; }
 @container (max-width: 900px) { .pk-name { padding: 0 calc(16px + 6px); } }
 @container (max-width: 600px) { .pk-name { padding: 0 20px 0 2px; } }

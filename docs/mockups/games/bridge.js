@@ -12,7 +12,7 @@
     { id: 'ollama', name: 'Ollama', unit: 'tokens', models: ['qwen3:32b', 'gemma3:27b'] },
     { id: 'devin', name: 'Devin', unit: 'ACU', models: ['Default'] }
   ];
-  var PACE = 900;
+  var PACES = [[400, 'Quick'], [900, 'Steady'], [2000, 'Slow']];
   var SEATS = ['South', 'West', 'North', 'East'];
   var SIDES = ['North and South', 'East and West'];
   var SUIT = { s: ['♠', 'spades'], h: ['♥', 'hearts'], d: ['♦', 'diamonds'], c: ['♣', 'clubs'] };
@@ -43,7 +43,7 @@
 
   /* === The tables ======================================================== */
   function newTable(id, title, seats, o) {
-    var t = { id: id, title: title, limit: 20, status: 'playing', pausing: false, ending: false, deals: 0, total: [0, 0], part: [0, 0], round: [], history: [], seats: seats, reveal: false, talk: true };
+    var t = { id: id, title: title, limit: 20, pace: 900, turn: 120, cap: null, status: 'playing', pausing: false, ending: false, deals: 0, total: [0, 0], part: [0, 0], round: [], history: [], seats: seats, reveal: false, talk: true };
     for (var k in o) t[k] = o[k];
     return t;
   }
@@ -53,7 +53,7 @@
     b2: newTable('b2', 'Late Round', [seat('person', 'You', null, null, 0), seat('model', 'Pia Lorne', 'claude', 'Haiku 5.5', 41200, 'Defends like a locked door.'),
       seat('model', 'Teo Halvard', 'claude', 'Sonnet 5.5', 52300, 'Declares every hand he can.'), seat('model', 'Mira Osk', 'codex', 'Default', 47700, 'Leads trumps when in doubt.')], { deals: 9, total: [760, 880], part: [70, 0] }),
     b3: newTable('b3', 'Model Bridge', [seat('model', 'Cass Ferrante', 'claude', 'Sonnet 5.5', 210330, 'Raises the stakes when bored.'), seat('model', 'Lutz Amberley', 'ollama', 'gemma3:27b', 180020, 'Keeps a notebook on every opponent.'),
-      seat('model', 'Ysolde Brant', 'claude', 'Fable 5.2', 240115, 'Retired from chess for being too aggressive.'), seat('model', 'Bram Okonkwo', 'devin', 'Default', 0.61, 'Builds a plan for every hand, then changes it.')], { status: 'paused', deals: 13, total: [1310, 1170], part: [0, 0] }),
+      seat('model', 'Ysolde Brant', 'claude', 'Fable 5.2', 240115, 'Retired from chess for being too aggressive.'), seat('model', 'Bram Okonkwo', 'devin', 'Default', 0.61, 'Builds a plan for every hand, then changes it.')], { status: 'paused', cap: 1000000, deals: 13, total: [1310, 1170], part: [0, 0] }),
     b4: newTable('b4', 'Club Night', [seat('model', 'Cass Ferrante', 'claude', 'Sonnet 5.5', 910330), seat('model', 'Lutz Amberley', 'ollama', 'gemma3:27b', 880020),
       seat('model', 'Ysolde Brant', 'claude', 'Fable 5.2', 1040115), seat('model', 'Rafe Dunmore', 'codex', 'Default', 900400)], { status: 'finished', deals: 20, total: [1450, 980] }),
     b5: newTable('b5', 'Even Match', [seat('person', 'You', null, null, 0), seat('model', 'Nell Quist', 'ollama', 'qwen3:32b', 460330),
@@ -170,7 +170,7 @@
     t.history.unshift({ number: h.number, summary: words + (got >= need ? ', made' + (got > need ? ' plus ' + (got - need) : '') : ', down ' + (need - got)) });
     afterDeal(t);
   }
-  function afterDeal(t) { if (t.deals >= t.limit) t.over = true; }
+  function afterDeal(t) { if (t.deals >= t.limit) t.over = true; if (t.cap && totalTokens(t) >= t.cap) t.pausing = true; }
   function finish(t) { t.status = 'finished'; t.pausing = false; t.ending = false; t.hand = null; }
   function charge(t, i) { var s = t.seats[i]; if (s.kind === 'model') s.usage += s.unit === 'ACU' ? 0.01 : 900 + Math.floor(Math.random() * 900); }
   function talk(t, i, a) { if (t.talk && t.seats[i].kind === 'model' && Math.random() < 0.25) { a.say = pick(TALK); t.seats[i].say = a.say; } }
@@ -197,9 +197,9 @@
     if (!h || h.phase === 'over') {
       if (t.over || t.ending) { finish(t); draw(); return; }
       if (t.pausing) { t.status = 'paused'; t.pausing = false; draw(); return; }
-      deal(t); draw(); later(t, PACE); return;
+      deal(t); draw(); later(t, t.pace); return;
     }
-    if (h.winner != null) { clearTrick(t); draw(); later(t, h.phase === 'over' ? 3500 : PACE / 2); return; }
+    if (h.winner != null) { clearTrick(t); draw(); later(t, h.phase === 'over' ? 3500 : t.pace / 2); return; }
     var i = h.turn, who = h.phase === 'play' ? decider(h, i) : i;
     if (t.seats[who].kind === 'person') { draw(); return; }
     clearTimeout(timers[t.id]);
@@ -207,8 +207,8 @@
       if (!running(t) || !shown(t) || t.hand !== h || h.turn !== i) return;
       gmHost.firstAsk('Bridge', provs(t));
       if (h.phase === 'auction') call(t, i, modelCall(t, i)); else play(t, i, pick(legal(t, i)));
-      draw(); later(t, h.winner != null ? Math.max(1200, PACE) : h.phase === 'over' ? 3500 : PACE / 2);
-    }, PACE);
+      draw(); later(t, h.winner != null ? Math.max(1200, t.pace) : h.phase === 'over' ? 3500 : t.pace / 2);
+    }, t.pace);
   }
   function provs(t) { var p = []; t.seats.forEach(function (s) { if (s.kind === 'model' && p.indexOf(s.provider) < 0) p.push(s.provider); }); return p; }
   function totalTokens(t) { return t.seats.reduce(function (n, s) { return n + (s.kind === 'model' && s.unit === 'tokens' ? s.usage : 0); }, 0); }
@@ -262,7 +262,7 @@
         '<span class="gm-state" data-tone="' + st[1] + '" title="' + st[0] + '">' + glyph(st[2]) + '<span class="gm-state-word">' + st[0] + '</span></span><span class="gm-meta" data-role="meta"></span>' +
         (t.status === 'finished' ? '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('delete', 'Delete', 'bin') + '</div>'
           : '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('reveal', 'Show Every Hand', 'eye', { pressed: !!t.reveal, disabled: person, title: person ? 'You are seated, so no seat\'s cards are shown' : 'Show Every Hand' }) +
-            tb('end', t.ending ? 'Keep Playing' : 'End Game', t.ending ? 'triangle' : 'flag') +
+            tb('settings', 'Settings', 'gear') + tb('end', t.ending ? 'Keep Playing' : 'End Game', t.ending ? 'triangle' : 'flag') +
             tb('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play', { primary: !playing, disabled: t.pausing || t.ending, title: t.ending ? 'The game ends after this deal' : t.pausing ? 'Pausing after this deal' : null }) + '</div>');
     }
     if (html !== lastToolbar) { $('gm-toolbar').innerHTML = html; lastToolbar = html; }
@@ -318,12 +318,20 @@
     byKind();
     return row;
   }
+  function talkSwitch(on, id) { return '<button type="button" class="switch" role="switch" id="' + id + '" aria-checked="' + on + '"><span class="switch-track"><span class="switch-thumb"></span></span>Talk between hands</button>'; }
+  function settingsFields(t, prefix) {
+    return '<label class="form-label">Pace<span class="form-select-wrap"><select class="form-select" data-f="pace">' + PACES.map(function (p) { return '<option value="' + p[0] + '"' + (p[0] === t.pace ? ' selected' : '') + '>' + p[1] + '</option>'; }).join('') + '</select></span></label>' +
+      '<label class="form-label">Seconds to move<span class="number-field"><input class="form-input" type="number" min="15" max="900" data-f="turn" value="' + t.turn + '"></span></label>' +
+      '<label class="form-label">Usage cap (tokens)<span class="number-field"><input class="form-input" type="number" min="0" step="100000" data-f="cap" placeholder="None" value="' + (t.cap || '') + '"></span></label>' +
+      '<div class="gm-switch-cell">' + talkSwitch(!!t.talk, prefix + '-talk') + '</div>';
+  }
   function drawNew() {
     $('gm-view').innerHTML = '<div class="gm-new">' +
       '<div class="gm-grid"><label class="form-label">Title<input class="form-input" data-f="title" placeholder="Thursday Bridge"></label>' +
         '<label class="form-label">Hand limit (deals)<span class="number-field"><input class="form-input" type="number" min="4" max="200" step="4" data-f="limit" value="20"></span></label></div>' +
       '<section aria-labelledby="sp-ns-h"><h3 id="sp-ns-h">North and South</h3><div class="gm-seats pk-seat-rows sp-pair" data-side="0"></div></section>' +
-      '<section aria-labelledby="sp-ew-h"><h3 id="sp-ew-h">East and West</h3><div class="gm-seats pk-seat-rows sp-pair" data-side="1"></div></section></div>';
+      '<section aria-labelledby="sp-ew-h"><h3 id="sp-ew-h">East and West</h3><div class="gm-seats pk-seat-rows sp-pair" data-side="1"></div></section>' +
+      '<section aria-labelledby="gm-table-h"><h3 id="gm-table-h">Table</h3><div class="gm-grid" id="gm-new-settings">' + settingsFields({ pace: 900, turn: 120, cap: null, talk: true }, 'gm-new') + '</div></section></div>';
     var ns = document.querySelector('.sp-pair[data-side="0"]'), ew = document.querySelector('.sp-pair[data-side="1"]');
     ns.appendChild(seatRow(0, 'person', 'claude', 'Fable 5.2')); ns.appendChild(seatRow(2, 'model', 'claude', 'Opus 5.5'));
     ew.appendChild(seatRow(1, 'model', 'codex', 'Default')); ew.appendChild(seatRow(3, 'model', 'ollama', 'qwen3:32b'));
@@ -336,7 +344,7 @@
       var r = document.querySelectorAll('.sp-seat-row')[[0, 2, 1, 3].indexOf(i)], v = function (k) { return r.querySelector('[data-f="' + k + '"]').value.trim(); };
       seats[i] = v('kind') === 'person' ? seat('person', v('name') || 'You', null, null, 0, v('bio')) : seat('model', v('name') || NEW_NAMES[i], v('provider'), v('model'), 0, v('bio'));
     });
-    tables[id] = newTable(id, f('title').trim() || 'Thursday Bridge', seats, { limit: Math.max(4, +f('limit') || 20) });
+    tables[id] = newTable(id, f('title').trim() || 'Thursday Bridge', seats, { limit: Math.max(4, +f('limit') || 20), pace: +f('pace'), turn: +f('turn') || 120, cap: +f('cap') || null, talk: $('gm-new-talk').getAttribute('aria-checked') === 'true' });
     location.hash = 't=' + id;
   }
 
@@ -482,7 +490,14 @@
         (h.result.passed ? 'Passed out' : esc(h.result.words) + (h.result.made ? ', made' + (h.result.by ? ' plus ' + h.result.by : '') : ', down ' + (-h.result.by)) + ': ' + SIDES[0] + ' ' + h.result.pts[0] + ', ' + SIDES[1] + ' ' + h.result.pts[1]) + '</p></div>';
       return;
     }
-    if (h && h.phase === 'auction' && t.seats[h.turn].kind === 'person') { el.innerHTML = biddingBox(h, h.turn); return; }
+    if (h && h.phase === 'auction' && t.seats[h.turn].kind === 'person') {
+      /* Between 600 and 900 wide the box takes the row kept under the felt,
+         which the dummy takes once the lead is made. */
+      var slot = q('dslot'), wide = $('gm-view').querySelector('.sp-wrap').clientWidth > 600;
+      if (getComputedStyle(slot).display !== 'none' && wide) { el.innerHTML = ''; slot.innerHTML = biddingBox(h, h.turn); }
+      else el.innerHTML = biddingBox(h, h.turn);
+      return;
+    }
     var slots = '';
     for (var k = 0; k < 4; k++) {
       var at = (base + k) % 4, play = h && h.trick.filter(function (p) { return p.seat === at; })[0];
@@ -530,7 +545,7 @@
     var h = t.hand, dummy = h.phase === 'play' && h.dummy === me;
     var turn = h.phase === 'play' && h.turn === me && !dummy && h.winner == null, forDummy = h.phase === 'play' && h.declarer === me && h.turn === h.dummy && h.winner == null;
     var ok = turn ? legal(t, me) : [];
-    el.innerHTML = (dummy ? '<p class="br-hand-note">You are the dummy. ' + esc(t.seats[h.declarer].name) + ' plays your cards.</p>' : '') +
+    el.innerHTML = (dummy ? '<p class="br-hand-note">You are the dummy. ' + esc(t.seats[h.declarer].name.split(' ')[0]) + ' plays your cards.</p>' : '') +
       '<div class="sp-cards" role="group" aria-label="Your hand">' + h.cards[me].map(function (c) {
         var can = ok.indexOf(c) >= 0;
         return '<button type="button" class="sp-card-btn' + ((turn && !can) || forDummy ? ' is-greyed' : '') + '" data-card="' + c + '"' + (can ? '' : ' disabled') + ' aria-label="Play the ' + RNAME[c.charAt(0)] + ' of ' + SUIT[c.charAt(1)][1] + '">' + card(c) + '</button>';
@@ -581,7 +596,9 @@
     if (route.view === 'home') { el.innerHTML = '<span>' + Object.keys(tables).length + ' tables</span>'; return; }
     if (route.view === 'new') { el.innerHTML = '<span>4 seats</span>'; return; }
     var t = tables[route.id], acu = totalAcu(t);
-    el.innerHTML = '<span>Usage ' + num(totalTokens(t)) + ' tokens' + (acu ? ' · ' + acu.toFixed(2) + ' ACU' : '') + '</span>';
+    var tok = totalTokens(t);
+    el.innerHTML = '<span>Usage ' + num(tok) + ' tokens' + (acu ? ' · ' + acu.toFixed(2) + ' ACU' : '') + '</span>' +
+      (t.cap ? '<meter class="meter" min="0" max="' + t.cap + '" value="' + Math.min(tok, t.cap) + '" aria-label="Usage against the cap"></meter><span>Cap ' + num(t.cap) + '</span>' : '<span>No cap</span>');
   }
   function draw() {
     $('gm-window').hidden = closed; $('gm-closed').hidden = !closed;
@@ -620,11 +637,11 @@
     if (!el || el.disabled) return;
     var t = route.view === 'table' ? tables[route.id] : null, h = t && t.hand;
     if (el.hasAttribute('data-level')) { level = +el.getAttribute('data-level'); draw(); return; }
-    if (el.hasAttribute('data-call')) { var c = el.getAttribute('data-call'); if (legalCalls(h, h.turn).indexOf(c) < 0) return; level = null; call(t, h.turn, c); draw(); later(t, PACE / 2); return; }
+    if (el.hasAttribute('data-call')) { var c = el.getAttribute('data-call'); if (legalCalls(h, h.turn).indexOf(c) < 0) return; level = null; call(t, h.turn, c); draw(); later(t, t.pace / 2); return; }
     if (el.hasAttribute('data-card') || el.hasAttribute('data-dummy')) {
       var cardId = el.getAttribute('data-card') || el.getAttribute('data-dummy');
       if (legal(t, h.turn).indexOf(cardId) < 0) return;
-      play(t, h.turn, cardId); draw(); later(t, h.winner != null ? Math.max(1200, PACE) : PACE / 2); return;
+      play(t, h.turn, cardId); draw(); later(t, h.winner != null ? Math.max(1200, t.pace) : t.pace / 2); return;
     }
     if (el.hasAttribute('data-tab')) {
       tab = el.getAttribute('data-tab');
@@ -651,8 +668,17 @@
       case 'reveal': t.reveal = !t.reveal; draw(); break;
       case 'play': if (t.status === 'playing') t.pausing = true; else { t.status = 'playing'; t.pausing = false; step(t); } draw(); break;
       case 'end': t.ending = !t.ending; if (t.ending && t.status === 'paused') finish(t); draw(); break;
+      case 'settings': $('gm-settings-body').innerHTML = settingsFields(t, 'gm-set'); $('gm-settings').showModal(); break;
       case 'delete': confirmDelete(t.id); break;
     }
+  });
+  document.addEventListener('click', function (e) { var sw = e.target.closest('.switch'); if (sw) sw.setAttribute('aria-checked', String(sw.getAttribute('aria-checked') !== 'true')); });
+  $('gm-settings-cancel').addEventListener('click', function () { $('gm-settings').close(); });
+  $('gm-settings-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var t = tables[route.id], f = function (k) { return $('gm-settings-body').querySelector('[data-f="' + k + '"]').value; };
+    t.pace = +f('pace'); t.turn = +f('turn') || t.turn; t.cap = +f('cap') || null; t.talk = $('gm-set-talk').getAttribute('aria-checked') === 'true';
+    $('gm-settings').close(); draw();
   });
   var deleting = null;
   function confirmDelete(id) { deleting = id; $('gm-confirm-text').textContent = 'Delete ' + tables[id].title + '?'; $('gm-confirm').returnValue = ''; $('gm-confirm').showModal(); }
@@ -667,11 +693,12 @@
   gmHost.tableMenu(function (row) {
     var t = tables[route.id], playing = t.status === 'playing';
     return row('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play', t.pausing || t.ending) + row('end', t.ending ? 'Keep Playing' : 'End Game', 'flag') +
-      '<hr class="menu-sep">' + row('delete', 'Delete Table…', 'bin');
+      '<hr class="menu-sep">' + row('settings', 'Settings…', 'gear') + row('delete', 'Delete Table…', 'bin');
   });
   gmHost.reviewBar();
 
   window.__bridge = { tables: tables, legal: legal, legalCalls: legalCalls, playing: function (id) { return running(tables[id]) && shown(tables[id]); } };
+  gmHost.onFonts(function () { if (route.view === 'table') drawTableState(tables[route.id]); });
   go();
   document.documentElement.dataset.mockReady = 'true';
 })();
