@@ -1,0 +1,81 @@
+/* Spades (spades.js), on Hold 'Em's styles (poker.css, games.css): a
+   square felt with the four seats on its edges, the score above it, the
+   trick or the person's bid in its middle and their hand along the bottom. */
+.sp-main { --tcard-w: 2.6rem; --tcard-h: 3.6rem; --hcard-w: 2.6rem; --hcard-h: 3.6rem; }
+.sp-wrap { display: flex; flex-direction: column; gap: var(--space-2); }
+
+/* The score: each partnership's bid, tricks, score and bags, and whether
+   spades are broken, shown by its sign as well as its word. */
+.sp-score { flex: none; display: flex; align-items: center; gap: var(--space-3); padding-inline-end: 2.6rem; min-width: 0; }
+.sp-score-table { border-collapse: collapse; font-size: var(--text-xs); min-width: 0; }
+.sp-score-table th, .sp-score-table td { padding: 2px 8px 2px 0; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.sp-score-table thead th { color: var(--text-muted); font-weight: 600; }
+.sp-score-table tbody th { text-align: start; font-weight: 600; }
+.sp-names { font-weight: 400; color: var(--text-muted); }
+.sp-broken { display: inline-flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-muted); white-space: nowrap; }
+.sp-broken-mark { font-size: 1rem; opacity: .45; }
+.sp-broken[data-on="true"] { color: var(--text); font-weight: 600; }
+.sp-broken[data-on="true"] .sp-broken-mark { opacity: 1; }
+/* Each partnership's mark, by its letters and its colour. */
+.sp-side { min-width: 1.6rem; font-size: 9px; color: #fff; }
+.sp-side-0 { background: var(--accent); }
+.sp-side-1 { background: color-mix(in srgb, var(--text) 62%, var(--bg)); }
+.sp-plate-0 { border-top: 3px solid var(--accent); }
+.sp-plate-1 { border-top: 3px solid color-mix(in srgb, var(--text) 62%, var(--bg)); }
+
+.sp-felt { position: relative; flex: 1 1 auto; min-height: 0; border-radius: 28px;
+  background: radial-gradient(ellipse at center, color-mix(in srgb, var(--pk-felt) 88%, #fff) 0%, var(--pk-felt) 62%, var(--pk-felt-edge) 100%);
+  border: 10px solid color-mix(in srgb, var(--pk-felt-edge) 70%, #3b2a1a); box-shadow: inset 0 0 40px rgba(0, 0, 0, .35), var(--shadow-card); }
+.sp-seat { position: absolute; width: var(--seat-w); z-index: 1; }
+.sp-at-top { top: 8px; left: 50%; transform: translateX(-50%); }
+.sp-at-bottom { bottom: 8px; left: 50%; transform: translateX(-50%); }
+.sp-at-left { left: 8px; top: 50%; transform: translateY(-50%); }
+.sp-at-right { right: 8px; top: 50%; transform: translateY(-50%); }
+.sp-seat.is-acting .pk-plate { border-color: var(--accent); box-shadow: 0 0 0 3px var(--focus-ring), var(--shadow-card); }
+.sp-seat.is-acting .pk-plate > .pk-state { color: var(--accent); font-weight: 600; }
+.sp-seat.is-me .pk-plate { border-inline-color: color-mix(in srgb, var(--accent) 55%, var(--border)); border-bottom-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.pk-sub .sp-side { margin-inline-end: 3px; height: .8rem; min-width: 1.3rem; padding: 0 2px; font-size: 8px; line-height: .8rem; vertical-align: 1px; }
+
+.sp-center { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 2; }
+.sp-trick { display: grid; grid-template-columns: repeat(3, var(--tcard-w)); grid-template-rows: repeat(3, var(--tcard-h)); gap: 4px; }
+.sp-trick .pk-card { width: var(--tcard-w); height: var(--tcard-h); }
+.sp-slot-top { grid-area: 1 / 2; }
+.sp-slot-left { grid-area: 2 / 1; }
+.sp-slot-right { grid-area: 2 / 3; }
+.sp-slot-bottom { grid-area: 3 / 2; }
+.sp-slot.is-winner .pk-card { box-shadow: 0 0 0 3px var(--positive), 0 2px 4px rgba(0, 0, 0, .3); }
+/* The person's bid: Nil and 1 to 13, in the middle of the felt. */
+.sp-center .pk-controls.sp-bids { position: static; margin: 0; width: max-content; max-width: 20rem; justify-content: center; gap: 6px; }
+.sp-bids .btn { min-width: 2.4rem; justify-content: center; }
+.sp-outcome { min-width: 15rem; }
+.sp-winner strong { font-weight: 700; }
+
+/* The person's hand: raised cards to press; on their turn the cards they
+   may not play are greyed and cannot be pressed. */
+.sp-hand { flex: none; display: flex; justify-content: center; min-height: calc(var(--hcard-h) + 6px); }
+.sp-main:not(.has-person) .sp-hand { display: none; }
+.sp-cards { display: flex; gap: 4px; align-items: flex-end; }
+/* Every card is positioned, so cards stack in the hand's order even when a
+   greyed one is faded; otherwise a faded card would cover its neighbour. */
+.sp-card-btn { position: relative; border: 0; padding: 0; background: none; border-radius: 6px; cursor: pointer; font: inherit; }
+.sp-card-btn .pk-card { width: var(--hcard-w); height: var(--hcard-h); }
+.sp-card-btn:not(:disabled):hover .pk-card, .sp-card-btn:focus-visible .pk-card { outline: 3px solid var(--accent); outline-offset: 1px; }
+.sp-card-btn:disabled { cursor: default; }
+.sp-card-btn.is-greyed .pk-card { opacity: .4; filter: grayscale(1); }
+
+@container (max-width: 900px) {
+  .sp-main { --tcard-w: 2.1rem; --tcard-h: 2.9rem; --hcard-w: 2.2rem; --hcard-h: 3.1rem; }
+  .sp-cards { gap: 2px; }
+  /* The provider is in the seat's details; the plate keeps the model and the partnership. */
+  .sp-main .pk-prov { display: none; }
+}
+@container (max-width: 600px) {
+  .sp-main { --hcard-w: 1.9rem; --hcard-h: 2.7rem; }
+  .sp-names { display: none; }
+  .sp-cards { gap: 0; }
+  .sp-card-btn + .sp-card-btn { margin-inline-start: -12px; }
+  /* Narrow: the side seats move up, so the trick or the bid has the width. */
+  .sp-at-left, .sp-at-right { top: 26%; }
+  .sp-center { top: 62%; }
+  .sp-center .pk-controls.sp-bids { max-width: calc(100cqw - 2rem); }
+}

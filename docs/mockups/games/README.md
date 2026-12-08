@@ -1,4 +1,4 @@
-# Hold 'Em mockup
+# Hold 'Em and Spades mockup
 
 Open `index.html` in a browser from this checkout. It opens on the Hold 'Em window with no query string. Every player, bio and usage figure is invented, and nothing calls a provider; a small betting engine plays the model seats at random, always choosing one of the legal moves.
 
@@ -16,6 +16,17 @@ The bar above Dinah's belongs to the mockup. It switches between a maximised win
 6. The info button on a seat's plate opens its bio, usage and Remove After Hand.
 7. Model Night is a table of models only, and it opens paused, so Play starts it. Show Every Hand turns every card up and adds each move's reasoning to Moves. Pause takes effect when the hand ends. Closing the window, or going back to the list, pauses the table at once. Opening it again never restarts it; only Play does. A new table starts playing as soon as it is opened.
 8. Settings changes the pace, the seconds a model has to move, the usage cap and talk between hands. End Game finishes the game when the hand ends, and Heads Up shows the final standings.
+
+## Spades
+
+Open `spades.html`, or choose Spades in the launcher's Games category. Spades is an extension of its own, and it shares the host's parts with Hold 'Em through `host.js`: the launcher, the Table menu, the first-use toast, the placing of talk and the review bar. A change to any of those is made once for both games.
+
+1. The Spades window lists its tables. New Table has exactly four seats, North and South against East and West, a hand limit of 100 and no buy-in.
+2. Sunday Spades opens on your bid. Nil and 1 to 13 are offered, with no 0. Your hand is face up along the bottom.
+3. After you bid, the models play. On your turn only the cards you may play can be pressed, and the rest are greyed.
+4. The score above the felt shows each partnership's bid, tricks, score and bags, and whether spades are broken.
+5. Model Spades is a table of models only. It opens paused, and Play starts it. Closing the window pauses it, and reopening never restarts it.
+6. Long Night ended at the hand limit, and Quick Game was won on points. Each shows the winning partnership.
 
 ## Check
 

@@ -15,6 +15,7 @@ const { chromium } = require(path.join(deps, 'node_modules/playwright-core'));
 const { acquire } = require(path.join(e2e, 'lib/browser-lock'));
 const out = path.join(require('os').tmpdir(), 'games-mockup'); fs.mkdirSync(out, { recursive: true });
 const url = pathToFileURL(path.join(__dirname, 'index.html')).href;
+const spadesUrl = pathToFileURL(path.join(__dirname, 'spades.html')).href;
 
 async function boxes(p) {
   return p.evaluate(() => {
@@ -37,6 +38,7 @@ async function geometry(p) {
     const inside = r => r.left >= Math.max(view.left, win.left) - 0.5 && r.right <= Math.min(view.right, win.right) + 0.5 && r.top >= view.top - 0.5 && r.bottom <= view.bottom + 0.5;
     const controls = document.querySelector('.pk-controls');
     if (controls && !controls.hidden) controls.querySelectorAll('button, input').forEach(c => { if (shown(c) && !inside(R(c))) faults.push('move off screen: ' + (c.textContent.trim() || c.getAttribute('aria-label'))); });
+    document.querySelectorAll('.sp-card-btn').forEach(c => { if (shown(c) && !inside(R(c))) faults.push('card in hand off screen: ' + c.dataset.card); });
     const pot = document.querySelector('.pk-pot');
     const board = document.querySelector('.pk-board');
     if (board) document.querySelectorAll('.pk-seat .pk-card').forEach(c => { if (shown(c) && meet(R(board), R(c))) faults.push('a seat card over the board'); });
@@ -55,7 +57,7 @@ async function geometry(p) {
       if (!shown(say)) return;
       const r = R(say);
       if (r.left < area.left - 0.5 || r.right > area.right + 0.5 || r.top < area.top - 0.5 || r.bottom > area.bottom + 0.5) faults.push('talk out of view: ' + say.textContent.slice(0, 20));
-      talkBlocks.forEach(b => { if (meet(r, R(b))) faults.push('talk over a ' + b.className.split(' ')[0] + ': ' + say.textContent.slice(0, 20)); });
+      talkBlocks.forEach(b => { if (meet(r, R(b))) faults.push('talk over a ' + b.className.split(' ')[0] + ': ' + say.textContent.slice(0, 20) + ' ' + JSON.stringify([r, R(b)].map(x => [Math.round(x.left), Math.round(x.top), Math.round(x.width), Math.round(x.height)])) + ' seat ' + say.parentElement.className + ' style ' + say.getAttribute('style')); });
     });
     plates.forEach(pl => {
       const box = R(pl);
@@ -67,6 +69,72 @@ async function geometry(p) {
     return faults;
   });
 }
+
+/* The Spades window and table, at the same sizes and in the same themes. */
+async function spadesStates(p, tag, theme, ok) {
+  const open = async hash => {
+    await p.goto('about:blank'); await p.goto(spadesUrl + (hash || ''));
+    await p.waitForFunction(() => document.documentElement.dataset.mockReady === 'true');
+    if (theme === 'dark' && await p.evaluate(() => document.documentElement.dataset.theme) !== 'dark') await p.click('#gm-theme');
+    await p.waitForTimeout(150);
+  };
+  const fits = () => p.evaluate(() => document.documentElement.scrollWidth <= innerWidth && document.querySelector('.gm-toolbar').scrollWidth <= document.querySelector('.gm-toolbar').clientWidth + 1);
+  await open('');
+  ok(tag + ' Spades opens on its tables', await p.locator('.gm-table-grid tbody tr').count() === 4 && await p.locator('#gm-win-title').innerText() === 'Spades');
+  ok(tag + ' Spades list fits', await fits());
+  await p.screenshot({ path: path.join(out, 'sp-home-' + tag + '.png') });
+  await p.locator('.gm-toolbar [data-cmd="new"]').click();
+  await p.locator('.sp-seat-row').first().waitFor();
+  ok(tag + ' Spades form has four seats in two partnerships', await p.locator('.sp-seat-row').count() === 4 && await p.locator('.sp-pair').count() === 2 && await p.locator('[data-act="add-seat"], [data-act="remove-seat"]').count() === 0);
+  ok(tag + ' Spades hand limit defaults to 100, with no buy-in', await p.locator('.gm-new [data-f="limit"]').inputValue() === '100' && await p.locator('.gm-new [data-f="stack"]').count() === 0);
+  ok(tag + ' Spades form fits', await fits());
+  await p.screenshot({ path: path.join(out, 'sp-new-' + tag + '.png') });
+
+  await open('#t=s1');
+  const bids = await p.locator('.sp-bids button').allTextContents();
+  ok(tag + ' Spades bids are Nil and 1 to 13, with no 0', bids.join(',') === 'Nil,1,2,3,4,5,6,7,8,9,10,11,12,13', bids);
+  ok(tag + ' Spades bid table fits', await fits());
+  let g = await geometry(p); ok(tag + ' Spades bid: nothing overlaps or is cut short', !g.length, g);
+  await p.screenshot({ path: path.join(out, 'sp-bid-' + tag + '.png') });
+  ok(tag + ' Spades Table menu', await p.locator('#gm-table-menu-btn').isVisible());
+  await p.locator('.sp-bids [data-bid="3"]').click();
+  await p.waitForFunction(() => document.querySelectorAll('.sp-card-btn:not(:disabled)').length > 0, null, { timeout: 30000 });
+  const hand = await p.evaluate(() => {
+    const t = __spades.tables.s1, ok = __spades.legal(t, 0);
+    const on = Array.from(document.querySelectorAll('.sp-card-btn:not(:disabled)')).map(b => b.dataset.card);
+    const grey = Array.from(document.querySelectorAll('.sp-card-btn.is-greyed')).every(b => b.disabled);
+    return { same: on.length === ok.length && on.every(c => ok.includes(c)), grey, off: document.querySelectorAll('.sp-card-btn:disabled').length, total: document.querySelectorAll('.sp-card-btn').length };
+  });
+  ok(tag + ' Spades: only legal cards can be played, the rest greyed', hand.same && hand.grey && hand.off === hand.total - (hand.total - hand.off), hand);
+  g = await geometry(p); ok(tag + ' Spades play: nothing overlaps or is cut short', !g.length, g);
+  ok(tag + ' Spades toast', /Spades is using your models/.test(await p.locator('#gm-toasts').innerText()));
+  await p.screenshot({ path: path.join(out, 'sp-play-' + tag + '.png') });
+  if (await p.locator('#gm-toasts .toast-close').count()) await p.locator('#gm-toasts .toast-close').click();
+  const before = await boxes(p);
+  await p.locator('.sp-card-btn:not(:disabled)').first().click({ position: { x: 5, y: 12 } });
+  await p.waitForTimeout(1500);
+  const after = await boxes(p);
+  ok(tag + ' Spades: nothing moves as cards are played', JSON.stringify(before.filter(b => !b.startsWith('pk-board'))) === JSON.stringify(after.filter(b => !b.startsWith('pk-board'))), before.filter((b, i) => b !== after[i]));
+
+  await open('#t=s2');
+  ok(tag + ' Spades model table opens paused', !(await p.evaluate(() => __spades.playing('s2'))));
+  await p.locator('.gm-toolbar [data-cmd="play"]').click();
+  await p.waitForTimeout(2500);
+  g = await geometry(p); ok(tag + ' Spades model table: nothing overlaps or is cut short', !g.length, g);
+  ok(tag + ' Spades model table fits', await fits());
+  await p.screenshot({ path: path.join(out, 'sp-watched-' + tag + '.png') });
+  await p.locator('#gm-close').click();
+  ok(tag + ' Spades: closing pauses at once', !(await p.evaluate(() => __spades.playing('s2'))));
+  await p.locator('#gm-reopen').click();
+  ok(tag + ' Spades: reopening does not restart', !(await p.evaluate(() => __spades.playing('s2'))));
+
+  await open('#t=s3');
+  ok(tag + ' Spades: a game ended by the hand limit shows its winners', /North and South win/.test(await p.locator('.sp-outcome').innerText()) && /hand limit/i.test(await p.locator('.sp-outcome').innerText()));
+  await p.screenshot({ path: path.join(out, 'sp-limit-' + tag + '.png') });
+  await open('#t=s4');
+  ok(tag + ' Spades: a game won on points shows its winners', /East and West win/.test(await p.locator('.sp-outcome').innerText()));
+}
+
 async function noHoverOnly(p) {
   return p.evaluate(() => Array.from(document.querySelectorAll('#gm-window button:not(:disabled), #gm-window a')).filter(b => b.getClientRects().length).every(b => {
     const s = getComputedStyle(b); return s.visibility !== 'hidden' && parseFloat(s.opacity) > 0.5;
@@ -96,9 +164,9 @@ async function noHoverOnly(p) {
       await p.locator('#gm-launcher-btn').click();
       await p.waitForFunction(() => document.querySelector('#gm-launcher').matches(':popover-open') && document.querySelector('#gm-launcher-items').children.length > 0);
       const launched = await p.evaluate(() => ({ items: document.querySelector('#gm-launcher-items').textContent.trim(), cat: (document.querySelector('#gm-launcher [aria-current="true"]') || {}).textContent }));
-      ok(tag + ` the launcher opens on Games with Hold 'Em`, launched.items === "Hold 'Em" && /^Games/.test(launched.cat || ''), launched);
+      ok(tag + ` the launcher opens on Games with Hold 'Em`,  /Hold 'Em/.test(launched.items) && /Spades/.test(launched.items) && /^Games/.test(launched.cat || ''), launched);
       await p.screenshot({ path: path.join(out, 'launcher-' + tag + '.png') });
-      await p.locator('#gm-launcher [data-launch]').click();
+      await p.locator(`#gm-launcher [data-launch="Hold 'Em"]`).click();
       await p.locator('.gm-home').waitFor();
       ok(tag + ` Hold 'Em opens from the launcher`, await p.locator('.gm-home').isVisible());
       ok(tag + ' home fits', await fits());
@@ -193,6 +261,7 @@ async function noHoverOnly(p) {
       if (size === 'float') await p.selectOption('#gm-size', 'float');
       ok(tag + ' a finished game shows its standings', await p.locator('.pk-standings tbody tr').count() === 2);
       await p.screenshot({ path: path.join(out, 'finished-' + tag + '.png') });
+      await spadesStates(p, tag, theme, ok);
       ok(tag + ' no page errors', errors.length === 0, errors);
       await p.close();
     }
