@@ -109,7 +109,7 @@ func TestImportMovesChatsToAnotherComputer(t *testing.T) {
 	if result.Chats != 2 || result.Updated != 0 || result.Separate != 0 {
 		t.Fatalf("import: %+v", result)
 	}
-	lead, err := readTranscript("claude:lead")
+	lead, err := readTranscriptFile("claude:lead")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestImportMovesChatsToAnotherComputer(t *testing.T) {
 			t.Fatalf("the imported history has a moved line: %+v", m)
 		}
 	}
-	review, err := readTranscript("codex:review")
+	review, err := readTranscriptFile("codex:review")
 	if err != nil || review.Workspace != filepath.Join(main, "Checkout") {
 		t.Fatalf("the hidden chat's folder was not kept relative to the main folder: %+v %v", review, err)
 	}
@@ -270,7 +270,7 @@ func TestImportUpdatesOrSeparatesAChatAlreadyHere(t *testing.T) {
 	if result := importOn(t, a, bothFile, main); result.Updated != 0 || result.Separate != 0 || result.Chats != 0 {
 		t.Fatalf("a chat changed on both was not left alone: %+v", result)
 	}
-	if _, err := readTranscript("codex:there"); err == nil {
+	if _, err := readTranscriptFile("codex:there"); err == nil {
 		t.Fatal("the other computer's stage was written over this computer's chat")
 	}
 	result := importOn(t, a, bothFile, main, WorkspaceImportChoice{Chat: "c1", Separate: true})
@@ -289,7 +289,7 @@ func TestImportUpdatesOrSeparatesAChatAlreadyHere(t *testing.T) {
 	if !strings.HasPrefix(copyHead, "codex:imported-") || s.ChatBindings["codex:third"] != "codex:here" || s.BusSessions[copyHead] == "" || s.BusSessions[copyHead] == s.BusSessions["codex:here"] {
 		t.Fatalf("the separate chat: %q %+v", copyHead, s.SessionTitles)
 	}
-	copied, err := readTranscript(copyHead)
+	copied, err := readTranscriptFile(copyHead)
 	if err != nil || !strings.HasPrefix(copied.ParentSessionID, "codex:imported-") {
 		t.Fatalf("the separate chat's history: %+v %v", copied, err)
 	}

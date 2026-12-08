@@ -343,7 +343,7 @@ func TestContinuationFailurePreservesOriginalAndPendingHandoff(t *testing.T) {
 	if context, _ := a.continuations().PendingContext(next); context != p.Context {
 		t.Fatal("failed send lost handoff")
 	}
-	loaded, err := readTranscript(next.ID())
+	loaded, err := readTranscriptFile(next.ID())
 	if err != nil || !loaded.PendingHandoff || loaded.Handoff != p.Context {
 		t.Fatalf("pending handoff not durable: %+v %v", loaded, err)
 	}
@@ -399,7 +399,7 @@ func TestContinuationCycleAndOversizeAreRefused(t *testing.T) {
 	if !found {
 		t.Fatalf("the preview did not say the history was summarised: %v", preview.Warnings)
 	}
-	tr, err := readTranscript(s.ID())
+	tr, err := readTranscriptFile(s.ID())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,13 +447,13 @@ func TestContinuationPrivateChildAndDeletedLeaf(t *testing.T) {
 	if got := a.continuations().FilterAncestors([]SessionInfo{s.Info(), r.Session}, s.Cwd()); len(got) != 0 {
 		t.Fatalf("deleted chat was resurrected: %+v", got)
 	}
-	tr, err := readTranscript(r.Session.ID)
+	tr, err := readTranscriptFile(r.Session.ID)
 	if err != nil || !tr.Deleted || tr.ParentSessionID != s.ID() || len(tr.Messages) != 0 || len(tr.ParentHistory) != 0 || tr.Handoff != "" || tr.PendingHandoff {
 		t.Fatalf("deleted leaf retained conversation content: %+v %v", tr, err)
 	}
 	a.transcriptCapture().RecordMessage(a.session(r.Session.ID), "agent", "Late deleted message", false, false)
 	a.transcriptCapture().FinishTurn(a.session(r.Session.ID), nil, "end_turn")
-	tr, err = readTranscript(r.Session.ID)
+	tr, err = readTranscriptFile(r.Session.ID)
 	if err != nil || len(tr.Messages) != 0 {
 		t.Fatal("late update repopulated deleted transcript")
 	}
@@ -480,7 +480,7 @@ func TestContinuationReplayLimitationsAndInterruptedCapture(t *testing.T) {
 	if p, err := a.PreviewSessionContinuation(s.ID(), "codex"); err != nil || !slices.Contains(p.Warnings, interruptedTurnNote) {
 		t.Fatalf("interrupted capture was not disclosed: %v", err)
 	}
-	tr, err := readTranscript(s.ID())
+	tr, err := readTranscriptFile(s.ID())
 	if err != nil || !strings.Contains(tr.Messages[0].Text, "Create a report") {
 		t.Fatal("interrupted replay lost captured history")
 	}
@@ -499,7 +499,7 @@ func TestASwitchKeepsADeterministicSummary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	child, err := readTranscript(result.Session.ID)
+	child, err := readTranscriptFile(result.Session.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -534,13 +534,13 @@ func TestASwitchKeepsADeterministicSummary(t *testing.T) {
 	// Starting the new chat's transcript again keeps the summary, and
 	// deleting the chat clears it.
 	a.transcriptCapture().Initialize(newSessionState(&sessionSeed{ID: result.Session.ID, Provider: "codex", Cwd: s.Cwd()}), true)
-	if child, err := readTranscript(result.Session.ID); err != nil || child.Summary == "" {
+	if child, err := readTranscriptFile(result.Session.ID); err != nil || child.Summary == "" {
 		t.Fatalf("starting the transcript again lost the summary: %v", err)
 	}
 	if err := a.transcriptCapture().Tombstone(result.Session.ID); err != nil {
 		t.Fatal(err)
 	}
-	if child, err := readTranscript(result.Session.ID); err != nil || child.Summary != "" {
+	if child, err := readTranscriptFile(result.Session.ID); err != nil || child.Summary != "" {
 		t.Fatalf("deleting the chat kept its summary: %v", err)
 	}
 }

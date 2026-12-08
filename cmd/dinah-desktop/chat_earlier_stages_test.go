@@ -82,7 +82,7 @@ func TestRemovingAChatTakesTheEarlierStagesItsSavedConversationsLink(t *testing.
 		t.Fatalf("restore %+v", restored)
 	}
 	for _, id := range stages {
-		if tr, err := readTranscript(id); err != nil || len(tr.Messages) != 2 {
+		if tr, err := readTranscriptFile(id); err != nil || len(tr.Messages) != 2 {
 			t.Fatalf("restoring did not bring back %s: %v", id, err)
 		}
 	}

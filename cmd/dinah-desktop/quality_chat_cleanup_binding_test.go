@@ -153,7 +153,7 @@ func (f *qualityHostCleanup) Seed(s qualityCleanupSeed) {
 		f.t.Fatal(e)
 	}
 	if s.Parent != "" {
-		tr, e := readTranscript(s.ID)
+		tr, e := readTranscriptFile(s.ID)
 		if e != nil {
 			f.t.Fatal(e)
 		}

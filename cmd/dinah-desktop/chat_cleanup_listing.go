@@ -219,7 +219,7 @@ func (a *App) listChatCleanupWithStages(afterInventory func(), stages bool, only
 			if at := a.recordedActivity(member); cleanupActivityAfter(at, row.LastActivity) {
 				row.LastActivity = at
 			}
-			if count, known := savedMessageCount(member); known {
+			if count, known := a.savedMessageCount(member); known {
 				row.MessageCount += count
 			} else {
 				row.MessageCountKnown = false
@@ -373,7 +373,7 @@ type countedMessages struct {
 // savedMessageCount is how many messages the person and the agent wrote in a
 // saved conversation. It is not known for a conversation that is missing,
 // unreadable or marked deleted.
-func savedMessageCount(id string) (int, bool) {
+func (a *App) savedMessageCount(id string) (int, bool) {
 	path := transcriptPath(id)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -389,7 +389,7 @@ func savedMessageCount(id string) (int, bool) {
 		return cached.count, cached.known
 	}
 	counted := countedMessages{size: info.Size(), mod: info.ModTime()}
-	if tr, readErr := readTranscript(id); readErr == nil && !tr.Deleted {
+	if tr, readErr := a.readTranscript(id); readErr == nil && !tr.Deleted {
 		counted.known = true
 		for _, m := range tr.Messages {
 			if m.Role == "you" || m.Role == "agent" {

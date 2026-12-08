@@ -77,7 +77,7 @@ func TestGroupMessagesRoundTripWithoutDuplicates(t *testing.T) {
 	}
 	// The hidden chat received the lead's message and sent the person's, as
 	// its history records them.
-	review, err := readTranscript("codex:review")
+	review, err := readTranscriptFile("codex:review")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestGroupMessagesRoundTripWithoutDuplicates(t *testing.T) {
 	desktop.app.mu.Lock()
 	head := desktop.app.settings.ChatBindings["codex:review"]
 	desktop.app.mu.Unlock()
-	updated, err := readTranscript(head)
+	updated, err := readTranscriptFile(head)
 	if err != nil {
 		t.Fatalf("the hidden chat's new stage: %q %v", head, err)
 	}

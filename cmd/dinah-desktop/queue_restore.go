@@ -43,7 +43,7 @@ func (a *App) queueRestorer() *sessionhost.QueueRestorer {
 				if a.foundation != nil {
 					return a.foundationQueueDeleted(id)
 				}
-				tr, err := readTranscript(id)
+				tr, err := a.readTranscript(id)
 				return err == nil && tr.Deleted
 			},
 			Started: func(chat, queueID string) bool {
@@ -51,7 +51,7 @@ func (a *App) queueRestorer() *sessionhost.QueueRestorer {
 				if a.foundation != nil {
 					return false
 				}
-				tr, err := readTranscript(chat)
+				tr, err := a.readTranscript(chat)
 				return err == nil && slices.Contains(tr.StartedQueueIDs, queueID)
 			},
 			Session: func(id string) *Session { return a.session(id) },

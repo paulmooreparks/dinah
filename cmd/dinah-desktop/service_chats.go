@@ -211,6 +211,14 @@ func (a *App) serviceChatFolder(head string) (string, error) {
 	if chat := a.session(head); chat != nil {
 		return chat.Cwd(), nil
 	}
+	// A chat in the chat store has no saved copy in the conversations folder.
+	if a.foundation != nil {
+		chat, err := a.foundation.Chat(context.Background(), head)
+		if err != nil {
+			return "", err
+		}
+		return chat.Workspace, nil
+	}
 	saved, err := sessionhost.ReadTranscript(configDir(), head)
 	if err != nil {
 		return "", err
