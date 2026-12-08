@@ -47,6 +47,16 @@ async function geometry(p) {
     document.querySelectorAll('.pk-bet').forEach(b => centre.forEach(c => { if (meet(R(b), R(c))) faults.push('bet over the ' + c.className + ' ' + JSON.stringify([R(b), R(c)].map(r => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)])) + ' ' + b.className + ' ' + b.style.left + ',' + b.style.top); }));
     if (controls && !controls.hidden) plates.forEach(pl => { if (meet(R(controls), R(pl))) faults.push('moves cover the plate of ' + pl.querySelector('.pk-name-text').textContent); });
     plates.forEach((a, i) => plates.slice(i + 1).forEach(b => { if (meet(R(a), R(b))) faults.push('plates touch: ' + a.querySelector('.pk-name-text').textContent + ' and ' + b.querySelector('.pk-name-text').textContent); }));
+    plates.forEach(pl => { const b = pl.querySelector('.pk-info'), t = pl.querySelector('.pk-name-text'); if (b && t && meet(R(b), R(t))) faults.push('info button touches the name ' + t.textContent); });
+    const area = R(document.querySelector('.pk-felt-wrap'));
+    const talkBlocks = Array.from(document.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-controls:not([hidden])')).filter(shown);
+    if (pot && pot.textContent.trim()) talkBlocks.push(pot);
+    document.querySelectorAll('.pk-say').forEach(say => {
+      if (!shown(say)) return;
+      const r = R(say);
+      if (r.left < area.left - 0.5 || r.right > area.right + 0.5 || r.top < area.top - 0.5 || r.bottom > area.bottom + 0.5) faults.push('talk out of view: ' + say.textContent.slice(0, 20));
+      talkBlocks.forEach(b => { if (meet(r, R(b))) faults.push('talk over a ' + b.className.split(' ')[0] + ': ' + say.textContent.slice(0, 20)); });
+    });
     plates.forEach(pl => {
       const box = R(pl);
       pl.querySelectorAll(':scope > div, .pk-name-text').forEach(line => {

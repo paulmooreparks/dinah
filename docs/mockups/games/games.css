@@ -133,7 +133,7 @@ button.gm-host-title:hover, button.gm-host-title[aria-expanded="true"] { backgro
    for the model, the chips, the usage and the state, so nothing on it
    moves or is cut short as play goes on; the marks sit beside the cards
    and the info button in the plate's corner. */
-.pudl-poker { --seat-w: 9rem; --plate-h: 6.5rem; --card-w: 2.15rem; --card-h: 3rem; --name-size: .82rem; --line-size: .72rem; --under: 2.1rem; }
+.pudl-poker { --seat-w: 10.2rem; --plate-h: 6.5rem; --card-w: 2.15rem; --card-h: 3rem; --name-size: .82rem; --line-size: .72rem; --under: 2.1rem; }
 .pk-seat { width: var(--seat-w); height: calc(var(--card-h) + 4px + var(--plate-h)); justify-content: flex-end; transform: translate(-50%, calc(-100% + var(--under))); }
 .pk-cards { min-height: var(--card-h); align-items: center; }
 .pk-seat .pk-card { width: var(--card-w); height: var(--card-h); }
@@ -149,7 +149,7 @@ button.gm-host-title:hover, button.gm-host-title[aria-expanded="true"] { backgro
 .pk-plate > .pk-state { color: var(--text-muted); }
 .pk-seat.is-acting .pk-plate > .pk-state { color: var(--accent); font-weight: 600; }
 .pk-say { -webkit-line-clamp: 3; }
-.pk-felt { margin: 10.5rem 5rem 7.5rem; }
+.pk-felt { margin: 10.5rem 5.6rem 7.5rem; }
 .gm-side-toggle { display: none; }
 
 /* A window narrower than 1200, such as a floating one: the seat at the
@@ -214,3 +214,11 @@ button.gm-host-title:hover, button.gm-host-title[aria-expanded="true"] { backgro
   .pk-name { padding: 0 14px; }
   .pk-say { max-width: 11rem; }
 }
+
+/* The name leaves room on both sides for the info button, so they never
+   touch; a line of talk is placed by script, and a short one is one line. */
+.pk-name { padding: 0 calc(20px + 6px); }
+.pk-say { z-index: 4; }
+.pk-seat .pk-say[hidden] { display: none !important; }
+.pk-say.is-short { -webkit-line-clamp: 1; white-space: nowrap; text-overflow: ellipsis; max-width: 10rem; display: block; }
+@container (max-width: 900px) { .pk-name { padding: 0 calc(16px + 6px); } }

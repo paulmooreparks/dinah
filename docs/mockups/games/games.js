@@ -434,6 +434,14 @@
         '</aside>' +
       '</div>';
     if (window.pudlFields) window.pudlFields.enhance($('gm-view'));
+    /* Bets and talk are placed for the table's size, so a change of size,
+       such as a window going from maximised to floating, places them again. */
+    var wrap = $('gm-view').querySelector('.pk-felt-wrap'), lastSize = '';
+    new ResizeObserver(function () {
+      var size = wrap.clientWidth + 'x' + wrap.clientHeight;
+      if (size === lastSize || route.view !== 'table') return;
+      lastSize = size; drawTableState(tables[route.id]);
+    }).observe(wrap);
     drawTableState(t);
   }
   function q(r) { return $('gm-view').querySelector('[data-role="' + r + '"]'); }
@@ -459,7 +467,7 @@
       var show = s.kind === 'person' || (t.reveal && !person) || (h && h.over && s.shown && !s.folded);
       var cards = s.cards ? (s.folded ? '' : s.cards.map(function (c) { return card(show ? c : null); }).join('')) : '';
       var state = s.stack === 0 && !s.bet && !(h && dealtIn(s)) ? 'Out' : s.folded ? 'Folded' : (s.stack === 0 && s.cards) ? 'All in' : acting ? (s.kind === 'person' ? 'Your move' : 'Thinking <span data-role="clock"></span>') : '';
-      el.innerHTML = (s.say && h && !h.over ? '<div class="pk-say" role="note">“' + esc(s.say) + '”</div>' : '') +
+      el.innerHTML = (s.say && h && !h.over ? '<div class="pk-say" role="note" title="' + esc(s.say) + '">“' + esc(s.say) + '”</div>' : '') +
         '<div class="pk-cards">' + cards + marks + '</div>' +
         '<div class="pk-plate"><button type="button" class="icon-btn pk-info" data-info="' + i + '" aria-label="About ' + esc(s.name) + '" title="About ' + esc(s.name) + '">' + glyph('info') + '</button>' +
           '<div class="pk-name"><span class="pk-name-text">' + esc(s.name) + '</span></div>' +
@@ -483,6 +491,7 @@
     var pot = h ? h.pot + t.seats.reduce(function (n, s) { return n + s.bet; }, 0) : 0;
     q('pot').textContent = h && !over && !h.over ? 'Pot ' + num(pot) : over ? '' : ' ';
     placeBets(felt);
+    placeTalk(felt.parentElement);
     var out = q('outcome');
     if (over) {
       var rows = t.seats.slice().sort(function (a, c) { return c.stack - a.stack; });
@@ -534,6 +543,39 @@
     });
   }
 
+  /* A line of talk goes on the free side of its own seat: above it, below
+     it, then beside it, the first place that touches no plate, card, bet,
+     the board, the pot or the moves and stays in view. If none fits it
+     shortens to one line, and if that does not fit either it is not drawn
+     on the felt; the whole line is always in Moves and the seat's details. */
+  function placeTalk(wrap) {
+    var area = wrap.getBoundingClientRect();
+    var blocks = Array.prototype.map.call(wrap.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-pot, .pk-controls:not([hidden]), .gm-side-toggle'), function (e) { return e.getBoundingClientRect(); })
+      .filter(function (r) { return r.width && r.height; });
+    function meet(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
+    wrap.querySelectorAll('.pk-say').forEach(function (say) {
+      var seat = say.parentElement, sr = seat.getBoundingClientRect();
+      function tryPlace() {
+        say.style.left = '0px'; say.style.top = '0px'; say.style.right = 'auto'; say.style.bottom = 'auto'; say.style.transform = 'none'; say.style.margin = '0';
+        var w = say.offsetWidth, h = say.offsetHeight, mid = sr.left + sr.width / 2;
+        var spots = [[mid - w / 2, sr.top - h - 4], [mid - w / 2, sr.bottom + 4], [sr.left - w - 4, sr.bottom - h - 4], [sr.right + 4, sr.bottom - h - 4], [sr.left - w - 4, sr.top], [sr.right + 4, sr.top]];
+        for (var n = 0; n < spots.length; n++) {
+          var x = Math.max(area.left + 4, Math.min(spots[n][0], area.right - w - 4)), y = spots[n][1];
+          var box = { left: x - 2, right: x + w + 2, top: y - 2, bottom: y + h + 2 };
+          if (y < area.top + 2 || y + h > area.bottom - 2) continue;
+          if (blocks.some(function (b) { return meet(box, b); })) continue;
+          say.style.left = (x - sr.left) + 'px'; say.style.top = (y - sr.top) + 'px'; return true;
+        }
+        return false;
+      }
+      say.hidden = false;
+      if (tryPlace()) return;
+      say.classList.add('is-short');
+      if (tryPlace()) return;
+      say.hidden = true;
+    });
+  }
+
   function drawLog(t) {
     var log = q('log'), h = t.hand;
     if (!h) { log.innerHTML = '<li class="pk-empty">No hand in play.</li>'; return; }
@@ -555,6 +597,7 @@
     return '<div class="pk-player-head"><span class="pk-player-name">' + esc(s.name) + '</span><span class="pk-player-stack">' + num(s.stack) + '</span></div>' +
       '<div class="pk-player-what">' + (s.kind === 'person' ? 'You' : esc(s.provider + ' · ' + s.model)) + '</div>' +
       (s.bio ? '<p class="pk-bio">' + esc(s.bio) + '</p>' : '<p class="pk-bio pk-bio-none">No bio.</p>') +
+      (s.say ? '<p class="pk-player-what">Said: “' + esc(s.say) + '”</p>' : '') +
       (figures ? '<div class="pk-player-what">' + figures + '</div>' : '') +
       (s.left ? '<div class="pk-player-what">Left with ' + num(s.stack) + '.</div>' : over ? '' :
         '<div class="pk-player-actions">' + (s.leaving ? '<span class="pk-player-what">Leaves after this hand.</span>' : '<span></span>') +
