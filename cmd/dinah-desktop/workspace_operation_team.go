@@ -272,6 +272,8 @@ func (a *App) applyOperationGroup(ctx context.Context, r workspaceops.Record, it
 		return workspaceops.StepResult{State: "failed", Code: "group_title_taken", Reason: "Other group chats already have this title and the ones made from it, so the team's group chat was not made."}, nil
 	}
 	if err != nil {
+		// The person is told in a sentence; the cause stays in the log.
+		logf("workspace", "error", "operation %s could not make the group chat for %s: %v", r.ID, item.ID, err)
 		return workspaceops.StepResult{State: "failed", Code: "group_failed", Reason: "The team's group chat could not be made. Create the workspace again, or leave the team out."}, nil
 	}
 	workspaceOperationCrash("group-made")
