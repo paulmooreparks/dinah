@@ -133,6 +133,8 @@ The rules module owns the state that carries from one hand to the next, such as 
 
 The deterministic shuffle draws its numbers from SHA-256 of the seed and a counter, with unbiased rejection sampling of our own. It does not use math/rand, because the Go library promises nothing about its generators or its IntN giving the same stream on a later release, and replay depends on that stream never changing.
 
+The table has no loop, timer or window signal of its own. Each `advance` makes one step and each `move` makes the person's move, and each saves the table before it returns; a second step while one runs is refused as busy, and pause, end and the other controls never wait for a thinking model. When too few players remain, the game's rules decide what follows: Hold 'Em ends the game, as the site does and Paul approved, while a game such as Bridge may say it needs a seat, and the table pauses until someone sits down. A cancelled step cannot save the usage its model call had already spent, because the host callback has ended, so the backend keeps open tables in memory and saves that usage with the next step. If the backend restarts first, the table loses that one call's figure; Dinah's own usage readout still counts it. When the rules give several turns at once, the table asks them one at a time in order, which Hold 'Em, Spades and Bridge never need.
+
 The table reaches models and storage through two small interfaces of its own, a player port and a data port. The extension's backend implements them over `host.ask`, `host.models` and `host.data`, and every test uses stand-ins, so no test starts a provider or touches the person's data.
 
 ## Team
@@ -158,11 +160,11 @@ The engine and the mockup proceed in parallel, the host services are built by th
 | Step | Owner | Box (agent time) | State or end |
 |---|---|---|---|
 | 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported | Engine Developer | 90 minutes | done in about 25 minutes, 19 tests green |
-| 1a. Move the engine from Studio into the new `dinah-games` module | Engine Developer | 15 minutes | tests green there |
-| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving through the data port, the optional usage cap, the `advance` and `move` actions; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first review |
+| 1a. Move the engine from Studio into the new `dinah-games` module | Engine Developer | 15 minutes | done with step 2 |
+| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving through the data port, the optional usage cap, the `advance` and `move` actions; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | done in about 45 minutes with step 1a, 34 tests green (dinah-games 7cac47a); in review |
 | 3. Mockup in PUDL, clickable, maximised and at the floating window size: the Hold 'Em window with its tables and a new table, the table with its Table menu, the launcher's Games category, and the usage toast with "Don't show this again" | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
 | 4. Host services `host.models`, `host.ask` and `host.data`, the view member `category` with Games, and the usage toast, in the SDK and in Dinah | Dinah side, placed by the Director | set by the Director | landing in Dinah and an SDK release |
-| 5. Model seats: request, bio, talk, retry, fallback, usage, against a stand-in host | Engine Developer | 90 minutes | second review |
+| 5. Model seats: request, bio, talk, retry, fallback, usage; the Hold 'Em extension backend with its actions, against a stand-in host | Engine Developer | 90 minutes | second review |
 | 6. The Hold 'Em extension's views built to the approved mockup, signed and installed in Paul's Dinah | Engine Developer and Mockup Designer | 2 hours | Paul plays |
 | 7. Spades, then Bridge, each an extension of its own; the pack format once Spades exists | Engine Developer, and the Dinah side for packs | 90 minutes each | a release each |
 
