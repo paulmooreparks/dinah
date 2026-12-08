@@ -1,6 +1,6 @@
 # Games
 
-Status: plan of the Dinah Games Team Lead, accepted by the Software Director on 9 December 2026 and changed the same day by Paul's ruling that Games is a Dinah extension (G8). Decisions still open are listed at the end.
+Status: plan of the Dinah Games Team Lead, accepted by the Software Director on 9 December 2026 and changed the same day by Paul's ruling that Games is a Dinah extension (G8). The decisions Paul and the Director made on the way are listed at the end.
 
 ## What Paul asked for
 
