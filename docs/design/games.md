@@ -87,7 +87,7 @@ The table and its runner live beside it in the same package. A seat is a person 
 
 ## The seam from the Dinah Team Lead
 
-The judge port that the Dinah Team Lead added to preparation services (`PreparationJudge`, branch `engine/prep-ports`) gives the judge set the person chose for a kind of judgement. A game needs something different: the person picks a provider and model for each seat at a table, and those calls must not count as judgements or appear on the Judgements page. The proposed neutral port is:
+The judge port that the Dinah Team Lead added to preparation services (`PreparationJudge`, branch `engine/prep-ports`) gives the judge set the person chose for a kind of judgement. A game needs something different: the person picks a provider and model for each seat at a table, and those calls must not count as judgements or appear on the Judgements page. The Dinah Team Lead accepted the port below on 9 December 2026 with two changes. It lives in a small neutral package of its own, `internal/players`, which the window implements over the judge-session machinery and gives to the games service when the service is made. And `Ask` reports the cost even when the call fails after spending, since a move that times out or is malformed still used tokens and the seat's usage must show it. The port is:
 
 ```go
 // Players lets a product ask a configured provider and model for an answer
@@ -102,7 +102,9 @@ type Players interface {
 }
 ```
 
-It reuses `judge.Request` and `judge.Response`, so cost is reported the same way. Three things differ from a judgement call: the provider and model are given per call, the answer may be longer than a judgement's 200 tokens (a bio or a line of talk with a move), and nothing is recorded in the judge store; the game keeps its own record. Tests use a stand-in `Players`; no test starts a provider.
+It reuses `judge.Request` and `judge.Response`, so cost is reported the same way. Three things differ from a judgement call: the provider and model are given per call, the answer may be longer than a judgement's 200 tokens (a bio or a line of talk with a move), and nothing is recorded in the judge store; the game keeps its own record. When ctx ends, `Ask` also cancels the model's turn, so a seat's clock never leaves a model running. `Models` lists only providers the person has set up that can run a judge session.
+
+Player calls have a bound of their own, a limit on concurrent calls per provider. They share neither the judge pool nor the judges' pause rules and budgets, so judgements keep working while a table plays. The usage cap is the table's (G7 and the open questions). Tests use a stand-in `Players`; no test starts a provider.
 
 ## Team
 
@@ -126,17 +128,20 @@ The engine and the mockup proceed in parallel, and the UI waits on Paul's approv
 
 | Step | Owner | Box (agent time) | Ends with |
 |---|---|---|---|
-| 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported (2,000 hands conserve chips, side pots, minimum raise, short all-in, odd chip) | Engine Developer | 2 hours | tests green on a branch |
-| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 2 hours | first landing to the Integrator |
-| 3. Games section and table mockup in PUDL, clickable | Mockup Designer | 2 hours | mockup to Paul through the Director |
-| 4. Players port agreed and built | Dinah Team Lead, with me | spec 15 minutes; build is theirs | port on master |
+| 1. Cards, seeded deal, hand evaluator, Hold 'Em hand rules, with the site's tests ported (2,000 hands conserve chips, side pots, minimum raise, short all-in, odd chip) | Engine Developer | 90 minutes | tests green on a branch |
+| 2. Neutral table: seats, turn loop, clocks, views, tagged event log, replay, saving, the usage cap and the unwatched pause as settings; a test-only trick-taking module with partnerships, bidding and a dummy to prove G3 | Engine Developer | 90 minutes | first landing to the Integrator |
+| 3. Games section and table mockup in PUDL, clickable, maximised and at the floating window size | Mockup Designer | 90 minutes | mockup to the Director, then Paul |
+| 4. Players port built | Dinah Team Lead | 90 minutes of theirs, placed in their queue by the Director | port on master |
 | 5. Model seats: request, bio, talk, retry, fallback, usage, against a stand-in | Engine Developer | 90 minutes | second landing |
-| 6. Games section and Hold 'Em table built to the approved mockup | Engine Developer and Mockup Designer | 3 hours | third landing; Paul plays |
-| 7. Spades, then Bridge, as rules modules only | Engine Developer | 2 hours each | a landing each |
+| 6. Games section and Hold 'Em table built to the approved mockup | Engine Developer and Mockup Designer | 2 hours | third landing; Paul plays |
+| 7. Spades, then Bridge, as rules modules only | Engine Developer | 90 minutes each | a landing each |
 
-*Note.* Each landing has a test that fails before it, runs only the suites it touches, goes through one hosted gate by way of the Integrator, and is handed over from a clean clone of the exact commit.
+*Note.* The Director set these boxes on 9 December 2026. A box that runs out is reported with what is left and why. Each landing has a test that fails before it, runs only the suites it touches, goes through one hosted gate by way of the Integrator, and is handed over from a clean clone of the exact commit.
 
 ## Open questions
 
-1. Should a table have its own usage cap, after which it pauses at the end of the hand? I recommend yes, set when the table is opened and shown at the table, because an AI-only table plays unattended and every move is a paid call.
-2. Should an AI-only table keep playing while its window is closed? I recommend not, as on the site: a minute with no window showing the table pauses it after the hand in progress.
+These went to Paul through the Director on 9 December 2026 as Q34 and Q35, and the third is proposed to the Director as a further question. Q34 and Q35 are built as recommended, each behind a table setting with a default, so that Paul's answer changes a default and nothing else.
+
+1. (Q34) Should a table have its own usage cap, after which it pauses at the end of the hand? I recommend yes, set when the table is opened and shown at the table, because an AI-only table plays unattended and every move is a paid call.
+2. (Q35) Should an AI-only table keep playing while its window is closed? I recommend not, as on the site: a minute with no window showing the table pauses it after the hand in progress.
+3. Should game play count against a provider's shared allowance? The Dinah Team Lead and I recommend that it count in the usage readouts and never block a call, since the table's own cap is what stops play.
