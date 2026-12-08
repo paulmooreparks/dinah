@@ -1,0 +1,504 @@
+# Rehearses Dinah's packaged installer on disposable GitHub-hosted machines
+# with invented data. It publishes nothing. It is started by hand:
+#
+#   gh workflow run installer-rehearsal.yml --ref <branch> -f extension_ref=<commit>
+#
+# The design, the scenarios and the interfaces it still waits for are in
+# docs/design/installer-rehearsal.md. The jobs here are labelled for what they
+# are. None of them is the conversion gate: that gate must run the real
+# installer entry from the extracted package, and the entry does not exist yet.
+# Each job quotes a build record naming the source commit, the pinned public
+# extension commit and the package hashes.
+name: Installer rehearsal
+
+on:
+  workflow_dispatch:
+    inputs:
+      extension_ref:
+        description: The commit of the extension repository that this source builds against
+        type: string
+        required: true
+      messages:
+        description: How many invented ordered messages the fixture holds
+        type: number
+        default: 20000
+      picture_messages:
+        description: How many invented messages carry pictures
+        type: number
+        default: 200
+
+permissions:
+  contents: read
+
+env:
+  # The public extension commit this source builds against. A push has no
+  # inputs, so the pin is here, and a manual run may override it.
+  DEFAULT_EXTENSION_REF: 444129580fb6f8f8d3ce3248a09f8df97c6699ac
+
+concurrency:
+  group: installer-rehearsal-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Builds a profile of invented data, verifies it from outside the product's
+  # own reader, and then proves the verifier can fail by damaging a copy.
+  fixture:
+    name: Fixture integrity check (not the conversion gate) on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: dinah
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dinah
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: paulmooreparks/dinah-extension-go
+          ref: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+          path: dinah-extension-go
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: dinah/go.mod
+          cache-dependency-path: dinah/go.sum
+
+      - name: Run the fixture tests
+        env:
+          CGO_ENABLED: "0"
+        run: go test -tags foundationfixtures -count=1 -run 'TestFoundationFixturePictures' ./internal/foundation/
+
+      - name: Build the fixture command
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p "$RUNNER_TEMP/rehearsal"
+          go build -tags foundationfixtures -o "$RUNNER_TEMP/rehearsal/installerfixture" ./tools/installerfixture
+
+      - name: Generate the invented profile
+        run: |
+          cd "$RUNNER_TEMP/rehearsal"
+          ./installerfixture -profile "$(pwd)/profile" -report "$(pwd)/report.json" \
+            -messages "${{ inputs.messages || 20000 }}" -picture-messages "${{ inputs.picture_messages || 200 }}" -pictures-per-message 3
+
+      - name: Verify the profile against the oracle
+        run: |
+          cd "$RUNNER_TEMP/rehearsal"
+          ./installerfixture -verify "$(pwd)/report.json" -profile "$(pwd)/profile" | tee verify-clean.json
+
+      - name: A damaged picture must fail verification
+        run: |
+          cd "$RUNNER_TEMP/rehearsal"
+          cp -r profile damaged-picture
+          first=$(ls damaged-picture/pictures | head -1)
+          python3 -I - "damaged-picture/pictures/$first" <<'PY'
+          import sys
+          p = sys.argv[1]
+          b = bytearray(open(p, 'rb').read())
+          b[100] ^= 0xFF
+          open(p, 'wb').write(b)
+          PY
+          if ./installerfixture -verify "$(pwd)/report.json" -profile "$(pwd)/damaged-picture" > verify-damaged-picture.json 2>&1; then
+            echo "A damaged picture passed verification" >&2
+            exit 1
+          fi
+
+      - name: Altered message text must fail verification
+        run: |
+          cd "$RUNNER_TEMP/rehearsal"
+          cp -r profile damaged-text
+          python3 -I - "damaged-text/foundation.db" <<'PY'
+          import sqlite3, sys
+          c = sqlite3.connect(sys.argv[1])
+          row = c.execute("select chat_id, seq, chunk_no, bytes from message_text where kind='text' and chat_id='fixture-ordered-messages' order by seq, chunk_no limit 1 offset 10").fetchone()
+          c.execute("update message_text set bytes=? where chat_id=? and seq=? and chunk_no=?", (b'X' + row[3][1:], row[0], row[1], row[2]))
+          c.commit()
+          PY
+          if ./installerfixture -verify "$(pwd)/report.json" -profile "$(pwd)/damaged-text" > verify-damaged-text.json 2>&1; then
+            echo "Altered message text passed verification" >&2
+            exit 1
+          fi
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rehearsal-fixture-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/rehearsal/report.json
+            ${{ runner.temp }}/rehearsal/verify-clean.json
+            ${{ runner.temp }}/rehearsal/verify-damaged-picture.json
+            ${{ runner.temp }}/rehearsal/verify-damaged-text.json
+          if-no-files-found: error
+
+  # Runs the layout adapter's own tests on each system, so the permission-bit,
+  # link and execute-bit checks run on a system that has them. The real macOS
+  # copy and signature check run on the real bundle in the macos-layout job.
+  layout-tests:
+    name: Layout adapter tests on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: dinah
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dinah
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: paulmooreparks/dinah-extension-go
+          ref: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+          path: dinah-extension-go
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: dinah/go.mod
+          cache-dependency-path: dinah/go.sum
+      - name: Run the layout tests
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          go test -tags hostrehearsal -count=1 -v ./internal/installlayout/ ./tools/hostintegration/ ./tools/packageinventory/ ./tools/layoutcheck/ ./tools/recoverycheck/ ./tools/hostcheck/
+          go test -count=1 -v -run 'TestAPinnedCopy|TestReleasingAGeneration|TestADamagedPinFile|TestPinsRefuse|TestThePinFile|TestAHold|TestAnInterruptedGeneration|TestHolds' ./internal/programs/
+
+  # Installs the packaged programs in local mode and measures the machine
+  # before and after. The installer's own record of attempted operations does
+  # not exist yet, so this job does not claim the isolation gate. macOS is not
+  # run here because its package is an application bundle and no adapter yet
+  # maps it to the program folder layout this job uses.
+  local-mode:
+    name: Install smoke with --install in local mode (not the conversion gate) on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: dinah
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dinah
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: paulmooreparks/dinah-extension-go
+          ref: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+          path: dinah-extension-go
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: dinah/go.mod
+          cache-dependency-path: dinah/go.sum
+
+      - name: Install the Linux webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Build the packaged programs
+        run: |
+          mkdir -p "$RUNNER_TEMP/package"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah.exe" ./cmd/dinah
+            CGO_ENABLED=0 go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o "$RUNNER_TEMP/package/dinah-desktop.exe" ./cmd/dinah-desktop
+            CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui" -o "$RUNNER_TEMP/package/dinah-mcp-relay.exe" ./cmd/dinah-mcp-relay
+          else
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah" ./cmd/dinah
+            CGO_ENABLED=1 go build -trimpath -tags desktop,production,webkit2_41 -o "$RUNNER_TEMP/package/dinah-desktop" ./cmd/dinah-desktop
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah-mcp-relay" ./cmd/dinah-mcp-relay
+          fi
+
+      - name: Record the build
+        shell: pwsh
+        env:
+          EXTENSION_REF: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+        run: ./scripts/installer-rehearsal/build-record.ps1 -PackageDir "$env:RUNNER_TEMP/package" -Out "$env:RUNNER_TEMP/local-mode-receipt/build-record.json"
+
+      - name: Run the local-mode installation
+        shell: pwsh
+        run: |
+          ./scripts/installer-rehearsal/local-mode.ps1 `
+            -PackageDir "$env:RUNNER_TEMP/package" `
+            -Work "$env:RUNNER_TEMP/local-mode-work" `
+            -Receipt "$env:RUNNER_TEMP/local-mode-receipt/receipt.json"
+
+      - name: Rehearse a forced rollback of programs and store (simulated installation and conversion)
+        run: |
+          set -eu
+          exe=""; if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          mkdir -p "$RUNNER_TEMP/recovery"
+          CGO_ENABLED=0 go build -tags foundationfixtures -o "$RUNNER_TEMP/recovery/installerfixture$exe" ./tools/installerfixture
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/recovery/recoverycheck$exe" ./tools/recoverycheck
+          "$RUNNER_TEMP/recovery/installerfixture$exe" -profile "$RUNNER_TEMP/recovery/store" -report "$RUNNER_TEMP/recovery/store-report.json" \
+            -messages "${{ inputs.messages || 20000 }}" -picture-messages "${{ inputs.picture_messages || 200 }}" -pictures-per-message 3
+          "$RUNNER_TEMP/recovery/recoverycheck$exe" -package "$RUNNER_TEMP/package" -store "$RUNNER_TEMP/recovery/store" \
+            -report "$RUNNER_TEMP/recovery/store-report.json" -verifier "$RUNNER_TEMP/recovery/installerfixture$exe" \
+            -work "$RUNNER_TEMP/recovery/work" -receipt "$RUNNER_TEMP/local-mode-receipt/recovery-receipt.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: rehearsal-local-mode-${{ matrix.os }}
+          path: ${{ runner.temp }}/local-mode-receipt/
+          if-no-files-found: warn
+
+  # Runs the real window program with --install in ordinary mode on a
+  # disposable machine, measures what it writes outside the program folder (the
+  # user's PATH, registrations and shortcuts on Windows; the desktop entry on
+  # Linux), and rolls those writes back with an interruption, keeping unrelated
+  # entries and the person's later changes. This is host integration only. It
+  # is not the conversion gate, and macOS is not run: the window program there
+  # lives in an application bundle and the installation step finishes only from
+  # its program folder, so no ordinary installation can be rehearsed until the
+  # macOS destination is decided.
+  host-integration:
+    name: Host integration of the real ordinary installer on ${{ matrix.os }} (not the conversion gate)
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-24.04]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+        working-directory: dinah
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dinah
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: paulmooreparks/dinah-extension-go
+          ref: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+          path: dinah-extension-go
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: dinah/go.mod
+          cache-dependency-path: dinah/go.sum
+
+      - name: Install the Linux webview libraries
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Build the packaged programs and the check
+        run: |
+          set -eu
+          exe=""; if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          mkdir -p "$RUNNER_TEMP/package" "$RUNNER_TEMP/hostcheck"
+          if [ "$RUNNER_OS" = "Windows" ]; then
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah.exe" ./cmd/dinah
+            CGO_ENABLED=0 go build -trimpath -tags desktop,production -ldflags "-H windowsgui" -o "$RUNNER_TEMP/package/dinah-desktop.exe" ./cmd/dinah-desktop
+            CGO_ENABLED=0 go build -trimpath -ldflags "-H windowsgui" -o "$RUNNER_TEMP/package/dinah-mcp-relay.exe" ./cmd/dinah-mcp-relay
+          else
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah" ./cmd/dinah
+            CGO_ENABLED=1 go build -trimpath -tags desktop,production,webkit2_41 -o "$RUNNER_TEMP/package/dinah-desktop" ./cmd/dinah-desktop
+            CGO_ENABLED=0 go build -trimpath -o "$RUNNER_TEMP/package/dinah-mcp-relay" ./cmd/dinah-mcp-relay
+          fi
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/hostcheck/hostcheck$exe" ./tools/hostcheck
+
+      - name: Record the build
+        shell: pwsh
+        env:
+          EXTENSION_REF: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+        run: ./scripts/installer-rehearsal/build-record.ps1 -PackageDir "$env:RUNNER_TEMP/package" -Out "$env:RUNNER_TEMP/host-integration/build-record.json"
+
+      - name: Check that overrides keep the finishing step off the default places
+        env:
+          DINAH_ISOLATION_REQUIRE_BUILD: "1"
+        run: |
+          set -eu
+          go test -count=1 -v ./tools/installisolation/
+          go test -count=1 -v -run TestAutomaticMoveDoesNothing ./cmd/dinah-desktop/
+
+      - name: Measure the real installer's writes and roll them back
+        run: |
+          set -eu
+          exe=""; if [ "$RUNNER_OS" = "Windows" ]; then exe=".exe"; fi
+          "$RUNNER_TEMP/hostcheck/hostcheck$exe" -package "$RUNNER_TEMP/package" -work "$RUNNER_TEMP/hostcheck/work" -receipt "$RUNNER_TEMP/host-integration/hostcheck-receipt.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: rehearsal-host-integration-${{ matrix.os }}
+          path: ${{ runner.temp }}/host-integration/
+          if-no-files-found: warn
+
+  # Builds the macOS package exactly as the build workflow does, unpacks it as
+  # a person would, and proves that the bundle stays whole through the copy an
+  # installer or a recovery makes. The installer does not exist yet, so this
+  # job tests the layout and the proof method, not an installation. It shows
+  # that the checks fail when a bundle is damaged, so a pass means something.
+  macos-layout:
+    name: macOS package layout and bundle integrity (not the conversion gate)
+    runs-on: macos-15
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+        working-directory: dinah
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          path: dinah
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          repository: paulmooreparks/dinah-extension-go
+          ref: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+          path: dinah-extension-go
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: dinah/go.mod
+          cache-dependency-path: dinah/go.sum
+
+      - name: Build the application bundle and the command line
+        run: |
+          go install github.com/wailsapp/wails/v2/cmd/wails@v2.11.0
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          PLATFORM=darwin/universal sh tools/macos-build/build-macos.sh
+          mkdir -p ../out
+          CGO_ENABLED=0 GOARCH=arm64 go build -trimpath -o ../out/dinah-arm64 ./cmd/dinah
+          CGO_ENABLED=0 GOARCH=amd64 go build -trimpath -o ../out/dinah-amd64 ./cmd/dinah
+          lipo -create -output ../out/dinah ../out/dinah-arm64 ../out/dinah-amd64
+          rm ../out/dinah-arm64 ../out/dinah-amd64
+          ditto cmd/dinah-desktop/build/bin/Dinah.app ../out/Dinah.app
+          cd ../out && ditto -c -k --keepParent Dinah.app "../dinah-macos-universal.zip" && zip -j "../dinah-macos-universal.zip" dinah
+
+      - name: Unpack the package as a person would
+        run: |
+          mkdir -p "$RUNNER_TEMP/extracted"
+          ditto -x -k ../dinah-macos-universal.zip "$RUNNER_TEMP/extracted"
+          ls "$RUNNER_TEMP/extracted"
+
+      - name: Record the build
+        shell: pwsh
+        env:
+          EXTENSION_REF: ${{ inputs.extension_ref || env.DEFAULT_EXTENSION_REF }}
+        run: ./scripts/installer-rehearsal/build-record.ps1 -PackageDir "$env:RUNNER_TEMP/extracted" -Archive "$env:GITHUB_WORKSPACE/dinah-macos-universal.zip" -Out "$env:RUNNER_TEMP/macos-layout/build-record.json"
+
+      - name: Inventory the unpacked package
+        run: |
+          go build -o "$RUNNER_TEMP/packageinventory" ./tools/packageinventory
+          mkdir -p "$RUNNER_TEMP/macos-layout"
+          "$RUNNER_TEMP/packageinventory" -root "$RUNNER_TEMP/extracted" -out "$RUNNER_TEMP/macos-layout/inventory-unpacked.json"
+
+      - name: Check the bundle and the launch paths
+        run: |
+          set -eu
+          out="$RUNNER_TEMP/macos-layout/layout.txt"
+          app="$RUNNER_TEMP/extracted/Dinah.app"
+          codesign --verify --deep --strict --verbose=2 "$app" 2>&1 | tee -a "$out"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")
+          echo "CFBundleExecutable=$exe" | tee -a "$out"
+          test -x "$app/Contents/MacOS/$exe"
+          test -x "$app/Contents/MacOS/dinah-mcp-relay"
+          test -x "$app/Contents/MacOS/dinah"
+          test -x "$RUNNER_TEMP/extracted/dinah"
+          for f in "$app/Contents/MacOS/$exe" "$app/Contents/MacOS/dinah-mcp-relay" "$app/Contents/MacOS/dinah" "$RUNNER_TEMP/extracted/dinah"; do
+            echo "$(basename "$f"): $(lipo -archs "$f")" | tee -a "$out"
+          done
+
+      - name: A copy that keeps the bundle whole must verify and match
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/copy-root"
+          ditto "$RUNNER_TEMP/extracted/Dinah.app" "$RUNNER_TEMP/copy-root/Dinah.app"
+          cp -p "$RUNNER_TEMP/extracted/dinah" "$RUNNER_TEMP/copy-root/dinah"
+          codesign --verify --deep --strict "$RUNNER_TEMP/copy-root/Dinah.app"
+          "$RUNNER_TEMP/packageinventory" -root "$RUNNER_TEMP/copy-root" -out "$RUNNER_TEMP/macos-layout/inventory-copy.json"
+          "$RUNNER_TEMP/packageinventory" -compare "$RUNNER_TEMP/macos-layout/inventory-unpacked.json" "$RUNNER_TEMP/macos-layout/inventory-copy.json" | tee "$RUNNER_TEMP/macos-layout/compare-copy.json"
+
+      - name: A damaged bundle must fail both checks
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/damaged-root"
+          ditto "$RUNNER_TEMP/extracted/Dinah.app" "$RUNNER_TEMP/damaged-root/Dinah.app"
+          cp -p "$RUNNER_TEMP/extracted/dinah" "$RUNNER_TEMP/damaged-root/dinah"
+          exe=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$RUNNER_TEMP/damaged-root/Dinah.app/Contents/Info.plist")
+          printf 'X' | dd of="$RUNNER_TEMP/damaged-root/Dinah.app/Contents/MacOS/$exe" bs=1 seek=4096 conv=notrunc 2>/dev/null
+          if codesign --verify --deep --strict "$RUNNER_TEMP/damaged-root/Dinah.app" 2>"$RUNNER_TEMP/macos-layout/damaged-codesign.txt"; then
+            echo "A damaged bundle passed the signature check" >&2
+            exit 1
+          fi
+          "$RUNNER_TEMP/packageinventory" -root "$RUNNER_TEMP/damaged-root" -out "$RUNNER_TEMP/macos-layout/inventory-damaged.json"
+          if "$RUNNER_TEMP/packageinventory" -compare "$RUNNER_TEMP/macos-layout/inventory-unpacked.json" "$RUNNER_TEMP/macos-layout/inventory-damaged.json" > "$RUNNER_TEMP/macos-layout/compare-damaged.json"; then
+            echo "A damaged bundle matched the inventory" >&2
+            exit 1
+          fi
+
+      - name: A file added inside a bundle must fail the signature check
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/added-root"
+          ditto "$RUNNER_TEMP/extracted/Dinah.app" "$RUNNER_TEMP/added-root/Dinah.app"
+          printf 'a set-aside copy placed inside the bundle' > "$RUNNER_TEMP/added-root/Dinah.app/Contents/MacOS/added.old-20261204"
+          if codesign --verify --deep --strict "$RUNNER_TEMP/added-root/Dinah.app" 2>"$RUNNER_TEMP/macos-layout/added-file-codesign.txt"; then
+            echo "A bundle with an added file passed the signature check" >&2
+            exit 1
+          fi
+
+      - name: Start both forms of the command line without changing anything
+        run: |
+          set -eu
+          for form in standalone inside-bundle; do
+            case "$form" in
+              standalone) cli="$RUNNER_TEMP/extracted/dinah" ;;
+              inside-bundle) cli="$RUNNER_TEMP/extracted/Dinah.app/Contents/MacOS/dinah" ;;
+            esac
+            home="$RUNNER_TEMP/cli-smoke-home-$form"
+            mkdir -p "$home"
+            DINAH_HOME="$home" "$cli" version | tee "$RUNNER_TEMP/macos-layout/cli-version-$form.txt"
+            DINAH_HOME="$home" "$cli" identity | tee "$RUNNER_TEMP/macos-layout/cli-identity-$form.txt"
+            test -z "$(ls -A "$home")"
+          done
+          cmp "$RUNNER_TEMP/macos-layout/cli-version-standalone.txt" "$RUNNER_TEMP/macos-layout/cli-version-inside-bundle.txt"
+          echo "The graphical window program was not started; its launch is not claimed." | tee "$RUNNER_TEMP/macos-layout/gui-launch.txt"
+
+      - name: Rehearse a forced rollback of programs and store (simulated installation and conversion)
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/recovery"
+          CGO_ENABLED=0 go build -tags foundationfixtures -o "$RUNNER_TEMP/recovery/installerfixture" ./tools/installerfixture
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/recovery/recoverycheck" ./tools/recoverycheck
+          "$RUNNER_TEMP/recovery/installerfixture" -profile "$RUNNER_TEMP/recovery/store" -report "$RUNNER_TEMP/recovery/store-report.json" \
+            -messages "${{ inputs.messages || 20000 }}" -picture-messages "${{ inputs.picture_messages || 200 }}" -pictures-per-message 3
+          # The profile has no bundle identifier yet, so the package's own is used,
+          # which makes the check one of consistency between the previous, new and
+          # restored bundles and not of the product's identity.
+          bundle_id=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$RUNNER_TEMP/extracted/Dinah.app/Contents/Info.plist")
+          "$RUNNER_TEMP/recovery/recoverycheck" -bundle-id "$bundle_id" -package "$RUNNER_TEMP/extracted" -store "$RUNNER_TEMP/recovery/store" \
+            -report "$RUNNER_TEMP/recovery/store-report.json" -verifier "$RUNNER_TEMP/recovery/installerfixture" \
+            -work "$RUNNER_TEMP/recovery/work" -receipt "$RUNNER_TEMP/macos-layout/recovery-receipt.json"
+
+      - name: Back up, damage, restore and verify the real bundle with the layout adapter
+        run: |
+          set -eu
+          mkdir -p "$RUNNER_TEMP/exercise"
+          ditto "$RUNNER_TEMP/extracted/Dinah.app" "$RUNNER_TEMP/exercise/Dinah.app"
+          cp -p "$RUNNER_TEMP/extracted/dinah" "$RUNNER_TEMP/exercise/dinah"
+          go build -o "$RUNNER_TEMP/layoutcheck" ./tools/layoutcheck
+          "$RUNNER_TEMP/layoutcheck" -programs "$RUNNER_TEMP/exercise" -work "$RUNNER_TEMP/exercise-work" -receipt "$RUNNER_TEMP/macos-layout/layoutcheck-receipt.json"
+          # The restored set must also match the package it came from, which is
+          # an inventory made before layoutcheck touched anything.
+          "$RUNNER_TEMP/packageinventory" -root "$RUNNER_TEMP/exercise" -out "$RUNNER_TEMP/macos-layout/inventory-restored.json"
+          "$RUNNER_TEMP/packageinventory" -compare "$RUNNER_TEMP/macos-layout/inventory-unpacked.json" "$RUNNER_TEMP/macos-layout/inventory-restored.json" | tee "$RUNNER_TEMP/macos-layout/compare-restored.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: rehearsal-macos-layout
+          path: ${{ runner.temp }}/macos-layout/
+          if-no-files-found: warn
