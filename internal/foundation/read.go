@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"time"
 	"unicode/utf8"
 )
 
@@ -16,7 +15,7 @@ func (s *Store) ListChats(ctx context.Context, after string, limit int) ([]Chat,
 	if limit < 1 || limit > 100 {
 		return nil, ErrInvalid
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT id,workspace,title,active_session,generation,updated_at,head FROM chats WHERE deleting=0 AND visible=1 AND id>? ORDER BY id LIMIT ?", after, limit)
+	rows, err := s.db.QueryContext(ctx, "SELECT id,workspace,title,active_session,generation,updated_at,head,EXISTS(SELECT 1 FROM imported_unavailable_history u WHERE u.chat_id=chats.id) FROM chats WHERE deleting=0 AND visible=1 AND id>? ORDER BY id LIMIT ?", after, limit)
 	if err != nil {
 		return nil, err
 	}
@@ -25,10 +24,10 @@ func (s *Store) ListChats(ctx context.Context, after string, limit int) ([]Chat,
 	for rows.Next() {
 		var c Chat
 		var at int64
-		if err = rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.ActiveSessionID, &c.Generation, &at, &c.Head); err != nil {
+		if err = rows.Scan(&c.ID, &c.Workspace, &c.Title, &c.ActiveSessionID, &c.Generation, &at, &c.Head, &c.HistoryUnavailable); err != nil {
 			return nil, err
 		}
-		c.UpdatedAt = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
+		c.UpdatedAt = formatChatActivity(at)
 		out = append(out, c)
 	}
 	return out, rows.Err()
@@ -37,11 +36,11 @@ func (s *Store) Chat(ctx context.Context, id string) (Chat, error) {
 	var c Chat
 	var at int64
 	var deleting bool
-	err := s.db.QueryRowContext(ctx, "SELECT id,workspace,title,active_session,generation,updated_at,deleting,head FROM chats WHERE id=? AND visible=1", id).Scan(&c.ID, &c.Workspace, &c.Title, &c.ActiveSessionID, &c.Generation, &at, &deleting, &c.Head)
+	err := s.db.QueryRowContext(ctx, "SELECT id,workspace,title,active_session,generation,updated_at,deleting,head,EXISTS(SELECT 1 FROM imported_unavailable_history u WHERE u.chat_id=chats.id) FROM chats WHERE id=? AND visible=1", id).Scan(&c.ID, &c.Workspace, &c.Title, &c.ActiveSessionID, &c.Generation, &at, &deleting, &c.Head, &c.HistoryUnavailable)
 	if err == nil && deleting {
 		return Chat{}, ErrChatDeleting
 	}
-	c.UpdatedAt = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
+	c.UpdatedAt = formatChatActivity(at)
 	return c, err
 }
 func (s *Store) Session(ctx context.Context, id string) (ProviderSession, error) {
@@ -150,6 +149,15 @@ func (s *Store) ReadText(ctx context.Context, key MessageKey, kind string, offse
 }
 
 func (s *Store) readText(ctx context.Context, key MessageKey, kind string, offset int64, retained bool) (TextRange, error) {
+	return readTextQuery(ctx, s.db, key, kind, offset, retained, false)
+}
+
+type readQueryer interface {
+	chatQueryer
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+func readTextQuery(ctx context.Context, q readQueryer, key MessageKey, kind string, offset int64, retained, strict bool) (TextRange, error) {
 	out := TextRange{Next: offset}
 	if offset < 0 || kind == "" {
 		return out, ErrInvalid
@@ -157,7 +165,7 @@ func (s *Store) readText(ctx context.Context, key MessageKey, kind string, offse
 	// start_byte makes byte-offset reads indexed despite scalar-safe chunk sizes.
 	// A left join returns the exclusion flag even for a chat with no remaining
 	// chunks. The text range and exclusion share one bounded ordered query.
-	rows, err := s.db.QueryContext(ctx, `SELECT c.deleting,c.visible,t.start_byte,t.bytes FROM chats c LEFT JOIN message_text t ON t.chat_id=c.id AND t.seq=? AND t.kind=? AND c.deleting=0 AND t.start_byte>=COALESCE((SELECT max(start_byte) FROM message_text WHERE chat_id=c.id AND seq=? AND kind=? AND start_byte<=?),0) WHERE c.id=? ORDER BY t.start_byte`, key.Seq, kind, key.Seq, kind, offset, key.ChatID)
+	rows, err := q.QueryContext(ctx, `SELECT c.deleting,c.visible,t.start_byte,t.bytes FROM chats c LEFT JOIN message_text t ON t.chat_id=c.id AND t.seq=? AND t.kind=? AND c.deleting=0 AND t.start_byte>=COALESCE((SELECT max(start_byte) FROM message_text WHERE chat_id=c.id AND seq=? AND kind=? AND start_byte<=?),0) WHERE c.id=? ORDER BY t.start_byte`, key.Seq, kind, key.Seq, kind, offset, key.ChatID)
 	if err != nil {
 		return out, err
 	}
@@ -182,6 +190,9 @@ func (s *Store) readText(ctx context.Context, key MessageKey, kind string, offse
 			continue
 		}
 		start := startValue.Int64
+		if strict && (start > offset || !utf8.Valid(data)) {
+			return out, io.ErrUnexpectedEOF
+		}
 		if offset > start+int64(len(data)) {
 			continue
 		}
@@ -322,7 +333,11 @@ func (s *Store) contentKinds(ctx context.Context, key MessageKey, retained bool)
 			return nil, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT kind FROM message_text WHERE chat_id=? AND seq=? GROUP BY kind ORDER BY kind LIMIT 18", key.ChatID, key.Seq)
+	return contentKindsQuery(ctx, s.db, key)
+}
+
+func contentKindsQuery(ctx context.Context, q readQueryer, key MessageKey) ([]string, error) {
+	rows, err := q.QueryContext(ctx, "SELECT kind FROM message_text WHERE chat_id=? AND seq=? GROUP BY kind ORDER BY kind LIMIT 18", key.ChatID, key.Seq)
 	if err != nil {
 		return nil, err
 	}

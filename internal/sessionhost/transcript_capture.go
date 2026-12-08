@@ -52,7 +52,17 @@ func (c *TranscriptCapture) Initialize(s *Conversation, replay bool) {
 			c.freshError(s, err)
 			return
 		}
+		var pending *importedReplayCapture
+		if replay {
+			target, err := c.host.Foundation.Store.BeginImportedReplay(context.Background(), s.ID(), s.ProviderSessionID(), s.NativeID(), s.Provider(), chat.Generation)
+			if err != nil {
+				c.freshError(s, err)
+			} else if target != nil {
+				pending = &importedReplayCapture{target: target}
+			}
+		}
 		s.mu.Lock()
+		s.importedReplay = pending
 		s.foundationCapture = c.host.Foundation
 		s.foundationGeneration = chat.Generation
 		s.mu.Unlock()
@@ -94,6 +104,7 @@ func (c *TranscriptCapture) Resume(s *Conversation) string {
 
 func (c *TranscriptCapture) FinishReplay(s *Conversation, succeeded bool) {
 	if c.host.Foundation != nil {
+		c.finishImportedReplay(s, succeeded)
 		return
 	}
 	release, err := c.pinHistory(s)

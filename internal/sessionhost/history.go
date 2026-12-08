@@ -289,7 +289,13 @@ func (h *History) finishReplayLocked(dir string, succeeded, prepared, replace bo
 	if h.saved.CaptureError == OutsideHistory {
 		h.saved.CaptureError = ""
 	}
-	if h.replay != nil && h.replay != h.saved && ((!prepared && !ReplayRepresented(h.saved.Messages, h.replay.Messages)) || (prepared && replace)) {
+	if h.replay != nil && h.replay != h.saved {
+		if !prepared {
+			replace = !ReplayRepresented(h.saved.Messages, h.replay.Messages)
+		}
+		h.reconcilePromptPictures(replace)
+	}
+	if h.replay != nil && h.replay != h.saved && replace {
 		// The replay becomes the saved copy, so the chat reopens from it next
 		// time and a handoff leaves out nothing the agent has. Turns the agent
 		// compacted away, which the old copy still held, go with the old copy.

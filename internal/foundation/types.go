@@ -17,15 +17,16 @@ var ErrIncompleteReplay = errors.New("the event has an incomplete prior append")
 var ErrInvalid = errors.New("invalid foundation request")
 
 type Chat struct {
-	Head            bool   `json:"head"`
-	UpdatedAt       string `json:"updatedAt,omitempty"`
-	Model           string `json:"model,omitempty"`
-	Provider        string `json:"provider,omitempty"`
-	ID              string `json:"id"`
-	Workspace       string `json:"workspace"`
-	Title           string `json:"title"`
-	ActiveSessionID string `json:"activeSessionId"`
-	Generation      int64  `json:"generation,string"`
+	HistoryUnavailable bool   `json:"historyUnavailable,omitempty"`
+	Head               bool   `json:"head"`
+	UpdatedAt          string `json:"updatedAt,omitempty"`
+	Model              string `json:"model,omitempty"`
+	Provider           string `json:"provider,omitempty"`
+	ID                 string `json:"id"`
+	Workspace          string `json:"workspace"`
+	Title              string `json:"title"`
+	ActiveSessionID    string `json:"activeSessionId"`
+	Generation         int64  `json:"generation,string"`
 }
 type ProviderSession struct {
 	ID, ChatID, Provider, NativeID, Model string

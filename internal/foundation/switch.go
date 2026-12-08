@@ -6,7 +6,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"time"
 
 	"studio/internal/keylock"
 )
@@ -176,7 +175,7 @@ func (s *Store) activateSwitch(ctx context.Context, source Chat, target Provider
 	if err = tx.QueryRowContext(ctx, "SELECT title,updated_at FROM chats WHERE id=?", source.ID).Scan(&source.Title, &activity); err != nil {
 		return out, err
 	}
-	source.UpdatedAt = time.UnixMicro(activity).UTC().Format(time.RFC3339Nano)
+	source.UpdatedAt = formatChatActivity(activity)
 	if err = tx.Commit(); err != nil {
 		return out, errors.Join(ErrSwitchActivationUnknown, err)
 	}

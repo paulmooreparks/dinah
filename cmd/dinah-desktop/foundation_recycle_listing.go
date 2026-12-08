@@ -40,6 +40,17 @@ func (a *App) foundationCleanupListing(only string) (ChatCleanupListing, error) 
 			chat.UpdatedAt = ""
 		}
 		row := ChatCleanupRow{SessionID: chat.ID, SessionIDs: []string{chat.ID}, Title: chat.Title, Workspace: chat.Workspace, LastActivity: chat.UpdatedAt, Provider: chat.Provider, ProviderName: providerName(chat.Provider), ProgramCopies: []ChatProgramCopy{}, ProviderDeletion: "unknown", FinalDeleteConfirmation: chatCleanupFinalConfirmation}
+		if entry == nil || entry.Phase == "retained" {
+			token := ""
+			if entry != nil {
+				token = entry.Token
+			}
+			empty, e := a.foundation.CleanupHistoryEmpty(ctx, chat.ID, token)
+			if e != nil {
+				return e
+			}
+			row.MessageCountKnown = empty
+		}
 		for _, workspace := range saved.WorkspaceRecords {
 			if workspace.ExecutionPath == chat.Workspace {
 				row.WorkspaceID, row.WorkspaceName = workspace.ID, workspace.Name

@@ -124,6 +124,7 @@ var deleteStatements = append(append([]string(nil), displayDeleteStatements...),
 	"DELETE FROM messages WHERE (chat_id,seq) IN (SELECT chat_id,seq FROM messages WHERE chat_id=? ORDER BY seq LIMIT 64)",
 	"DELETE FROM provider_attachment_order WHERE session_id IN (SELECT session_id FROM provider_attachment_order WHERE chat_id=? ORDER BY ordinal LIMIT 64)",
 	"DELETE FROM provider_sessions WHERE id IN (SELECT id FROM provider_sessions WHERE chat_id=? ORDER BY id LIMIT 64)",
+	"DELETE FROM imported_chat_source_chunks WHERE (chat_id,kind,start_byte) IN (SELECT chat_id,kind,start_byte FROM imported_chat_source_chunks WHERE chat_id=? ORDER BY kind,start_byte LIMIT 16)",
 }...)
 
 func (s *Store) deleteChatBatch(ctx context.Context, id string, expected int64, phase int) (int64, error) {
@@ -248,6 +249,10 @@ func (s *Store) finishChatErasure(ctx context.Context, id string, expectedGenera
 	if err = deleteIdentity(ctx, tx, id, expectedGeneration); err != nil {
 		return err
 	}
+	var recipient string
+	if err = tx.QueryRowContext(ctx, `SELECT COALESCE(NULLIF(recipient,''),id) FROM chats WHERE id=?`, id).Scan(&recipient); err != nil {
+		return err
+	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM workspace_continuations WHERE destination=?", id); err != nil {
 		return err
 	}
@@ -255,6 +260,11 @@ func (s *Store) finishChatErasure(ctx context.Context, id string, expectedGenera
 		return err
 	}
 	if _, err = tx.ExecContext(ctx, "DELETE FROM chats WHERE id=?", id); err != nil {
+		return err
+	}
+	// The last physical owner releases imported home-path evidence. Retain only
+	// the opaque identity reservation to prevent a later import from stealing it.
+	if _, err = tx.ExecContext(ctx, `UPDATE imported_recipient_homes SET workspace='' WHERE recipient=? AND NOT EXISTS(SELECT 1 FROM chats WHERE COALESCE(NULLIF(recipient,''),id)=?)`, recipient, recipient); err != nil {
 		return err
 	}
 	return tx.Commit()

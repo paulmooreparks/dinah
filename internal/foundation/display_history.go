@@ -16,12 +16,13 @@ type DisplayHistoryItem struct {
 }
 
 type DisplayHistoryPage struct {
-	Items       []DisplayHistoryItem `json:"items"`
-	Before      string               `json:"before"`
-	HasBefore   bool                 `json:"hasBefore"`
-	Complete    bool                 `json:"complete"`
-	Backfilling bool                 `json:"backfilling"`
-	Warning     string               `json:"warning,omitempty"`
+	Items              []DisplayHistoryItem `json:"items"`
+	Before             string               `json:"before"`
+	HasBefore          bool                 `json:"hasBefore"`
+	Complete           bool                 `json:"complete"`
+	Backfilling        bool                 `json:"backfilling"`
+	Warning            string               `json:"warning,omitempty"`
+	HistoryUnavailable bool                 `json:"historyUnavailable,omitempty"`
 }
 
 type displayHistoryCursor struct {
@@ -81,6 +82,14 @@ func (s *Store) ReadDisplayHistory(ctx context.Context, destination, before stri
 	// At most 100 indexed metadata reads propagate ancestor reconstruction state
 	// even when the current page contains only destination items.
 	for _, segment := range segments {
+		var unavailable bool
+		if e := s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM imported_unavailable_history WHERE chat_id=?)`, segment.ChatID).Scan(&unavailable); e != nil {
+			return out, e
+		}
+		if unavailable {
+			out.HistoryUnavailable = true
+			out.Complete = false
+		}
 		if segment.Through == 0 {
 			continue
 		}
@@ -106,6 +115,9 @@ func (s *Store) ReadDisplayHistory(ctx context.Context, destination, before stri
 	}
 	if out.Backfilling && out.Warning == "" {
 		out.Warning = "Display reconstruction is in progress."
+	}
+	if out.HistoryUnavailable && out.Warning == "" {
+		out.Warning = "The original saved history was unavailable when this chat was imported."
 	}
 	setCursor := func(i int, item int64) {
 		c := displayHistoryCursor{destination, through, segments[i].ChatID, segments[i].Through, item}

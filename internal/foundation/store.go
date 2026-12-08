@@ -199,12 +199,19 @@ func (s *Store) CreateChat(ctx context.Context, c Chat) (Chat, error) {
 		}
 	}
 	c.UpdatedAt = at.Format(time.RFC3339Nano)
-	result, err := s.db.ExecContext(ctx, "INSERT INTO chats(id,workspace,title,workspace_key,search_title,updated_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM chat_tombstones WHERE chat_id=?)", c.ID, c.Workspace, c.Title, workspaceKey(c.Workspace), foldCatalog(c.Title), at.UnixMicro(), c.ID)
+	result, err := s.db.ExecContext(ctx, "INSERT INTO chats(id,workspace,title,workspace_key,search_title,updated_at) SELECT ?,?,?,?,?,? WHERE NOT EXISTS(SELECT 1 FROM chat_tombstones WHERE chat_id=?) AND NOT EXISTS(SELECT 1 FROM imported_recipient_homes WHERE recipient=?)", c.ID, c.Workspace, c.Title, workspaceKey(c.Workspace), foldCatalog(c.Title), at.UnixMicro(), c.ID, c.ID)
 	if err == nil {
 		if n, e := result.RowsAffected(); e != nil {
 			err = e
 		} else if n == 0 {
-			err = ErrChatFinalized
+			var tombstoned bool
+			if e = s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM chat_tombstones WHERE chat_id=?)", c.ID).Scan(&tombstoned); e != nil {
+				err = e
+			} else if tombstoned {
+				err = ErrChatFinalized
+			} else {
+				err = ErrImportConflict
+			}
 		}
 	}
 	return c, err

@@ -104,7 +104,7 @@ func TestFoundationCleanupListingUsesClosedMetadataAndSupportsRemoval(t *testing
 		t.Fatal(listing, err)
 	}
 	row, removed := listing.Rows[0], listing.Removed[0]
-	if row.SessionID != first.ID || row.Provider != "codex" || len(row.ProgramCopies) != 1 || row.MessageCountKnown || row.Open || !row.Eligible || row.Refusal != "" {
+	if row.SessionID != first.ID || row.Provider != "codex" || len(row.ProgramCopies) != 1 || !row.MessageCountKnown || row.Open || !row.Eligible || row.Refusal != "" {
 		t.Fatal(row)
 	}
 	if removed.SessionID != entry.ChatID || removed.RemovedAt == "" || removed.ExpiresAt == "" || removed.Restorable || removed.RestoreRefusal != "This entry is not ready for Restore." {

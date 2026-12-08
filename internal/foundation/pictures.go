@@ -138,7 +138,11 @@ func (s *Store) pictures(ctx context.Context, key MessageKey, after int64, retai
 			return nil, err
 		}
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT picture_hash,media_type,position FROM message_pictures WHERE chat_id=? AND seq=? AND position>? ORDER BY position LIMIT 32", key.ChatID, key.Seq, after)
+	return picturesQuery(ctx, s.db, key, after)
+}
+
+func picturesQuery(ctx context.Context, q readQueryer, key MessageKey, after int64) ([]Picture, error) {
+	rows, err := q.QueryContext(ctx, "SELECT picture_hash,media_type,position FROM message_pictures WHERE chat_id=? AND seq=? AND position>? ORDER BY position LIMIT 32", key.ChatID, key.Seq, after)
 	if err != nil {
 		return nil, err
 	}
@@ -163,6 +167,10 @@ func (s *Store) openPicture(ctx context.Context, key MessageKey, hash string, re
 			return nil, err
 		}
 	}
+	return s.openPictureQuery(ctx, s.db, key, hash)
+}
+
+func (s *Store) openPictureQuery(ctx context.Context, q chatQueryer, key MessageKey, hash string) (*os.File, error) {
 	if len(hash) != 64 {
 		return nil, ErrInvalid
 	}
@@ -170,7 +178,7 @@ func (s *Store) openPicture(ctx context.Context, key MessageKey, hash string, re
 		return nil, ErrInvalid
 	}
 	var present int
-	if err := s.db.QueryRowContext(ctx, "SELECT count(*) FROM message_pictures WHERE chat_id=? AND seq=? AND picture_hash=?", key.ChatID, key.Seq, hash).Scan(&present); err != nil {
+	if err := q.QueryRowContext(ctx, "SELECT count(*) FROM message_pictures WHERE chat_id=? AND seq=? AND picture_hash=?", key.ChatID, key.Seq, hash).Scan(&present); err != nil {
 		return nil, err
 	}
 	if present == 0 {

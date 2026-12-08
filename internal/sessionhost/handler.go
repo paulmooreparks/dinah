@@ -183,6 +183,11 @@ func (h *Handler) notifySessionUpdate(sessionID string, update, params json.RawM
 	if clean := a.RedactContexts(text); clean != text {
 		n.Update = json.RawMessage(clean)
 	}
+	if a.DiscardReplay {
+		if s := a.LookupConversation(n.SessionID); s != nil && s.Replaying() {
+			s.captureImportedReplay(sessionID, n.Update)
+		}
+	}
 	var u struct {
 		SessionUpdate string             `json:"sessionUpdate"`
 		ConfigOptions []acp.ConfigOption `json:"configOptions"`

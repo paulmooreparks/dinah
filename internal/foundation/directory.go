@@ -7,7 +7,6 @@ import (
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
 	"strings"
-	"time"
 )
 
 func foldCatalog(text string) string { return cases.Lower(language.Und).String(text) }
@@ -61,7 +60,7 @@ func (s *Store) ReadDirectory(ctx context.Context, q DirectoryQuery) (DirectoryP
 		where += " AND (c.updated_at<? OR (c.updated_at=? AND c.id>?))"
 		args = append(args, cursor.At, cursor.At, cursor.ID)
 	}
-	rows, err := s.db.QueryContext(ctx, "SELECT c.id,c.workspace,c.title,c.active_session,c.generation,c.updated_at,COALESCE(p.provider,''),COALESCE(p.model,''),c.head FROM chats c LEFT JOIN provider_sessions p ON p.id=c.active_session WHERE "+where+" ORDER BY c.updated_at DESC,c.id LIMIT 101", args...)
+	rows, err := s.db.QueryContext(ctx, "SELECT c.id,c.workspace,c.title,c.active_session,c.generation,c.updated_at,COALESCE(p.provider,''),COALESCE(p.model,''),c.head,EXISTS(SELECT 1 FROM imported_unavailable_history u WHERE u.chat_id=c.id) FROM chats c LEFT JOIN provider_sessions p ON p.id=c.active_session WHERE "+where+" ORDER BY c.updated_at DESC,c.id LIMIT 101", args...)
 	if err != nil {
 		return out, err
 	}
@@ -69,14 +68,14 @@ func (s *Store) ReadDirectory(ctx context.Context, q DirectoryQuery) (DirectoryP
 	for rows.Next() {
 		var chat Chat
 		var at int64
-		if err = rows.Scan(&chat.ID, &chat.Workspace, &chat.Title, &chat.ActiveSessionID, &chat.Generation, &at, &chat.Provider, &chat.Model, &chat.Head); err != nil {
+		if err = rows.Scan(&chat.ID, &chat.Workspace, &chat.Title, &chat.ActiveSessionID, &chat.Generation, &at, &chat.Provider, &chat.Model, &chat.Head, &chat.HistoryUnavailable); err != nil {
 			return out, err
 		}
 		if len(out.Chats) == 100 {
 			out.HasMore = true
 			break
 		}
-		chat.UpdatedAt = time.UnixMicro(at).UTC().Format(time.RFC3339Nano)
+		chat.UpdatedAt = formatChatActivity(at)
 		out.Chats = append(out.Chats, chat)
 		cursor, _ := json.Marshal(directoryCursor{At: at, ID: chat.ID, Workspace: ws, Filter: filter})
 		out.After = base64.RawURLEncoding.EncodeToString(cursor)
