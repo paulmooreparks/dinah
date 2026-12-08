@@ -382,9 +382,17 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 		return "", err
 	}
 	a.mu.Lock()
-	members, err := logicalChatMembersFromSettings(a.settings, p.Target)
+	saved := a.settings
+	var savedErr error
+	if a.foundation != nil {
+		saved, savedErr = a.metadataSettingsLocked(p.Target)
+	}
+	members, err := logicalChatMembersFromSettings(saved, p.Target)
 	chat := a.runtime.ConversationLocked(members.Head)
 	a.mu.Unlock()
+	if err == nil {
+		err = savedErr
+	}
 	if err != nil {
 		return "", err
 	}
@@ -392,6 +400,15 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 	if chat != nil {
 		path = chat.Cwd()
 		program = chat.Provider()
+	} else if a.foundation != nil {
+		// A closed chat in the chat store has no saved copy in the
+		// conversations folder; the store keeps its workspace and program.
+		stored, session, err := a.storedChat(ctx, members.Head)
+		if err != nil {
+			return "", taskRefusal("ambiguous", err.Error())
+		}
+		path = stored.Workspace
+		program = session.Provider
 	} else {
 		tr, err := sessionhost.ReadTranscript(configDir(), members.Head)
 		if err != nil {
