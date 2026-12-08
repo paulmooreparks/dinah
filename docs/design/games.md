@@ -38,6 +38,10 @@ A line of talk travels beside a move and never changes it. The table shows it at
 
 Each model call returns the provider's own cost figure (tokens for most, ACU for Devin, unknown where the provider does not report it). The table shows it per seat, per hand and for the whole game, because play spends Paul's real provider usage.
 
+### G8. Games is Dinah's own, and another product built on Dinah has none of it unless its profile says so
+
+Paul ruled on 9 December 2026 that Games is for Dinah. A product built on Dinah is often a work tool, where games have no place and play would spend usage the person does not own. The product profile (`internal/profile`) therefore gains a field, `Games bool`, which Dinah's built-in profile sets to true. A product's injected profile that leaves it out reads it as false, as with `DocumentApplications`, so such a product has no Games without changing anything. When the field is false, the window registers no games service, shows no Games section, menu row, command or applet action, and makes no player calls. The game packages may still be compiled into such a product, but nothing can reach them. A test proves that a profile without the field gives a window with no Games anywhere in its menus, pages or services.
+
 ## Interface
 
 The Go sketch below is the shape the engine is built to. Names may change in review, and the shape may not without a note here.
