@@ -47,7 +47,11 @@ async function hiddenDesktop({ desktop, agent, out, preparedHome, setupShown = f
     }
   }
   // The operating system's notifications are off from the first start, so a request shows nothing on the screen.
-  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(Object.assign({ hostNotificationsOff: true, setupShown }, settings)));
+  // A window under test offers no provider unless its settings list the folders searched for one
+  // (provider_discovery.go), so the stand-in agent's folder is listed, for the Devin chats the checks start,
+  // unless the check gives its own limit.
+  const discovery = { providerDiscovery: { folders: [path.dirname(path.resolve(agent))], providers: ['devin'] } };
+  fs.writeFileSync(path.join(home, 'settings.json'), JSON.stringify(Object.assign({ hostNotificationsOff: true, setupShown }, discovery, settings)));
   // The program is given none of the person's own folders. Everything it reads or writes is under the output folder.
   const env = {
     SystemRoot: process.env.SystemRoot, WINDIR: process.env.WINDIR, COMSPEC: process.env.COMSPEC, PATH: process.platform === 'win32' ? path.join(process.env.SystemRoot, 'System32') : '/usr/bin:/bin',
