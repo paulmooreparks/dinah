@@ -271,6 +271,7 @@ func (a *App) observeWorkspaceOperation(ctx context.Context, req workspaceops.Pl
 	sum := sha256.Sum256(b)
 	env.RegistryRevision = hex.EncodeToString(sum[:])
 	env.Programs = operationTeamPrograms(req, pkg)
+	env.Models = a.operationTeamModels(env.Programs)
 	if req.Kind == "team" {
 		env.Files = map[string]workspaceops.FileObservation{}
 		return env, nil

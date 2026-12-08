@@ -74,6 +74,11 @@ type Environment struct {
 	// build offers it. Whether it is installed and signed in cannot be known
 	// before a session is asked for, so that surfaces as the role's outcome.
 	Programs map[string]bool `json:"programs,omitempty"`
+	// Models lists, for each program a role uses, the models in the
+	// program's last saved option list. A program with no saved list is
+	// absent, and its roles' models are checked only when their chats are
+	// made.
+	Models map[string][]string `json:"models,omitempty"`
 }
 
 type SourceObservation struct {
@@ -84,19 +89,21 @@ type SourceObservation struct {
 }
 
 type PlannedItem struct {
-	ID               string                     `json:"id"`
-	Kind             string                     `json:"kind"`
-	Key              string                     `json:"key"`
-	Classification   string                     `json:"classification"`
-	Action           string                     `json:"action"`
-	ExpectedRevision string                     `json:"expectedRevision,omitempty"`
-	Expected         string                     `json:"expected,omitempty"`
-	Desired          string                     `json:"desired,omitempty"`
-	Required         bool                       `json:"required"`
-	Code             string                     `json:"code,omitempty"`
-	Reason           string                     `json:"reason,omitempty"`
-	Source           *workspaces.TemplateSource `json:"source,omitempty"`
-	NotApplied       []NotApplied               `json:"notApplied,omitempty"`
+	ID               string `json:"id"`
+	Kind             string `json:"kind"`
+	Key              string `json:"key"`
+	Classification   string `json:"classification"`
+	Action           string `json:"action"`
+	ExpectedRevision string `json:"expectedRevision,omitempty"`
+	Expected         string `json:"expected,omitempty"`
+	Desired          string `json:"desired,omitempty"`
+	// Model is the model a role asks for, applied once its chat is made.
+	Model      string                     `json:"model,omitempty"`
+	Required   bool                       `json:"required"`
+	Code       string                     `json:"code,omitempty"`
+	Reason     string                     `json:"reason,omitempty"`
+	Source     *workspaces.TemplateSource `json:"source,omitempty"`
+	NotApplied []NotApplied               `json:"notApplied,omitempty"`
 }
 
 type Plan struct {

@@ -6,11 +6,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strconv"
+	"strings"
 
 	"studio/internal/acp"
 	"studio/internal/bus"
 	"studio/internal/layout"
+	"studio/internal/providers"
 	"studio/internal/sessionhost"
 	"studio/internal/workspaceops"
 	"studio/internal/workspaces"
@@ -195,9 +198,24 @@ func (a *App) applyOperationRole(ctx context.Context, r workspaceops.Record, ite
 	}
 	a.teamsChanged()
 	receipt.Program = item.Desired
+	// The role's model is given when the program offers it; one it does not
+	// is reported by name, and the chat keeps the model it has. The chat's
+	// own list of models decides, over the saved list the plan read.
+	var notApplied []workspaceops.NotApplied
+	for _, n := range item.NotApplied {
+		if n.ID != "model" || item.Model == "" {
+			notApplied = append(notApplied, n)
+		}
+	}
+	if item.Model != "" {
+		if err := a.followModel(chat, item.Model); err != nil {
+			why := err.Error()
+			notApplied = append(notApplied, workspaceops.NotApplied{ID: "model", Reason: fmt.Sprintf("%s%s, so the chat uses model %q.", strings.ToUpper(why[:1]), why[1:], a.teamEffectiveModel(chat))})
+		}
+	}
 	receipt.Model = a.teamEffectiveModel(chat)
-	receipt.NotApplied = append([]workspaceops.NotApplied(nil), item.NotApplied...)
-	return workspaceops.StepResult{State: "succeeded", Resource: chat, Role: receipt, NotApplied: item.NotApplied}, nil
+	receipt.NotApplied = notApplied
+	return workspaceops.StepResult{State: "succeeded", Resource: chat, Role: receipt, NotApplied: notApplied}, nil
 }
 
 func (a *App) applyOperationGroup(ctx context.Context, r workspaceops.Record, item workspaceops.PlannedItem, pkg *workspaces.TemplatePackage) (workspaceops.StepResult, error) {
@@ -348,6 +366,37 @@ func (a *App) checkOperationChat(ctx context.Context, r workspaceops.Record, cha
 
 // operationTeamPrograms says whether this build offers each program the
 // package's roles would use.
+// operationTeamModels reads, for each program, the models in its last saved
+// option list, so the plan can say before the person confirms which
+// requested models a program does not offer.
+func (a *App) operationTeamModels(programs map[string]bool) map[string][]string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	out := map[string][]string{}
+	for program := range programs {
+		catalog := a.settings.ProviderCatalogs[program]
+		if !providers.For(program).OwnPreferences {
+			catalog = a.settings.Catalog
+		}
+		for _, o := range catalog {
+			if o.Category != "model" {
+				continue
+			}
+			values := judgeOptionValues(o)
+			if len(values) == 0 {
+				continue
+			}
+			for _, v := range values {
+				out[program] = append(out[program], v.Value)
+			}
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
 func operationTeamPrograms(req workspaceops.PlanRequest, pkg *workspaces.TemplatePackage) map[string]bool {
 	if pkg == nil || pkg.Template.Team == nil {
 		return nil

@@ -1,6 +1,7 @@
 package workspaceops
 
 import (
+	"slices"
 	"strings"
 
 	"studio/internal/workspaces"
@@ -32,8 +33,8 @@ func orderedRoles(team *workspaces.TemplateTeam) []workspaces.TemplateRole {
 }
 
 // planTeam plans one item for each role, group and allowance. A role's chat
-// is made with the chosen program, or the role's own, and that program's
-// default model. The checks are those of docs/design/wizard-host-contract.md
+// is made with the chosen program, or the role's own, and the chosen model,
+// or the role's own, when the program offers it. The checks are those of docs/design/wizard-host-contract.md
 // Table 3 that this build can make.
 func planTeam(req PlanRequest, team *workspaces.TemplateTeam, env Environment) []PlannedItem {
 	roles := orderedRoles(team)
@@ -48,15 +49,17 @@ func planTeam(req PlanRequest, team *workspaces.TemplateTeam, env Environment) [
 			program = chosen
 		}
 		i := PlannedItem{ID: role.ID, Kind: "role", Key: role.ID, Action: "allocate", Desired: program, Required: !role.Optional}
-		// Per-role models and settings are not applied in this build. Each
-		// one asked for is listed before the person confirms, and the chat
-		// keeps its program's default.
-		model := role.Model
+		// A role's model is applied once its chat is made, since a program
+		// says which models it offers only for a chat; one it does not offer
+		// is reported then, by name. Per-role settings are not applied in
+		// this build, and each one asked for is listed before the person
+		// confirms.
+		i.Model = role.Model
 		if chosen := req.Choices[role.ID].Model; chosen != "" {
-			model = chosen
+			i.Model = chosen
 		}
-		if model != "" {
-			i.NotApplied = append(i.NotApplied, NotApplied{ID: "model", Reason: "Per-role models are not applied in this build, so the chat uses its program's default model."})
+		if offered, known := env.Models[program]; known && i.Model != "" && !slices.Contains(offered, i.Model) {
+			i.NotApplied = append(i.NotApplied, NotApplied{ID: "model", Reason: "The program does not offer model \"" + i.Model + "\", so the chat uses its program's default model."})
 		}
 		if len(role.Options) > 0 {
 			i.NotApplied = append(i.NotApplied, NotApplied{ID: "settings", Reason: "Per-role settings are not applied in this build, so the chat uses its program's defaults."})
