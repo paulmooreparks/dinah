@@ -15,6 +15,7 @@ import (
 	"studio/internal/bus"
 	"studio/internal/foundation"
 	"studio/internal/layout"
+	"studio/internal/programs"
 	"studio/internal/statefile"
 )
 
@@ -41,6 +42,11 @@ func initializeStateDirectory() error {
 		if err != nil {
 			return err
 		}
+	}
+	// A product may check something before the state folder is opened
+	// (programs.RegisterBeforeStateInit).
+	if err := programs.RunBeforeStateInit(target); err != nil {
+		return err
 	}
 	if err := foundation.CheckProfile(target); err != nil {
 		return err

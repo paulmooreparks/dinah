@@ -396,18 +396,36 @@ func showStartupFailure(failure error) {
 	if foundationProfileSelected {
 		logf("core", "error", "%s could not start: %v", product.Name, failure)
 	}
-	// A window under test shows nothing on the person's screen.
+	title := product.Name + " Could Not Start"
+	page := startupFailurePage(title, failure)
+	// A window under test shows nothing on the person's screen. It builds the
+	// page all the same, so a product that keeps its words for the failure in
+	// its own log (programs.RegisterStartupFailureText) writes them for the
+	// test to read.
 	if os.Getenv(product.ShellEntryVar()) != "" {
 		return
 	}
-	title := product.Name + " Could Not Start"
-	name := html.EscapeString(product.Name)
 	err := wails.Run(&options.App{Title: title, Width: 800, Height: 420,
 		AssetServer: &assetserver.Options{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html; charset=utf-8")
-			_, _ = w.Write([]byte("<!doctype html><html><head><title>" + html.EscapeString(title) + "</title></head><body style='font:16px system-ui;padding:24px'><h1>" + html.EscapeString(title) + "</h1><p>The reason is below. Resolve it, then open " + name + " again. Your files have not been reset.</p><pre style='white-space:pre-wrap'>" + html.EscapeString(failure.Error()) + "</pre></body></html>"))
+			_, _ = w.Write([]byte(page))
 		})}})
 	if err != nil {
 		log.Print(err)
 	}
+}
+
+// startupFailurePage is the page that says the window could not start. A
+// product's own words for the failure (programs.RegisterStartupFailureText)
+// replace the general words and the error.
+func startupFailurePage(title string, failure error) string {
+	head := "<!doctype html><html><head><title>" + html.EscapeString(title) + "</title></head><body style='font:16px system-ui;padding:24px'><h1>" + html.EscapeString(title) + "</h1>"
+	if text, ok := programs.StartupFailureText(failure); ok {
+		var body strings.Builder
+		for _, paragraph := range strings.Split(text, "\n\n") {
+			body.WriteString("<p>" + html.EscapeString(paragraph) + "</p>")
+		}
+		return head + body.String() + "</body></html>"
+	}
+	return head + "<p>The reason is below. Resolve it, then open " + html.EscapeString(product.Name) + " again. Your files have not been reset.</p><pre style='white-space:pre-wrap'>" + html.EscapeString(failure.Error()) + "</pre></body></html>"
 }
