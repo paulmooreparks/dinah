@@ -61,7 +61,7 @@ The extension needs two things the contract does not yet offer: asking a model a
 
 `host.ask` is the window's side of the player port the Dinah Team Lead built on 9 December 2026 (`internal/players`, commit c995c364): every tool refused, nothing reaching a chat, a transcript, the judge store or the person, two calls at once per provider apart from the judges. The installation screen says that an extension with `models.ask` spends the person's provider usage. The permission names and shapes are proposals for the owner of the SDK to settle. A host built before them refuses a package that asks for them, as the contract already says for new members.
 
-The action that asks a model must be allowed to run for a seat's whole clock, 120 seconds unless the table says otherwise, and the host service work confirms the action deadline allows it.
+The Dinah Team Lead built the services on 9 December 2026 for SDK v0.1.4, where the types are `AskInput`, `AskResult`, `DataInput` and `DataResult` in `host.go`. `host.ask` takes `{provider, model, system, input, json, maxTokens}` and returns `{text, provider, model, cost, error}`, with the cost present when the call fails; `maxTokens` defaults to 1024 and is capped at 32768. `host.data` takes `{op, name, document}` with `op` one of read, write, list or delete; a name is letters, digits, dots, hyphens and underscores, a document is JSON of at most 1 MiB, and an extension keeps at most 1,000 of them. An extension action may now run for 4 minutes, so a seat's clock of 120 seconds fits within one `advance`.
 
 ### G10. Games are found in the launcher under Games, and an open game adds its own menu
 
