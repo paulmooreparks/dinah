@@ -16,8 +16,13 @@ import (
 // record. The window has no saved option list for any program.
 func closedStoreChat(t *testing.T) (*App, *foundation.Store, string, string) {
 	t.Helper()
+	return closedStoreChatIn(t, t.TempDir())
+}
+
+// closedStoreChatIn is closedStoreChat in a workspace the caller chose.
+func closedStoreChatIn(t *testing.T, workspace string) (*App, *foundation.Store, string, string) {
+	t.Helper()
 	a, store, _ := openFoundationDeleteTestApp(t)
-	workspace := t.TempDir()
 	if _, err := a.SetWorkspace(workspace); err != nil {
 		t.Fatal(err)
 	}

@@ -421,6 +421,12 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 	if err != nil {
 		return "", err
 	}
+	// The workspace's path is resolved to its real folder, so the chat's path
+	// is resolved the same way before they are compared; a folder reached
+	// through a junction or a short name is still the same workspace.
+	if resolved, err := agents.ResolvePath(path); err == nil {
+		path = resolved
+	}
 	if !layout.SamePath(path, ws.Path) {
 		return "", taskRefusal("not_authorized", "the chat belongs to another workspace")
 	}
