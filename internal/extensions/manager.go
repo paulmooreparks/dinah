@@ -32,6 +32,11 @@ type Hooks struct {
 	Decorate  func(context.Context, json.RawMessage) error
 	Changed   func()
 	Review    func(context.Context, string, extension.RunInput) ([]string, error)
+	// Models lists the person's configured models that can answer as a
+	// player, and Ask asks one (host.models, host.ask). Ask reports a failed
+	// call's cost and error in its result.
+	Models func(context.Context) ([]extension.Model, error)
+	Ask    func(context.Context, extension.AskInput) extension.AskResult
 }
 type process struct {
 	session   *mcp.ClientSession

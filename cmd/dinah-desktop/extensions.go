@@ -13,6 +13,7 @@ import (
 	extension "github.com/paulmooreparks/dinah-extension-go"
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 	"studio/internal/extensions"
+	"studio/internal/judge"
 	"studio/internal/layout"
 	"studio/internal/workspaces"
 )
@@ -50,6 +51,8 @@ func (a *App) extensionService() *extensions.Service {
 				return err
 			},
 			Changed: a.resetExtensionCatalog,
+			Models:  a.extensionModels,
+			Ask:     a.extensionAsk,
 		}, a.emit)
 	}
 	return a.extensions
@@ -155,9 +158,9 @@ func (a *App) ExtensionCall(id, action, workspace, input, requestID string) (jso
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, extensionActionDeadline)
 	defer cancel()
-	result, err := host.Run(ctx, ws.Path, "applet", "extension:"+id, requestID, ref, input, digest, time.Now().Add(2*time.Minute))
+	result, err := host.Run(ctx, ws.Path, "applet", "extension:"+id, requestID, ref, input, digest, time.Now().Add(extensionActionDeadline))
 	return json.RawMessage(result), err
 }
 func (a *App) CancelExtensionCall(id, workspace, requestID string) error {
@@ -213,4 +216,43 @@ func (a *App) StartPreparedExtensionTerminal(ticket string, cols, rows int) (Ter
 		return TerminalStarted{}, err
 	}
 	return a.terminalService().StartCommand(input.Program, input.Args, input.Cwd, cols, rows)
+}
+
+// extensionActionDeadline is the longest an extension action called from the
+// page may run. An action that asks a model as a player must fit the player's
+// whole turn, 120 seconds, with room for the call around it.
+const extensionActionDeadline = 4 * time.Minute
+
+// extensionAskTokens is the most an answer may use when the extension asks for
+// no limit of its own.
+const extensionAskTokens = 1024
+
+// extensionModels lists the person's configured models that can answer as a
+// player, for an extension with models.ask (host.models).
+func (a *App) extensionModels(ctx context.Context) ([]extension.Model, error) {
+	listed, err := a.players().Models(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]extension.Model, 0, len(listed))
+	for _, m := range listed {
+		out = append(out, extension.Model{Provider: m.Provider, Model: m.Model, Name: m.Name, Unit: m.Unit, Local: m.Local})
+	}
+	return out, nil
+}
+
+// extensionAsk asks one model as a player for an extension (host.ask), through
+// the players port. A failed call answers with its cost and its error, so the
+// extension still counts what it spent.
+func (a *App) extensionAsk(ctx context.Context, in extension.AskInput) extension.AskResult {
+	tokens := in.MaxTokens
+	if tokens == 0 {
+		tokens = extensionAskTokens
+	}
+	resp, err := a.players().Ask(ctx, in.Provider, in.Model, judge.Request{System: in.System, Input: in.Input, JSON: in.JSON, MaxTokens: tokens})
+	out := extension.AskResult{Text: resp.Text, Provider: resp.Provider, Model: resp.Model, Cost: extension.Cost{Unit: resp.Cost.Unit, In: resp.Cost.In, Out: resp.Cost.Out, Unknown: resp.Cost.Unknown}}
+	if err != nil {
+		out.Error = err.Error()
+	}
+	return out
 }
