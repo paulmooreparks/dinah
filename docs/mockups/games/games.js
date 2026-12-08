@@ -53,7 +53,7 @@
     },
     t2: {
       id: 't2', title: 'Model Night', game: "Hold 'Em", sb: 25, bb: 50, start: 3000, pace: 1100, turn: 120, cap: 2000000, talk: true,
-      status: 'playing', pausing: false, ending: false, reveal: false, hands: 40, history: [],
+      status: 'paused', pausing: false, ending: false, reveal: false, hands: 40, history: [],
       seats: [
         seat('model', 'Rosalind Kite', 'claude', 'Fable 5.2', 4120, 402110, 'Former lighthouse keeper. Watches for the one light that is wrong.'),
         seat('model', 'Teodor Blum', 'codex', 'Default', 2380, 188450, 'Folds a lot. Mentions it often.'),
@@ -127,7 +127,7 @@
       s.stack -= to - s.bet; s.bet = to; h.lastRaise = Math.max(h.lastRaise, to - h.currentBet); h.currentBet = to; h.raises += 1;
       a.kind = wasBet ? 'bet' : 'raise'; a.to = to;
     }
-    if (m.say) s.say = m.say;
+    if (m.say) { m.say = m.say.slice(0, 200); a.say = h.actions.filter(function (x) { return x.say; }).length < 50 ? m.say : null; s.say = a.say || s.say; }
     if (s.kind === 'model') { s.usage += s.unit === 'ACU' ? 0.01 : 1400 + Math.floor(Math.random() * 1400); s.moves += 1; s.seconds += m.seconds || 0; }
     h.actions.push(a);
     t.queue.shift();
@@ -183,8 +183,10 @@
   var timers = {};
   function later(t, ms) { clearTimeout(timers[t.id]); timers[t.id] = setTimeout(function () { step(t); }, ms); }
   function running(t) { return t.status === 'playing'; }
+  /* A table plays only while its window shows it (Paul, 9 December). */
+  function shown(t) { return !closed && route.view === 'table' && route.id === t.id; }
   function step(t) {
-    if (!running(t)) return;
+    if (!running(t) || !shown(t)) return;
     var h = t.hand;
     if (!h || h.over) {
       if (t.ending) { finish(t); draw(); return; }
@@ -200,7 +202,8 @@
     if (s.kind === 'person') return;
     clearTimeout(timers[t.id]);
     timers[t.id] = setTimeout(function () {
-      if (!running(t) || t.hand !== h || h.acting !== i) return;
+      if (!running(t) || !shown(t) || t.hand !== h || h.acting !== i) return;
+      firstAsk(t);
       apply(t, i, decide(t, i)); draw(); later(t, h.over ? Math.max(4 * t.pace, 3500) : t.pace / 2);
     }, t.pace);
   }
@@ -253,21 +256,21 @@
     if (route.view === 'home') {
       html = '<div class="toolbar-group gm-end" role="group" aria-label="Tables">' + tb('new', 'New Table', 'plus', { primary: true }) + '</div>';
     } else if (route.view === 'new') {
-      html = '<div class="toolbar-group" role="group" aria-label="Go">' + tb('home', 'Games', 'back') + '</div>' +
+      html = '<div class="toolbar-group" role="group" aria-label="Go">' + tb('home', 'Tables', 'back') + '</div>' +
         '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('create', 'Open Table', 'play', { primary: true }) + '</div>';
     } else {
       var t = tables[route.id], st = stateOf(t), over = t.status === 'finished', person = t.seats.some(function (s) { return s.kind === 'person' && !s.left; });
       var playing = t.status === 'playing';
-      html = '<div class="toolbar-group" role="group" aria-label="Go">' + tb('home', 'Games', 'back') + '</div>' +
+      html = '<div class="toolbar-group" role="group" aria-label="Go">' + tb('home', 'Tables', 'back') + '</div>' +
         '<span class="gm-state" data-tone="' + st[1] + '" title="' + st[0] + '">' + glyph(st[2]) + '<span class="gm-state-word">' + st[0] + '</span></span>' +
         '<span class="gm-meta" data-role="meta"></span>';
       if (over) html += '<div class="toolbar-group gm-end" role="group" aria-label="Table">' + tb('delete', 'Delete', 'bin') + '</div>';
       else html += '<div class="toolbar-group gm-end" role="group" aria-label="Table">' +
         tb('reveal', 'Show Every Hand', 'eye', { pressed: !!t.reveal, disabled: person, title: person ? 'You are seated, so no seat\'s cards are shown' : 'Show Every Hand' }) +
-        tb('add', 'Add Player', 'plus', { disabled: live(t).length >= 6, title: live(t).length >= 6 ? 'The table has six players' : 'Add Player' }) +
+        tb('add', 'Add Player', 'plus', { disabled: live(t).length >= 6 || t.seats.length >= 24, title: live(t).length >= 6 ? 'The table has six players' : t.seats.length >= 24 ? 'The table has had 24 players' : 'Add Player' }) +
         tb('settings', 'Settings', 'gear') +
         tb('end', t.ending ? 'Keep Playing' : 'End Game', t.ending ? 'triangle' : 'flag') +
-        tb('play', playing ? 'Pause' : 'Play On', playing ? 'pause' : 'play', { primary: !playing, disabled: t.pausing || t.ending, title: t.ending ? 'The game ends after this hand' : t.pausing ? 'Pausing after this hand' : null }) +
+        tb('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play', { primary: !playing, disabled: t.pausing || t.ending, title: t.ending ? 'The game ends after this hand' : t.pausing ? 'Pausing after this hand' : null }) +
         '</div>';
     }
     if (html !== lastToolbar) { $('gm-toolbar').innerHTML = html; lastToolbar = html; }
@@ -298,7 +301,7 @@
   function drawHome() {
     var rows = Object.keys(tables).map(function (id) {
       var t = tables[id], st = stateOf(t);
-      return '<tr><td><a href="#t=' + id + '" class="pk-table-title">' + esc(t.title) + '</a></td><td>' + esc(t.game) + '</td>' +
+      return '<tr><td><a href="#t=' + id + '" class="pk-table-title">' + esc(t.title) + '</a></td>' +
         '<td class="gm-players">' + esc(t.seats.filter(function (s) { return !s.left; }).map(function (s) { return s.name; }).join(', ')) + '</td>' +
         '<td class="pk-num">' + num(t.hands) + '</td><td class="pk-num">' + num(totalTokens(t)) + '</td>' +
         '<td><span class="gm-state" data-tone="' + st[1] + '">' + glyph(st[2]) + '<span class="gm-state-word">' + st[0] + '</span></span></td>' +
@@ -306,13 +309,8 @@
     }).join('');
     var html =
       '<div class="gm-home">' +
-        '<section class="gm-games" aria-labelledby="gm-games-h"><h3 id="gm-games-h">Games</h3><ul class="gm-game-list">' +
-          '<li class="gm-game"><span class="gm-suits" aria-hidden="true">♠♥</span><span class="gm-game-name">Hold \'Em</span><button type="button" class="btn btn-sm" data-cmd="new">' + glyph('plus') + 'New</button></li>' +
-          '<li class="gm-game is-coming"><span class="gm-suits" aria-hidden="true">♠♠</span><span class="gm-game-name">Spades</span><span class="badge">Coming</span></li>' +
-          '<li class="gm-game is-coming"><span class="gm-suits" aria-hidden="true">♣♦</span><span class="gm-game-name">Bridge</span><span class="badge">Coming</span></li>' +
-        '</ul></section>' +
         '<section class="gm-tables" aria-labelledby="gm-tables-h"><h3 id="gm-tables-h">Tables</h3>' +
-          (rows ? '<div class="data-table-wrap"><table class="data-table gm-table-grid"><thead><tr><th scope="col">Table</th><th scope="col">Game</th><th scope="col">Players</th><th scope="col" class="pk-num">Hands</th><th scope="col" class="pk-num">Tokens</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Delete</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
+          (rows ? '<div class="data-table-wrap"><table class="data-table gm-table-grid"><thead><tr><th scope="col">Table</th><th scope="col">Players</th><th scope="col" class="pk-num">Hands</th><th scope="col" class="pk-num">Tokens</th><th scope="col">State</th><th scope="col"><span class="visually-hidden">Delete</span></th></tr></thead><tbody>' + rows + '</tbody></table></div>'
             : '<p class="pk-empty">No tables.</p>') +
         '</section>' +
       '</div>';
@@ -373,7 +371,7 @@
         '<section aria-labelledby="gm-seats-h"><h3 id="gm-seats-h">Seats</h3><div class="gm-seats pk-seat-rows" id="gm-seat-rows"></div>' +
           '<p class="pk-add"><button type="button" class="btn btn-sm" data-act="add-seat">' + glyph('plus') + 'Add Seat</button></p></section>' +
         '<section aria-labelledby="gm-table-h"><h3 id="gm-table-h">Table</h3><div class="gm-grid" id="gm-new-settings">' +
-          '<label class="form-label">Starting chips<span class="number-field"><input class="form-input" type="number" min="100" step="100" data-f="stack" value="1500"></span></label>' +
+          '<label class="form-label">Starting chips<span class="number-field"><input class="form-input" type="number" min="100" max="2000" step="100" data-f="stack" value="1500"></span></label>' +
           '<label class="form-label">Small blind<span class="number-field"><input class="form-input" type="number" min="1" data-f="sb" value="10"></span></label>' +
           '<label class="form-label">Big blind<span class="number-field"><input class="form-input" type="number" min="2" data-f="bb" value="20"></span></label>' +
           settingsFields({ pace: 1100, turn: 120, cap: null, talk: true }, 'gm-new') +
@@ -385,13 +383,19 @@
     rows.appendChild(seatRow('model', 'ollama', 'qwen3:32b'));
     numberSeats();
   }
+  document.addEventListener('input', function (e) {
+    if (!e.target.matches('.gm-new [data-f="bb"]')) return;
+    var stack = document.querySelector('.gm-new [data-f="stack"]'), max = 100 * (+e.target.value || 20);
+    stack.max = max; if (+stack.value > max) stack.value = max;
+    if (window.pudlFields) window.pudlFields.refresh(stack);
+  });
   var NEW_NAMES = ['Odile Varga', 'Cass Ferrante', 'Lutz Amberley', 'Nell Quist', 'Rafe Dunmore', 'Ysolde Brant'];
   var NEW_BIOS = ['Learned the game on a night train. Still plays like the train is late.', 'Raises when bored. Gets bored quickly.', 'Keeps a notebook on every opponent and reads it aloud.',
     'Tells everyone the truth, which nobody believes.', 'Plays the player, never the cards.', 'Retired from chess for being too aggressive.'];
   function create() {
     var f = function (k) { return document.querySelector('.gm-new [data-f="' + k + '"]').value; };
     var id = 't' + (Object.keys(tables).length + 1 + Math.floor(Math.random() * 1000));
-    var start = +f('stack') || 1500;
+    var start = Math.min(+f('stack') || 1500, 100 * (+f('bb') || 20));
     var t = { id: id, title: f('title').trim() || 'Saturday Night', game: "Hold 'Em", sb: +f('sb') || 10, bb: +f('bb') || 20, start: start, pace: +f('pace'), turn: +f('turn') || 120,
       cap: +f('cap') || null, talk: $('gm-new-talk').getAttribute('aria-checked') === 'true', status: 'playing', pausing: false, ending: false, reveal: false, hands: 0, history: [], seats: [] };
     document.querySelectorAll('#gm-seat-rows .pk-seat-row').forEach(function (r, i) {
@@ -458,10 +462,12 @@
         '<div class="pk-cards">' + cards + '</div>' +
         '<div class="pk-plate"><div class="pk-name"><span class="pk-name-text">' + esc(s.name) + '</span>' + marks +
           '<button type="button" class="icon-btn pk-info" data-info="' + i + '" aria-label="About ' + esc(s.name) + '" title="About ' + esc(s.name) + '">' + glyph('info') + '</button></div>' +
-          '<div class="pk-sub">' + (s.kind === 'person' ? 'You' : esc(s.provider + ' · ' + s.model)) + '</div>' +
-          '<div class="pk-stack">' + num(s.stack) + ' · <span class="pk-state">' + (state || '&nbsp;') + '</span></div>' +
+          '<div class="pk-sub">' + (s.kind === 'person' ? '&nbsp;' : esc(s.provider + ' · ' + s.model)) + '</div>' +
+          '<div class="pk-stack">' + num(s.stack) + '</div>' +
           '<div class="pk-usage">' + (usageWords(s) || '&nbsp;') + '</div>' +
-          '<div class="pk-hand-name">' + (s.handName && h && h.over && !s.folded ? (winners[i] ? glyph('tick') : '') + esc(s.handName) : '&nbsp;') + '</div></div>';
+          /* One line says the seat's state in play and its hand at the end. */
+          (s.handName && h && h.over && !s.folded ? '<div class="pk-hand-name">' + (winners[i] ? glyph('tick') : '') + esc(s.handName) + '</div>'
+            : '<div class="pk-state">' + (state || '&nbsp;') + '</div>') + '</div>';
       felt.appendChild(el);
       if (s.bet > 0 && h && !h.over) {
         var bet = document.createElement('div'); bet.className = 'pk-bet';
@@ -522,7 +528,7 @@
   function drawPlayers(t) {
     q('players').innerHTML = t.seats.map(function (s) { return '<li class="pk-player">' + playerHtml(t, s) + '</li>'; }).join('');
     var add = $('gm-view').querySelector('.pk-players-head [data-cmd="add"]');
-    if (add) add.disabled = t.status === 'finished' || live(t).length >= 6;
+    if (add) add.disabled = t.status === 'finished' || live(t).length >= 6 || t.seats.length >= 24;
     if (popSeat != null && $('gm-pop').matches(':popover-open')) $('gm-pop').innerHTML = playerHtml(t, t.seats[popSeat]);
   }
 
@@ -543,7 +549,8 @@
     }
   }
   function sizeTo(which) {
-    var t = tables[route.id], h = t.hand, me = t.seats[h.acting], l = legal(t, me), to;
+    var t = tables[route.id], h = t.hand; if (!h || h.acting == null || t.seats[h.acting].kind !== 'person') return;
+    var me = t.seats[h.acting], l = legal(t, me), to;
     if (which === 'min') to = l.minTo; else if (which === 'all') to = l.maxTo;
     else { var pot = h.pot + t.seats.reduce(function (n, s) { return n + s.bet; }, 0) + (l.call || 0); to = h.currentBet + Math.round(which === 'half' ? pot / 2 : pot); }
     to = Math.max(l.minTo, Math.min(l.maxTo, to));
@@ -573,7 +580,9 @@
   function draw() {
     $('gm-window').hidden = closed; $('gm-closed').hidden = !closed;
     var t = route.view === 'table' ? tables[route.id] : null;
-    $('gm-win-title').textContent = t ? t.title : route.view === 'new' ? 'New Table' : 'Games';
+    $('gm-win-title').textContent = t ? t.title : route.view === 'new' ? 'New Table' : "Hold 'Em";
+    $('gm-reopen-words').textContent = $('gm-win-title').textContent;
+    $('gm-table-menu-wrap').hidden = !t || closed || t.status === 'finished';
     drawToolbar();
     if (route.view === 'table') drawTableState(t);
     if (route.view === 'home') drawHome();
@@ -591,7 +600,8 @@
     var hash = location.hash.replace(/^#/, ''), m = /^t=(\w+)$/.exec(hash);
     if (popSeat != null && $('gm-pop').matches(':popover-open')) $('gm-pop').hidePopover();
     lastToolbar = '';
-    if (m && tables[m[1]]) { route = { view: 'table', id: m[1] }; drawTable(); }
+    leave();
+    if (m && tables[m[1]]) { route = { view: 'table', id: m[1] }; drawTable(); resume(); }
     else if (hash === 'new') { route = { view: 'new', id: null }; drawNew(); }
     else { route = { view: 'home', id: null }; drawHome(); }
     draw();
@@ -647,7 +657,9 @@
   });
   document.addEventListener('input', function (e) {
     if (e.target.matches('[data-role="range"], [data-role="amount"]')) {
-      var t = tables[route.id], other = q(e.target.getAttribute('data-role') === 'range' ? 'amount' : 'range');
+      var t = tables[route.id];
+      if (!t || !t.hand || t.hand.acting == null || t.seats[t.hand.acting].kind !== 'person') return;
+      var other = q(e.target.getAttribute('data-role') === 'range' ? 'amount' : 'range');
       other.value = e.target.value; if (window.pudlFields) window.pudlFields.refresh(other);
       q('controls').querySelector('[data-move="raise"]').textContent = (legal(t, t.seats[t.hand.acting]).bet ? 'Bet ' : 'Raise to ') + num(e.target.value);
     }
@@ -688,20 +700,82 @@
     if (location.hash) location.hash = ''; else go();
   });
 
-  /* Closing a table's window pauses it at once, mid-hand, and opening it
-     again resumes it where it stopped (Paul, 9 December). Pause stays a
-     button of its own. */
-  var held = [];
-  $('gm-close').addEventListener('click', function () {
-    held = Object.keys(tables).filter(function (id) { return tables[id].status === 'playing'; });
-    held.forEach(function (id) { clearTimeout(timers[id]); tables[id].status = 'paused'; });
-    closed = true; draw();
+  /* Closing a table's window, or leaving it for the list, pauses it at
+     once, mid-hand. Opening it again never restarts it: only Play does. */
+  function leave() { var t = route.view === 'table' ? tables[route.id] : null; if (t && t.status === 'playing') { clearTimeout(timers[t.id]); t.status = 'paused'; t.pausing = false; } }
+  $('gm-close').addEventListener('click', function () { leave(); closed = true; draw(); });
+  $('gm-reopen').addEventListener('click', function () { closed = false; draw(); });
+  function resume() { var t = route.view === 'table' ? tables[route.id] : null; if (t && running(t)) { if (t.hand && t.hand.acting != null) t.hand.actingFrom = Date.now(); later(t, 300); } }
+
+  /* === The host: launcher, Table menu and the first-ask toast ============ */
+  /* The launcher, as Dinah's lists it: a category list and its entries. A
+     game is an extension of its own, found under Games. */
+  var LAUNCH = [
+    ['documents', 'Diagrams', 'diagram'], ['documents', 'Docs', 'document'], ['documents', 'Editor', 'file'], ['documents', 'Files', 'folder'], ['documents', 'Slides', 'image'],
+    ['chats', 'Org Chart', 'branch'], ['terminals', 'Terminal', 'terminal'], ['tools', 'Git', 'commit'], ['games', 'Hold \'Em', 'diamond'], ['settings', 'Settings', 'gear']
+  ];
+  var CATS = [['', 'All'], ['documents', 'Documents'], ['chats', 'Chats'], ['terminals', 'Terminals'], ['tools', 'Tools'], ['games', 'Games'], ['settings', 'Settings']];
+  var launchCat = 'games';
+  function drawLauncher() {
+    var find = $('gm-launcher-find').value.trim().toLowerCase();
+    $('gm-launcher-cats').innerHTML = CATS.map(function (c) {
+      var n = LAUNCH.filter(function (e) { return !c[0] || e[0] === c[0]; }).length;
+      return '<li class="md-row"><button type="button" class="start-category" data-cat="' + c[0] + '" aria-current="' + (c[0] === launchCat) + '"><span>' + c[1] + '</span><span class="gm-tab-count">' + n + '</span></button></li>';
+    }).join('');
+    $('gm-launcher-items').innerHTML = LAUNCH.filter(function (e) { return (!launchCat || e[0] === launchCat) && (!find || e[1].toLowerCase().indexOf(find) >= 0); }).sort(function (a, b) { return a[1].localeCompare(b[1]); }).map(function (e) {
+      return '<li class="md-row"><button type="button" class="menu-action md-item start-item" data-launch="' + esc(e[1]) + '">' + glyph(e[2]) + '<span class="start-name">' + esc(e[1]) + '</span></button></li>';
+    }).join('');
+  }
+  $('gm-launcher').addEventListener('beforetoggle', function (e) {
+    if (e.newState !== 'open') return;
+    drawLauncher();
+    var r = $('gm-launcher-btn').getBoundingClientRect();
+    this.style.left = Math.max(8, r.left) + 'px'; this.style.top = (r.bottom + 4) + 'px';
   });
-  $('gm-reopen').addEventListener('click', function () {
-    closed = false;
-    held.forEach(function (id) { var t = tables[id]; if (t && t.status === 'paused') { t.status = 'playing'; if (t.hand && t.hand.acting != null) t.hand.actingFrom = Date.now(); later(t, 300); } });
-    held = []; draw();
+  $('gm-launcher-find').addEventListener('input', drawLauncher);
+  $('gm-launcher').addEventListener('click', function (e) {
+    var c = e.target.closest('[data-cat]'); if (c) { launchCat = c.getAttribute('data-cat'); drawLauncher(); return; }
+    var l = e.target.closest('[data-launch]'); if (!l) return;
+    $('gm-launcher').hidePopover();
+    if (l.getAttribute('data-launch') === 'Hold \'Em') { closed = false; if (location.hash) location.hash = ''; else go(); }
   });
+
+  /* The table window's own Table menu, in Dinah's bar while it is open. */
+  $('gm-table-menu').addEventListener('beforetoggle', function (e) {
+    if (e.newState !== 'open') return;
+    var t = tables[route.id], playing = t.status === 'playing';
+    function row(cmd, words, g, off) { return '<button type="button" class="menu-action" data-cmd="' + cmd + '"' + (off ? ' disabled' : '') + '>' + glyph(g) + esc(words) + '</button>'; }
+    this.innerHTML = row('play', playing ? 'Pause' : 'Play', playing ? 'pause' : 'play', t.pausing || t.ending) +
+      row('end', t.ending ? 'Keep Playing' : 'End Game', 'flag') +
+      row('add', 'Add a Player…', 'plus', live(t).length >= 6 || t.seats.length >= 24) + '<hr class="menu-sep">' +
+      row('settings', 'Settings…', 'gear') + row('delete', 'Delete Table…', 'bin');
+    $('gm-table-menu-btn').setAttribute('aria-expanded', 'true');
+    var r = $('gm-table-menu-btn').getBoundingClientRect();
+    this.style.position = 'fixed'; this.style.margin = '0'; this.style.inset = 'auto';
+    this.style.left = Math.max(8, Math.min(r.left, innerWidth - 240)) + 'px'; this.style.top = (r.bottom + 4) + 'px';
+  });
+  $('gm-table-menu').addEventListener('toggle', function (e) { if (e.newState === 'closed') $('gm-table-menu-btn').setAttribute('aria-expanded', 'false'); });
+  $('gm-table-menu').addEventListener('click', function (e) { if (e.target.closest('[data-cmd]')) this.hidePopover(); });
+
+  /* The first time in a run of Dinah that an extension asks a model, Dinah
+     says which extension and which providers, once. It is the host's own
+     toast, in the host window, and it waits until it is dismissed. */
+  var asked = {}, quiet = {};
+  function firstAsk(t) {
+    var ext = 'Hold \'Em';
+    if (asked[ext] || quiet[ext]) return;
+    asked[ext] = true;
+    var provs = [];
+    t.seats.forEach(function (s) { if (s.kind === 'model' && !s.left && provs.indexOf(s.provider) < 0) provs.push(s.provider); });
+    var words = provs.length > 1 ? provs.slice(0, -1).join(', ') + ' and ' + provs[provs.length - 1] : provs[0];
+    var toast = document.createElement('div');
+    toast.className = 'toast'; toast.setAttribute('role', 'status'); toast.dataset.toastSticky = '';
+    toast.innerHTML = '<div class="toast-text"><strong>' + esc(ext) + ' is using your models</strong>Its players\' moves count toward your ' + esc(words) + ' usage.' +
+      '<label class="check"><input type="checkbox" data-quiet> Don\'t show this again</label></div>' +
+      '<button type="button" class="toast-close" aria-label="Dismiss" title="Dismiss"></button>';
+    toast.querySelector('.toast-close').addEventListener('click', function () { if (toast.querySelector('[data-quiet]').checked) quiet[ext] = true; toast.remove(); });
+    $('gm-toasts').appendChild(toast);
+  }
 
   /* The review bar. */
   $('gm-theme').addEventListener('click', function () {
@@ -710,8 +784,7 @@
   });
   $('gm-size').addEventListener('change', function () { $('gm-desk').dataset.size = this.value; });
 
-  window.__games = { tables: tables, step: step };
+  window.__games = { tables: tables, playing: function (id) { return running(tables[id]) && shown(tables[id]); } };
   go();
-  step(tables.t2);
   document.documentElement.dataset.mockReady = 'true';
 })();
