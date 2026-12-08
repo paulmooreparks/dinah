@@ -50,6 +50,16 @@
 .sp-slot-left { grid-area: 2 / 1; }
 .sp-slot-right { grid-area: 2 / 3; }
 .sp-slot-bottom { grid-area: 3 / 2; }
+.sp-slot { display: flex; flex-direction: column; align-items: center; }
+.sp-who { display: none; font-size: var(--text-xs); color: #fff; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); white-space: nowrap; }
+/* The trick in a row, where the felt is too short for the cross. */
+.sp-trick.is-row { grid-template-columns: repeat(4, auto); grid-template-rows: auto; column-gap: 10px; }
+.sp-trick.is-row .sp-slot { grid-area: auto; }
+.sp-trick.is-row .sp-slot-left { order: 1; }
+.sp-trick.is-row .sp-slot-top { order: 2; }
+.sp-trick.is-row .sp-slot-right { order: 3; }
+.sp-trick.is-row .sp-slot-bottom { order: 4; }
+.sp-trick.is-row .sp-who { display: block; }
 .sp-slot.is-winner .pk-card { box-shadow: 0 0 0 3px var(--positive), 0 2px 4px rgba(0, 0, 0, .3); }
 /* The person's bid: Nil and 1 to 13, in the middle of the felt. */
 .sp-center .pk-controls.sp-bids { position: static; margin: 0; width: max-content; max-width: 20rem; justify-content: center; gap: 6px; }

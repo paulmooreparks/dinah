@@ -25,7 +25,7 @@ Open `spades.html`, or choose Spades in the launcher's Games category. Spades is
 2. Sunday Spades opens on your bid. Nil and 1 to 13 are offered, with no 0. Your hand is face up along the bottom.
 3. After you bid, the models play. On your turn only the cards you may play can be pressed, and the rest are greyed.
 4. The score above the felt shows each partnership's bid, tricks, score and bags, and whether spades are broken.
-5. Model Spades is a table of models only. It opens paused, and Play starts it. Show Every Hand lists each seat's hand under the score and adds each move's reasoning to Moves. The trick is drawn smaller where the felt is short, so its cards never touch a plate. Closing the window pauses it, and reopening never restarts it.
+5. Model Spades is a table of models only. It opens paused, and Play starts it. Show Every Hand lists each seat's hand under the score and adds each move's reasoning to Moves. Where the felt is too short for the trick's cross, the trick is laid out in a row across the middle, each card marked with who played it, so its cards never touch a plate and are never less than half the height of a card in hand. Closing the window pauses it, and reopening never restarts it.
 6. Long Night ended at the hand limit, and Quick Game was won on points. Each shows the winning partnership.
 
 ## Check

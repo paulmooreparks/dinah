@@ -390,7 +390,8 @@
     var slots = '';
     for (var k = 0; k < 4; k++) {
       var play = h && h.trick.filter(function (p) { return (p.seat - base + 4) % 4 === k; })[0];
-      slots += '<div class="sp-slot sp-slot-' + spots[k] + (play && h.winner === play.seat ? ' is-winner' : '') + '">' + (play ? card(play.card) : '<span class="pk-card pk-slot" aria-hidden="true"></span>') + '</div>';
+      var who = t.seats[(base + k) % 4].name.split(' ')[0];
+      slots += '<div class="sp-slot sp-slot-' + spots[k] + (play && h.winner === play.seat ? ' is-winner' : '') + '">' + (play ? card(play.card) : '<span class="pk-card pk-slot" aria-hidden="true"></span>') + '<span class="sp-who">' + esc(who) + '</span></div>';
     }
     el.innerHTML = '<div class="sp-trick" aria-label="The trick">' + slots + '</div>';
   }
@@ -401,11 +402,27 @@
     var trick = felt.querySelector('.sp-trick'); if (!trick) return;
     var plates = Array.prototype.map.call(felt.querySelectorAll('.pk-plate'), function (p) { return p.getBoundingClientRect(); });
     function meet(a, b) { return a.left < b.right + 4 && b.left < a.right + 4 && a.top < b.bottom + 4 && b.top < a.bottom + 4; }
-    for (var k = 1; k >= 0.45; k -= 0.05) {
-      trick.style.setProperty('--tscale', k.toFixed(2));
-      var cards = Array.prototype.map.call(trick.querySelectorAll('.pk-card'), function (c) { return c.getBoundingClientRect(); });
-      if (!cards.some(function (c) { return plates.some(function (p) { return meet(c, p); }); })) return;
+    function clear() {
+      return !Array.prototype.some.call(trick.querySelectorAll('.pk-card, .sp-who'), function (c) {
+        var r = c.getBoundingClientRect(); return r.height && plates.some(function (p) { return meet(r, p); });
+      });
     }
+    /* A trick card is never less than half the height of a card in hand. */
+    var main = felt.closest('.sp-main'), cs = getComputedStyle(main);
+    var minScale = parseFloat(cs.getPropertyValue('--hcard-h')) / 2 / parseFloat(cs.getPropertyValue('--tcard-h'));
+    /* The cross first; where the felt is short, a row across the middle,
+       each card marked with who played it. */
+    var layouts = ['', 'is-row'];
+    for (var n = 0; n < layouts.length; n++) {
+      trick.classList.toggle('is-row', layouts[n] === 'is-row');
+      /* The cross shrinks only a little before the row is tried. */
+      var least = layouts[n] ? minScale : Math.max(minScale, 0.8);
+      for (var k = 1; k >= least - 0.001; k -= 0.05) {
+        trick.style.setProperty('--tscale', Math.max(k, least).toFixed(3));
+        if (clear()) return;
+      }
+    }
+    trick.style.setProperty('--tscale', minScale.toFixed(3));
   }
   /* Show Every Hand, on a table with nobody seated: each seat's hand under
      the score, and each move's reasoning in Moves. */

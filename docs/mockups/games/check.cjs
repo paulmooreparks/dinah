@@ -49,10 +49,16 @@ async function geometry(p) {
     document.querySelectorAll('.pk-bet').forEach(b => centre.forEach(c => { if (meet(R(b), R(c))) faults.push('bet over the ' + c.className + ' ' + JSON.stringify([R(b), R(c)].map(r => [Math.round(r.left), Math.round(r.top), Math.round(r.width), Math.round(r.height)])) + ' ' + b.className + ' ' + b.style.left + ',' + b.style.top); }));
     if (controls && !controls.hidden) plates.forEach(pl => { if (meet(R(controls), R(pl))) faults.push('moves cover the plate of ' + pl.querySelector('.pk-name-text').textContent); });
     document.querySelectorAll('.sp-trick .pk-card').forEach(c => plates.forEach(pl => { if (meet(R(c), R(pl))) faults.push('trick card on the plate of ' + pl.querySelector('.pk-name-text').textContent); }));
+    const spMain = document.querySelector('.sp-main');
+    if (spMain) {
+      const least = parseFloat(getComputedStyle(spMain).getPropertyValue('--hcard-h')) * parseFloat(getComputedStyle(document.documentElement).fontSize) / 2;
+      document.querySelectorAll('.sp-trick .pk-card').forEach(c => { if (R(c).height < least - 0.5) faults.push('trick card too small: ' + Math.round(R(c).height) + ' under ' + Math.round(least)); });
+      document.querySelectorAll('.sp-trick .sp-who').forEach(w => { if (shown(w)) plates.forEach(pl => { if (meet(R(w), R(pl))) faults.push('trick label on a plate'); }); });
+    }
     plates.forEach((a, i) => plates.slice(i + 1).forEach(b => { if (meet(R(a), R(b))) faults.push('plates touch: ' + a.querySelector('.pk-name-text').textContent + ' and ' + b.querySelector('.pk-name-text').textContent); }));
     plates.forEach(pl => { const b = pl.querySelector('.pk-info'), t = pl.querySelector('.pk-name-text'); if (b && t && meet(R(b), R(t))) faults.push('info button touches the name ' + t.textContent); });
     const area = R(document.querySelector('.pk-felt-wrap'));
-    const talkBlocks = Array.from(document.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-controls:not([hidden])')).filter(shown);
+    const talkBlocks = Array.from(document.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-controls:not([hidden]), .sp-score, .sp-reveal:not([hidden]), .sp-who')).filter(shown);
     if (pot && pot.textContent.trim()) talkBlocks.push(pot);
     document.querySelectorAll('.pk-say').forEach(say => {
       if (!shown(say)) return;

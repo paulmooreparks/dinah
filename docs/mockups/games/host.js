@@ -91,7 +91,7 @@
      details. */
   function placeTalk(wrap) {
     var area = wrap.getBoundingClientRect();
-    var blocks = Array.prototype.map.call(wrap.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-pot, .pk-controls:not([hidden]), .gm-side-toggle, .sp-score, .sp-hand'), function (e) { return e.getBoundingClientRect(); })
+    var blocks = Array.prototype.map.call(wrap.querySelectorAll('.pk-plate, .pk-card, .pk-bet, .pk-board, .pk-pot, .pk-controls:not([hidden]), .gm-side-toggle, .sp-score, .sp-reveal, .sp-hand, .sp-who'), function (e) { return e.getBoundingClientRect(); })
       .filter(function (r) { return r.width && r.height; });
     function meet(a, b) { return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom; }
     wrap.querySelectorAll('.pk-say').forEach(function (say) {
