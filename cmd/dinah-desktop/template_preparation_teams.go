@@ -228,6 +228,20 @@ func (a *App) preparationRoleSettings(busID string) (string, string, map[string]
 	if provider == "" {
 		return "", "", nil, false
 	}
+	// The chat store records the model a closed chat has, whether or not the
+	// program's option list was ever saved and whatever that list says, so its
+	// record is used when it has one. Older imported records keep the model
+	// only among their saved options.
+	if a.foundation != nil && a.runtime.ConversationLocked(chat) == nil {
+		if _, session, err := a.storedChat(context.Background(), chat); err == nil && session.Model != "" {
+			model = session.Model
+		} else if raw, ok := values["model"]; ok {
+			var value string
+			if json.Unmarshal(raw, &value) == nil && value != "" {
+				model = value
+			}
+		}
+	}
 	options := map[string]string{}
 	for _, option := range catalog {
 		if strings.EqualFold(option.ID, "mode") || strings.EqualFold(option.Category, "mode") || strings.EqualFold(option.Category, "model") {

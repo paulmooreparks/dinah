@@ -44,15 +44,26 @@ func (a *App) readTranscript(id string) (*conversationTranscript, error) {
 	return a.foundationTranscript(context.Background(), id)
 }
 
+// storedChat is a chat in the chat store with its active provider session,
+// which holds its program and model; the chat's own record holds neither.
+func (a *App) storedChat(ctx context.Context, id string) (foundation.Chat, foundation.ProviderSession, error) {
+	chat, err := a.foundation.Chat(ctx, id)
+	if err != nil {
+		return chat, foundation.ProviderSession{}, err
+	}
+	session, err := a.foundation.Session(ctx, chat.ActiveSessionID)
+	return chat, session, err
+}
+
 // foundationTranscript builds a chat's transcript from the chat store: its
 // program, workspace and each message's role, text and completeness, in
 // order, including the history of the records it continues.
 func (a *App) foundationTranscript(ctx context.Context, id string) (*conversationTranscript, error) {
-	chat, err := a.foundation.Chat(ctx, id)
+	chat, session, err := a.storedChat(ctx, id)
 	if err != nil {
 		return nil, err
 	}
-	tr := &conversationTranscript{SessionID: chat.ID, Provider: chat.Provider, Workspace: chat.Workspace, Complete: true}
+	tr := &conversationTranscript{SessionID: chat.ID, Provider: session.Provider, Workspace: chat.Workspace, Complete: true}
 	err = a.foundation.StreamHistory(ctx, chat.ID, 0, func(_ foundation.HistorySegment, r *foundation.HistoryMessageReader) error {
 		var text strings.Builder
 		if err := r.WriteText("text", &text); err != nil {

@@ -382,9 +382,17 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 		return "", err
 	}
 	a.mu.Lock()
-	members, err := logicalChatMembersFromSettings(a.settings, p.Target)
+	saved := a.settings
+	var savedErr error
+	if a.foundation != nil {
+		saved, savedErr = a.metadataSettingsLocked(p.Target)
+	}
+	members, err := logicalChatMembersFromSettings(saved, p.Target)
 	chat := a.runtime.ConversationLocked(members.Head)
 	a.mu.Unlock()
+	if err == nil {
+		err = savedErr
+	}
 	if err != nil {
 		return "", err
 	}
@@ -392,6 +400,15 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 	if chat != nil {
 		path = chat.Cwd()
 		program = chat.Provider()
+	} else if a.foundation != nil {
+		// A closed chat in the chat store has no saved copy in the
+		// conversations folder; the store keeps its workspace and program.
+		stored, session, err := a.storedChat(ctx, members.Head)
+		if err != nil {
+			return "", taskRefusal("ambiguous", err.Error())
+		}
+		path = stored.Workspace
+		program = session.Provider
 	} else {
 		tr, err := sessionhost.ReadTranscript(configDir(), members.Head)
 		if err != nil {
@@ -403,6 +420,12 @@ func (a *App) taskTargetRevision(ctx context.Context, scope taskhost.Scope, p ta
 	ws, err := a.taskWorkspace(ctx, scope)
 	if err != nil {
 		return "", err
+	}
+	// The workspace's path is resolved to its real folder, so the chat's path
+	// is resolved the same way before they are compared; a folder reached
+	// through a junction or a short name is still the same workspace.
+	if resolved, err := agents.ResolvePath(path); err == nil {
+		path = resolved
 	}
 	if !layout.SamePath(path, ws.Path) {
 		return "", taskRefusal("not_authorized", "the chat belongs to another workspace")

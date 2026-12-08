@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"studio/internal/foundation"
 	"studio/internal/layout"
 	"studio/internal/sessionhost"
 	"studio/internal/workspaces"
@@ -374,6 +376,9 @@ type countedMessages struct {
 // saved conversation. It is not known for a conversation that is missing,
 // unreadable or marked deleted.
 func (a *App) savedMessageCount(id string) (int, bool) {
+	if a.foundation != nil {
+		return a.storedMessageCount(id)
+	}
 	path := transcriptPath(id)
 	info, err := os.Stat(path)
 	if err != nil {
@@ -414,4 +419,21 @@ func cleanupActivityAfter(candidate, current string) bool {
 	}
 	previous, err := time.Parse(time.RFC3339Nano, current)
 	return err != nil || next.After(previous)
+}
+
+// storedMessageCount is savedMessageCount for a chat in the chat store, across
+// its history segments, read from the messages' roles alone. It is not known
+// for a chat the store does not have.
+func (a *App) storedMessageCount(id string) (int, bool) {
+	count := 0
+	err := a.foundation.StreamHistory(context.Background(), id, 0, func(_ foundation.HistorySegment, r *foundation.HistoryMessageReader) error {
+		if r.Message.Role == "you" || r.Message.Role == "agent" {
+			count++
+		}
+		return nil
+	})
+	if err != nil {
+		return 0, false
+	}
+	return count, true
 }
