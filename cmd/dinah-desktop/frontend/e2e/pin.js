@@ -66,6 +66,11 @@ const windows = require('./lib/windows');
     await p.click('.win[data-chat-current] [data-view-id=pin-copy]');
     await p.waitForFunction(() => window.__copied.length > 0);
     ok('the pin copies the message', (await p.evaluate(() => window.__copied.pop())) === prompt);
+    // The whole pin covers most of a new window's transcript, which opens
+    // shorter since PUDL 0.115.1, so it is folded again before the reply below
+    // it is used.
+    await p.click('.win[data-chat-current] [data-view-id=pin-expand]');
+    await p.waitForFunction(() => document.querySelector('.win[data-chat-current] [data-view-id=pin-expand]').getAttribute('aria-expanded') === 'false');
     await p.locator('.msg:not(.msg-you)').last().hover();
     await p.locator('.msg:not(.msg-you)').last().locator('.msg-head .msg-copy').click();
     await p.$eval('.win[data-chat-current] [data-view-id=activity]', el => { el.scrollTop = el.scrollHeight; });

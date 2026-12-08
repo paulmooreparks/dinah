@@ -92,8 +92,13 @@ const { launch, PAGE } = require('./lib/page');
 
     ({ page } = await start({ delay: true, mode: 'maximized' }));
     // The docks are compared edge by edge, since the order of the edges in
-    // the state means nothing.
-    ok('a fresh browser context restores native placement and dock state', await page.evaluate(({ key, expected }) => JSON.stringify(pudlWindows.state().place[key]) === JSON.stringify(expected.place) &&
+    // the state means nothing. The saved layout writes a placement's fractions
+    // to three places, and a window that kept its size when a dock changed
+    // (PUDL 0.115.1) has fractions with more, so each is compared to that.
+    ok('a fresh browser context restores native placement and dock state', await page.evaluate(({ key, expected }) => {
+      const got = pudlWindows.state().place[key], want = expected.place;
+      return !!got && got.mode === want.mode && ['x', 'y', 'w', 'h'].every(n => Math.abs(got[n] - want[n]) <= 0.0005);
+    }, { key: firstKey, expected }) && await page.evaluate(({ expected }) =>
       ['left', 'right', 'top', 'bottom'].every(edge => JSON.stringify(pudlWindows.state().docks[edge]) === JSON.stringify(expected.docks[edge])), { key: firstKey, expected }));
     ok('initial empty content does not replace the saved scroll', nativeState.values['dinah-scroll:' + firstKey + ':document'].top === 620);
     await page.evaluate(() => __documentsReady());
