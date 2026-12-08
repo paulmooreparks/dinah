@@ -21,6 +21,7 @@ import (
 	wruntime "github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"studio/internal/docservice"
+	"studio/internal/programs"
 )
 
 // documentWindowClass is the Windows class of a document's window, which
@@ -108,7 +109,7 @@ func runDocumentWindow(args []string) int {
 		fmt.Fprintln(os.Stderr, product.WindowProgram, documentOption+":", err)
 		return 2
 	}
-	if err := initializeStateDirectory(); err != nil {
+	if err := initializeStateDirectory(programs.StartDocumentWindow); err != nil {
 		showStartupFailure(err)
 		return 1
 	}

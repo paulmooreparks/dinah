@@ -4,16 +4,39 @@ package programs
 // is neutral: without a registration the window behaves as it always has.
 
 var (
-	beforeStateInit    []func(stateDir string) error
+	beforeStateInit    []func(StateInit) error
 	startupFailureText []func(error) (string, bool)
 	beforeAgentStart   []func(provider string) error
 )
 
-// RegisterBeforeStateInit adds a hook that runs before the window opens its
+// Start is the kind of start that is opening the state folder.
+type Start string
+
+const (
+	// StartWindow opens the product's main window.
+	StartWindow Start = "window"
+	// StartDocumentWindow opens a stand-alone document window.
+	StartDocumentWindow Start = "document-window"
+	// StartHelper starts a program with no window that serves another one,
+	// such as the applet helper or the document service.
+	StartHelper Start = "helper"
+	// StartCommand runs a command given as a start option, such as a
+	// workspace export, and ends.
+	StartCommand Start = "command"
+)
+
+// StateInit is what a before-state-init hook is told: the state folder about
+// to be opened and the kind of start opening it.
+type StateInit struct {
+	Dir   string
+	Start Start
+}
+
+// RegisterBeforeStateInit adds a hook that runs before the program opens its
 // state folder, once the folder is chosen and the start-up arguments are
-// checked. A hook that returns an error stops the window, which shows the
+// checked. A hook that returns an error stops the start, which shows the
 // error as it shows any start-up failure.
-func RegisterBeforeStateInit(fn func(stateDir string) error) {
+func RegisterBeforeStateInit(fn func(StateInit) error) {
 	if fn == nil {
 		return
 	}
@@ -24,12 +47,12 @@ func RegisterBeforeStateInit(fn func(stateDir string) error) {
 
 // RunBeforeStateInit runs the registered hooks in order and returns the first
 // error.
-func RunBeforeStateInit(stateDir string) error {
+func RunBeforeStateInit(init StateInit) error {
 	mu.Lock()
-	hooks := append([]func(string) error(nil), beforeStateInit...)
+	hooks := append([]func(StateInit) error(nil), beforeStateInit...)
 	mu.Unlock()
 	for _, fn := range hooks {
-		if err := fn(stateDir); err != nil {
+		if err := fn(init); err != nil {
 			return err
 		}
 	}

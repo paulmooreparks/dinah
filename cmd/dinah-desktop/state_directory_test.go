@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"studio/internal/foundation"
+	"studio/internal/programs"
 )
 
 func stateTestWrite(t *testing.T, path, text string) {
@@ -123,7 +124,7 @@ func TestStateDirectoryOverrideNeverMigrates(t *testing.T) {
 	if err := foundation.InitFresh(context.Background(), configOverride); err != nil {
 		t.Fatal(err)
 	}
-	if err := initializeStateDirectory(); err != nil {
+	if err := initializeStateDirectory(programs.StartWindow); err != nil {
 		t.Fatal(err)
 	}
 	if configDir() != configOverride {

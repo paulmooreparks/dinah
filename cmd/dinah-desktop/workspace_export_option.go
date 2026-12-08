@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 
 	"studio/internal/bus"
+	"studio/internal/programs"
 	"studio/internal/sessionhost"
 	"studio/internal/statefile"
 	"studio/internal/workspaces"
@@ -49,7 +50,7 @@ func workspaceExportCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := initializeStateDirectory(); err != nil {
+	if err := initializeStateDirectory(programs.StartCommand); err != nil {
 		return err
 	}
 	if foundationProfileSelected {

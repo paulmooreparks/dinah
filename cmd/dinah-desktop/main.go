@@ -94,7 +94,7 @@ func main() {
 			os.Exit(1)
 		}
 		if *stateDir == "" {
-			if err := initializeStateDirectory(); err != nil {
+			if err := initializeStateDirectory(programs.StartHelper); err != nil {
 				log.Print(err)
 				os.Exit(1)
 			}
@@ -156,7 +156,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, product.WindowProgram, "does not know the option", option)
 		os.Exit(2)
 	}
-	if err := initializeStateDirectory(); err != nil {
+	if err := initializeStateDirectory(programs.StartWindow); err != nil {
 		showStartupFailure(err)
 		return
 	}

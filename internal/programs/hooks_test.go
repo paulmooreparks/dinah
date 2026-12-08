@@ -9,7 +9,7 @@ import (
 // with nothing registered each says nothing and stops nothing.
 func TestProductHooksRunInOrderAndStopAtTheFirstError(t *testing.T) {
 	defer ResetHooksForTest()()
-	if err := RunBeforeStateInit("dir"); err != nil {
+	if err := RunBeforeStateInit(StateInit{Dir: "dir", Start: StartCommand}); err != nil {
 		t.Fatal(err)
 	}
 	if err := BeforeAgentStart("invented"); err != nil {
@@ -19,10 +19,10 @@ func TestProductHooksRunInOrderAndStopAtTheFirstError(t *testing.T) {
 		t.Fatal("text with nothing registered")
 	}
 	var order []string
-	RegisterBeforeStateInit(func(dir string) error { order = append(order, "first "+dir); return nil })
-	RegisterBeforeStateInit(func(string) error { order = append(order, "second"); return errors.New("refused") })
-	RegisterBeforeStateInit(func(string) error { order = append(order, "third"); return nil })
-	if err := RunBeforeStateInit("dir"); err == nil || err.Error() != "refused" || len(order) != 2 || order[0] != "first dir" {
+	RegisterBeforeStateInit(func(s StateInit) error { order = append(order, "first "+s.Dir+" "+string(s.Start)); return nil })
+	RegisterBeforeStateInit(func(StateInit) error { order = append(order, "second"); return errors.New("refused") })
+	RegisterBeforeStateInit(func(StateInit) error { order = append(order, "third"); return nil })
+	if err := RunBeforeStateInit(StateInit{Dir: "dir", Start: StartCommand}); err == nil || err.Error() != "refused" || len(order) != 2 || order[0] != "first dir command" {
 		t.Fatalf("before state init: %v %v", err, order)
 	}
 	RegisterBeforeAgentStart(func(p string) error {

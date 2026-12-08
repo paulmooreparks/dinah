@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"studio/internal/docservice"
+	"studio/internal/programs"
 )
 
 // runDocumentService is the document service's process: the one program the
@@ -32,7 +33,7 @@ func runDocumentService(args []string) int {
 		return 2
 	}
 	if *dir == "" {
-		if err := initializeStateDirectory(); err != nil {
+		if err := initializeStateDirectory(programs.StartHelper); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 1
 		}

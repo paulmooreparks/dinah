@@ -33,7 +33,7 @@ type stateMigrationPlan struct {
 
 var foundationProfileSelected bool
 
-func initializeStateDirectory() error {
+func initializeStateDirectory(start programs.Start) error {
 	foundationProfileSelected = false
 	target := configOverride
 	if target == "" {
@@ -45,7 +45,7 @@ func initializeStateDirectory() error {
 	}
 	// A product may check something before the state folder is opened
 	// (programs.RegisterBeforeStateInit).
-	if err := programs.RunBeforeStateInit(target); err != nil {
+	if err := programs.RunBeforeStateInit(programs.StateInit{Dir: target, Start: start}); err != nil {
 		return err
 	}
 	if err := foundation.CheckProfile(target); err != nil {

@@ -25,15 +25,15 @@ func TestAProductCanStopStartUpAndSayWhy(t *testing.T) {
 	if err := foundation.InitFresh(context.Background(), configOverride); err != nil {
 		t.Fatal(err)
 	}
-	var seen string
-	programs.RegisterBeforeStateInit(func(dir string) error {
-		seen = dir
+	var seen programs.StateInit
+	programs.RegisterBeforeStateInit(func(s programs.StateInit) error {
+		seen = s
 		return errors.New("an invented runtime is missing")
 	})
 	applicationStateDir = ""
-	err := initializeStateDirectory()
-	if err == nil || err.Error() != "an invented runtime is missing" || seen != configOverride || applicationStateDir != "" {
-		t.Fatalf("start-up went on: %v, hook saw %q, folder %q", err, seen, applicationStateDir)
+	err := initializeStateDirectory(programs.StartWindow)
+	if err == nil || err.Error() != "an invented runtime is missing" || seen.Dir != configOverride || seen.Start != programs.StartWindow || applicationStateDir != "" {
+		t.Fatalf("start-up went on: %v, hook saw %+v, folder %q", err, seen, applicationStateDir)
 	}
 
 	general := startupFailurePage("Invented Could Not Start", err)

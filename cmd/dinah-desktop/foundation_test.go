@@ -13,6 +13,7 @@ import (
 
 	"studio/internal/acp"
 	"studio/internal/foundation"
+	"studio/internal/programs"
 	"studio/internal/sessionhost"
 )
 
@@ -28,7 +29,7 @@ func TestFoundationNormalEntryGuard(t *testing.T) {
 	os.WriteFile(sentinel, []byte("unchanged"), 0600)
 	t.Setenv(product.ShellEntryVar(), filepath.Join(t.TempDir(), "entry.txt"))
 	foundationProfileSelected = true // A previous selection cannot authorize this refusal to log.
-	if err := initializeStateDirectory(); err == nil {
+	if err := initializeStateDirectory(programs.StartWindow); err == nil {
 		t.Fatal("unmarked profile accepted")
 	} else {
 		showStartupFailure(err)
@@ -41,7 +42,7 @@ func TestFoundationNormalEntryGuard(t *testing.T) {
 	if err := foundation.InitFresh(context.Background(), configOverride); err != nil {
 		t.Fatal(err)
 	}
-	if err := initializeStateDirectory(); err != nil {
+	if err := initializeStateDirectory(programs.StartWindow); err != nil {
 		t.Fatal(err)
 	}
 	// A legacy-looking file is never consulted or converted by the fresh entry.
