@@ -2,18 +2,18 @@
   "schema": 1,
   "pudlAttestationRequired": true,
   "pudl": {
-    "version": "0.114.2",
-    "commit": "9488a93dfaf97dfa6c8443bafd28607651ab4aff",
-    "manifestSha256": "5bfbb941cad30f8ab5783edd1afb93be73d92f58f736337844158d1d4250247c",
-    "archiveSha256": "82b57a4bec29c23cd0ffe7d6bfaf95286d91188537368f2353e5d6baa36fdffb",
+    "version": "0.115.0",
+    "commit": "0cc4f1a1141f7f03d03afce1181b50d11de3ec45",
+    "manifestSha256": "5f95fb13f236ddb7035c41ca2f6ad1e75eab3335ec24a8c50b88ee6917f8d4e9",
+    "archiveSha256": "e723cd00bfe9ffd3e0728624d82a434fe6d2896e7dabb9c4761ef394d5496215",
     "attestation": "verified"
   },
   "yavc": {
-    "version": "0.2.130",
-    "pudlVersion": "0.114.0",
-    "digest": "b317c820a48621d73a159fc14b7f3dd7200f91cc1f1bc0bb14b7c7a8b1c6813d",
-    "commit": "be682e006e75604b5c6f6f224e2c20ce131f0fd0",
-    "recordSha256": "7020ff2b63648ad46c58ac19b402f83091ac30e0874678398be75a595b1681ca",
+    "version": "0.2.132",
+    "pudlVersion": "0.115.0",
+    "digest": "9b6e4a312e2f181668b908e3c64ad8f7cfe5712e19c7bac6f27e394e609ea2d3",
+    "commit": "e613796fd100d485a0bb95039f715e158c13bfed",
+    "recordSha256": "3151b8b1dee297c4700737f9f5742e95f036e4ee9c50001ca1fb2aec16aecd37",
     "attestation": "verified"
   }
 }

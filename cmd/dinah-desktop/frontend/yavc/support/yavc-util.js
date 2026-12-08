@@ -174,20 +174,52 @@
     /* Native modal dismissal can restore focus to its opener and thereby
        raise the old application. Preserve an explicit destination selected
        while the modal was open, without overriding subsequent focus moves. */
+    /* Menu commands can load a dialog asynchronously after their row has
+       been removed. Capture the actual invoker at activation, following
+       PUDL's documented data-menu-anchor (including submenu anchors).
+       A later input abandons that invocation; the first modal consumes it. */
+    var menuInvoker=null, inputSerial=0;
+    function menuAnchor(target) {
+        var row=target&&target.closest&&target.closest('button,a[href],[role="menuitem"],[role="menuitemradio"],[role="menuitemcheckbox"]');
+        var panel=row&&row.closest('.menu-panel[popover]'), seen=new Set();
+        while(panel&&!seen.has(panel)){
+            seen.add(panel);
+            var id=panel.getAttribute('data-menu-anchor'), anchor=id&&document.getElementById(id);
+            if(!anchor&&panel.id){
+                var controls=Array.from(document.querySelectorAll('[popovertarget]')).filter(function(control){return control.getAttribute('popovertarget')===panel.id;});
+                if(controls.length===1)anchor=controls[0];
+            }
+            if(!anchor)return null;
+            panel=anchor.closest('.menu-panel[popover]');
+            if(!panel)return anchor;
+        }
+        return null;
+    }
+    function trackInput(event) {
+        if(!event.isTrusted)return;
+        inputSerial++;
+        menuInvoker=null;
+        if(event.type==='click'||event.type==='keydown'&&(event.key==='Enter'||event.key.length===1&&!event.ctrlKey&&!event.metaKey&&!event.altKey))menuInvoker=menuAnchor(event.target);
+    }
+    if(document.addEventListener)['pointerdown','keydown','click'].forEach(function(type){document.addEventListener(type,trackInput,true);});
     function modalFocus(dialog) {
-        var opener=document.activeElement, windows=window.pudlWindows;
+        var opener=menuInvoker||document.activeElement, windows=window.pudlWindows, closedAt=inputSerial, closedFocus=null;
+        menuInvoker=null;
         function top(){return windows?windows.state().top:null;}
         var origin=top();
         return {
             close:function(){
+                closedAt=inputSerial;
                 var destination=top();
                 if(dialog.open)dialog.close();
                 if(windows&&destination&&destination!==origin&&(top()===origin||top()===destination)&&windows.state().open.includes(destination))windows.raise(destination);
+                closedFocus=document.activeElement;
             },
-            restore:function(){
-                if(document.querySelector('dialog[open]')||!opener||!opener.isConnected||!opener.focus)return;
+            restore:function(dismissed){
+                if(closedAt!==inputSerial||!opener||opener===document.body||!opener.isConnected||!opener.focus)return;
+                if(document.querySelector('dialog[open]')&&!(opener.closest&&opener.closest('dialog[open]')))return;
                 var active=document.activeElement;
-                if(active&&active!==document.body&&active!==opener&&!dialog.contains(active))return;
+                if(active&&active!==document.body&&active!==opener&&!dialog.contains(active)&&!(dismissed&&active===closedFocus))return;
                 if(windows&&top()!==origin)return;
                 opener.focus({preventScroll:true});
             }

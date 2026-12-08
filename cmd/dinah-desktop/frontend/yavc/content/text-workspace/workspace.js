@@ -279,7 +279,7 @@
             if (current() === t) { view.dispatch({ effects: effects }); if (!preserveRich && viewMode !== 'text') return setView(viewMode); }
             else t.state = t.state.update({ effects: effects }).state;
         }
-        var wrapComp = null, longLineField = null, wrapQueued = false, langComp = null, lintComp = null, roComp = null, keyComp = null, lspComp = null, lsp = null;
+        var wrapComp = null, longLineField = null, wrapQueued = false, langComp = null, lintComp = null, roComp = null, nameComp = null, keyComp = null, lspComp = null, lsp = null;
         var startFile = fileFrom(opts.state) || (opts.ownsUrl ? fileFrom(location.search) : null);
         var startLine = Number(new URLSearchParams(opts.state || (opts.ownsUrl ? location.search : '')).get('line')) || 1;
 
@@ -478,8 +478,32 @@
         function refreshWrap(){
             if(wrapQueued)return;wrapQueued=true;Promise.resolve().then(function(){wrapQueued=false;if(destroyed||!view)return;view.dispatch({effects:wrapComp.reconfigure(wrapOn&&!longLinesActive()?CM.EditorView.lineWrapping:[])});commandsChanged();});
         }
+        /* The indent a file uses, read when it is opened, so that Tab and Shift+Tab keep the file's own style: a tab when more indented lines start with
+           a tab than with spaces, else the step by which a line most often goes in from the line above it, from 2 to 8 spaces. The most common width of
+           all indented lines would be the second level in a file with nesting, so the step is counted, and a step of one space, as the stars of a
+           block comment make, is not. A file with no such step keeps CodeMirror's default. Only the first 5,000 lines are read. */
+        function indentFrom(raw) {
+            var lines = String(raw || '').split(/\r\n|\r|\n/, 5000), tabs = 0, spaced = 0, steps = {}, previous = 0;
+            lines.forEach(function (line) {
+                if (!line.trim()) { return; }
+                var lead = /^[ \t]*/.exec(line)[0];
+                if (lead[0] === '\t') { tabs++; return; }
+                var width = lead.length;
+                if (width) { spaced++; }
+                if (width - previous >= 2 && width - previous <= 8) { steps[width - previous] = (steps[width - previous] || 0) + 1; }
+                previous = width;
+            });
+            if (tabs && tabs >= spaced) { return CM.indentUnit.of('\t'); }
+            var best = 0; Object.keys(steps).forEach(function (step) { if (!best || steps[step] > steps[best] || steps[step] === steps[best] && +step < +best) { best = step; } });
+            return best ? CM.indentUnit.of(new Array(+best + 1).join(' ')) : [];
+        }
+        function textAttributes(tab) {
+            var textName = nameSetting === false ? 'Document text' : 'Text of ' + tab.name;
+            return CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': textName, spellcheck: 'false' } : { 'aria-label': textName });
+        }
         function extensionsFor(tab,raw) {
             return [
+                    indentFrom(raw),
                     CM.lineNumbers(), CM.highlightActiveLineGutter(), CM.highlightSpecialChars(),
                     sourceHistory.extension(raw), longLineField, CM.drawSelection(), CM.dropCursor(), CM.indentOnInput(),
                     hostSuggestions?hostSuggestions.extension:[],
@@ -491,7 +515,7 @@
                     /* CodeMirror's history keys include Ctrl+U, undo selection,
                        which would answer before the menu's Underline does. */
                     CM.keymap.of([].concat(
-                        [{key:'Mod-z',run:function(v){return sourceHistory.run('undo',v);}},{key:'Mod-y',run:function(v){return sourceHistory.run('redo',v);}},{key:'Mod-Shift-z',run:function(v){return sourceHistory.run('redo',v);}}],CM.closeBracketsKeymap, CM.defaultKeymap, CM.searchKeymap, CM.lintKeymap, [CM.indentWithTab])),
+                        [{key:'Mod-z',run:function(v){return sourceHistory.run('undo',v);}},{key:'Mod-y',run:function(v){return sourceHistory.run('redo',v);}},{key:'Mod-Shift-z',run:function(v){return sourceHistory.run('redo',v);}}],CM.closeBracketsKeymap, CM.defaultKeymap, [{key:'Mod-Alt-g',run:function(){goToLine();return true;}}], CM.searchKeymap.filter(function(k){return k.key!=='Mod-Alt-g';}), CM.lintKeymap, [CM.indentWithTab])),
                     window.yavcMdEditor.codeSearch(CM, keepQuery),
                     makeTheme(CM),
                     wrapComp.of(wrapOn&&!rawLongLine(raw) ? CM.EditorView.lineWrapping : []),
@@ -503,15 +527,16 @@
                     // Each line takes its direction from its own first strong character, so a Hebrew or Arabic line sits at the right (docs: CodeMirror's perLineTextDirection).
                     CM.EditorView.perLineTextDirection.of(true),
                     window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [],
-                    CM.EditorView.contentAttributes.of(spellcheckOff ? { 'aria-label': 'Text of ' + tab.name, spellcheck: 'false' } : { 'aria-label': 'Text of ' + tab.name }),
+                    nameComp.of(textAttributes(tab)),
                     CM.EditorView.updateListener.of(function (u) {
                         if(u.docChanged&&u.startState.field(longLineField)!==u.state.field(longLineField))refreshWrap();
                         if(hostSuggestions&&tabs[active]===tab)hostSuggestions.update(u);
-                        if (u.docChanged && tabs[active] === tab) { markModified(tab); scheduleStyles(); scheduleOutline(); }
+                        if (u.docChanged && tabs[active] === tab) { markModified(tab); scheduleStyles(); scheduleOutline(); refreshGoLine(); }
                         /* In Split, the page follows the text. */
                         if (u.docChanged && tabs[active] === tab && !visual.fromVisual) { textChangedForPage(); }
                         /* The paragraph style shows the line the cursor is on. */
                         if (u.selectionSet || u.docChanged) { showPos(); showCount(); commandsChanged(); }
+                        if (CM.searchPanelOpen(u.state) && !CM.searchPanelOpen(u.startState)) { closeGoLine(false); }
                         /* In Split, the page shows where the text's caret is. */
                         if (u.selectionSet && !u.docChanged && tabs[active] === tab && mirror.text === null) { mirrorToPage(); }
                         if (tabs[active] === tab && (u.selectionSet || u.docChanged ||
@@ -633,6 +658,21 @@
             if (destroyed || current() !== owner) return;
             ++visual.gen;
             viewMode = 'text';
+            showTextPanes();
+        }
+        /* The text's panes as setView('text') shows them, without its question of the reader's place. Leaving a tab that had another view must
+           put these back, since a tab whose own view is Text asks for no setView, and the page's classes would otherwise keep the text's surface
+           hidden (the editor drawn as nothing after a switch from a Visual tab to a Text tab, 2026-12-08). */
+        function showTextPanes() {
+            root.classList.remove('ed-previewing', 'ed-visual-only', 'ed-document');
+            if (previewPages) { previewPages.destroy(); previewPages = null; }
+            clearPages();
+            root.classList.toggle('ed-reading', readsAsPreview());
+            showFormat('text');
+            el.pageBox.hidden = true;
+            closePageFind(false);
+            el.page.replaceChildren();
+            commandsChanged();
         }
 
         var activationQueue = Promise.resolve();
@@ -643,6 +683,7 @@
         }
         async function activateNow(i) {
             var prev = current(), switching = i !== active;
+            if (switching) { closeGoLine(false); }
             /* Each tab keeps its own view. The page belongs to the file it
                was made for, so the one coming to the front makes its own. */
             if (switching && viewMode !== 'text') { await leaveDocument(); if (destroyed) return; }
@@ -679,10 +720,11 @@
            another name, closed, or no longer in front. */
         var tabWarned = false;
         function staleReason(t) {
-            var keep = ' Use Save As to keep your text under another name.';
-            if (t.conflict === 'unavailable') return t.name + ' could not be read, so Save is unavailable until it can be.' + keep;
-            if (t.conflict === 'unknown') return 'This draft of ' + t.name + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
-            return t.name + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
+            var name = shownName(t, false), subject = name || 'This document';
+            var keep = fileCommandsOff ? '' : ' Use Save As to keep your text under another name.';
+            if (t.conflict === 'unavailable') return subject + ' could not be read, so Save is unavailable until it can be.' + keep;
+            if (t.conflict === 'unknown') return (name ? 'This draft of ' + name : 'This document') + ' was kept without a record of the file it came from, so Save is unavailable.' + keep;
+            return subject + ' was changed elsewhere after you edited it, so Save is unavailable.' + keep;
         }
         function tabWarning(t) {
             var text = t && resources && t.conflict ? staleReason(t) : t && t.external ? 'This file was changed somewhere else since you opened it.' : '';
@@ -794,13 +836,16 @@
             await addTab({ path: null, name: 'untitled-' + untitled, lang: 'text', readOnly: false }, '');
         }
 
-        async function closeTab(i) {
+        /* signal, when given, is an action's: when it is aborted, as when the action runs out of time, the question is answered Cancel, so the
+           document stays open and no answer can close it after the action has said it failed. */
+        async function closeTab(i, signal) {
             var t = tabs[i];
             if (!t) { return; }
             if (dirtyTab(t)) {
                 if (active !== i) { await activate(i); }
-                var choice = await window.yavcDialog.askSave(t.name);
-                if (choice == null) { return; }
+                if (signal && signal.aborted) { return; }
+                var choice = await window.yavcDialog.askSave(t.name, { signal: signal });
+                if (choice == null || signal && signal.aborted) { return; }
                 if (choice === 'save' && (!(await save()) || dirtyTab(t))) { return; }
             }
             /* The editor's text belongs to the tab in front. Closing another
@@ -874,7 +919,7 @@
             if (resources) {
                 var accepted;
                 if (t.path === path && t.resource) {var currentFormat=sourceFormat(t);if(currentFormat.encoding!==format.encoding||currentFormat.bom!==format.bom)throw new Error('The source encoding changed before this queued save. Save again.');accepted = await resources.write(t.resource, text);}
-                else if (t.path === path && !t.fresh) throw new Error('The recovered draft has no matching revision. Use Save As to preserve a copy.');
+                else if (t.path === path && !t.fresh) throw new Error('The recovered draft has no matching revision.' + (fileCommandsOff ? '' : ' Use Save As to preserve a copy.'));
                 else accepted = await resources.create(path, text,format);
                 return acceptResource(t, accepted, text, ticket);
             }
@@ -923,11 +968,11 @@
             if(current()===t)window.yavcMdEditor.refreshReferences(root,picturesHost());
             t.readOnly = !resources.canWrite(accepted); t.saveFailed = !!syncError; t.fresh = false; t.external = false;
             t.modified = !!syncError || sourceModified(t) || ticket !== t.saveTicket;
-            var effects = [langComp.reconfigure(langExtension(t.lang)), lintComp.reconfigure(lintExtension(t))];
+            var effects = [langComp.reconfigure(langExtension(t.lang)), lintComp.reconfigure(lintExtension(t)), nameComp.reconfigure(textAttributes(t))];
             if (current() === t) view.dispatch({ effects: effects }); else t.state = t.state.update({ effects: effects }).state;
             await refreshAccess(t, !!syncError); if (destroyed || !tabs.includes(t)) return false;
             renderTabs(); announce(); keep();
-            if (current() === t) say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + t.name + (t.modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
+            if (current() === t) say(syncError ? 'The submitted source was saved, but the newer rich draft could not synchronize. Copy it before leaving. ' + syncError.message : 'Saved ' + (shownName(t, false) || 'this document') + (t.modified ? '; newer edits are still unsaved.' : '.'), !!syncError);
             return true;
         }
         async function copyResource(t,requestedFormat) {
@@ -1852,6 +1897,7 @@
             var t = current();
             mode = resolvedView(t, mode);
             viewMode = mode;
+            if (mode !== 'text' && mode !== 'split') { closeGoLine(false); }
             if (t) t.view = mode;
             commandsChanged();
             root.classList.toggle('ed-previewing', mode !== 'text');
@@ -2280,6 +2326,7 @@
         }
         if (readMode) { root.addEventListener('keydown', onReadKey); root.addEventListener('click', onReadLink); }
         function openFind() {
+            closeGoLine(false);
             if (readMode) { openReadFind(); return; }
             if (formatsThePage() && pageActive()) { openPageFind(); return; }
             if (!view) { return; }
@@ -2853,14 +2900,72 @@
             'key-bindings': editKeys
         };
 
+        var goLineBar = null;
+        function closeGoLine(back) {
+            if (goLineBar) { goLineBar.hidden = true; }
+            if (back && view) { view.focus(); }
+        }
+        function refreshGoLine() {
+            if (!goLineBar || goLineBar.hidden || !view) { return; }
+            goLineBar.querySelector('[data-go-line="range"]').textContent = 'of ' + view.state.doc.lines;
+            var notice = goLineBar.querySelector('[data-go-line="error"]');
+            if (!notice.hidden) { notice.querySelector('.notice-body').textContent = 'Enter a line number from 1 to ' + view.state.doc.lines + '.'; }
+        }
+        function showGoLine() {
+            if (!view) { return; }
+            CM.closeSearchPanel(view);
+            if (!goLineBar) {
+                var id = 'go-line-' + n;
+                goLineBar = document.createElement('div');
+                goLineBar.className = 'ed-find ed-go-line';
+                goLineBar.setAttribute('role', 'region');
+                goLineBar.setAttribute('aria-label', 'Go to Line');
+                goLineBar.innerHTML = '<form class="ed-go-line-row" novalidate>' +
+                    '<label for="' + id + '">Line</label><span class="number-field"><input type="number" step="any" class="form-input" id="' + id + '" aria-describedby="' + id + '-range ' + id + '-error"></span>' +
+                    '<span class="ed-go-line-range" data-go-line="range" id="' + id + '-range"></span>' +
+                    '<button type="submit" class="btn btn-sm">Go</button><button type="button" class="icon-btn ed-find-close" data-go-line="close" aria-label="Close Go to Line" title="Close (Escape)">' + window.yavcUtil.glyph('close') + '</button></form>' +
+                    '<div class="notice danger" data-go-line="error" role="alert" id="' + id + '-error" hidden><div class="notice-content"><p class="notice-body"></p></div></div>';
+                el.surface.prepend(goLineBar);
+                if (window.pudlFields) { window.pudlFields.enhance(goLineBar); }
+                var number = goLineBar.querySelector('input[type="number"]'), notice = goLineBar.querySelector('[data-go-line="error"]');
+                /* pudl-fields.js documents the replacement text field and its aria-invalid state on a refused entry. */
+                function field() { return goLineBar.querySelector('input[type="text"]') || number; }
+                function problem(on) {
+                    notice.hidden = !on;
+                    if (on) { number.setAttribute('aria-invalid', 'true'); refreshGoLine(); }
+                    else { number.removeAttribute('aria-invalid'); notice.querySelector('.notice-body').textContent = ''; }
+                }
+                goLineBar.addEventListener('input', function (e) { if (e.target === number || e.target === field()) { problem(false); } });
+                goLineBar.querySelector('form').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    var line = Number(number.value), invalid = field() !== number && field().getAttribute('aria-invalid') === 'true';
+                    if (invalid || !Number.isInteger(line) || line < 1 || line > view.state.doc.lines) { problem(true); field().focus(); return; }
+                    view.dispatch({ selection: { anchor: view.state.doc.line(line).from }, scrollIntoView: true });
+                    closeGoLine(true);
+                });
+                goLineBar.querySelector('[data-go-line="close"]').addEventListener('click', function () { closeGoLine(true); });
+                goLineBar.addEventListener('keydown', function (e) {
+                    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closeGoLine(true); }
+                });
+            }
+            var input = goLineBar.querySelector('input[type="number"]');
+            input.removeAttribute('aria-invalid');
+            var error = goLineBar.querySelector('[data-go-line="error"]');
+            error.hidden = true; error.querySelector('.notice-body').textContent = '';
+            input.value = String(view.state.doc.lineAt(view.state.selection.main.head).number);
+            if (window.pudlFields) { window.pudlFields.refresh(input); }
+            goLineBar.hidden = false;
+            refreshGoLine();
+            var visible = goLineBar.querySelector('input[type="text"]') || input;
+            visible.focus(); if (visible.type === 'text') { visible.select(); }
+        }
         async function goToLine() {
             var tab = current();
             if (pageActive()) { await visual.api.sync(); }
             if (destroyed || current() !== tab) { return; }
             if (viewMode !== 'text' && viewMode !== 'split') { await setView('split'); }
             if (destroyed || current() !== tab) { return; }
-            var binding = CM.searchKeymap.find(function (key) { return key.key === 'Mod-Alt-g'; });
-            if (binding) { binding.run(view); }
+            showGoLine();
         }
 
         /* The bindings in force: the Editor's own, with the settings file's
@@ -3025,7 +3130,7 @@
                 }),
                 cmd('save', 'Save', 'yavc-save', function () { return saveCommand(); }, { label: function () { var s = ready && hostCommands.standIn(); return s ? s.label : 'Save'; }, glyph: function () { var s = ready && hostCommands.standIn(); return s && s.glyph || 'yavc-save'; },
                     disabled: function () { var s = ready && hostCommands.standIn(); if (s) return s.disabled; var t = current(); return !ready || !t || t.readOnly || !resources || !t.path && !resources.canSaveAs() || t.fresh && !resources.canCreate() || !!(t.path && !t.resource && !t.fresh); },
-                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : 'This host cannot save this draft safely, or its recovered revision no longer matches. Use a supported Save As or download the source.'; } }),
+                    reason: function () { var s = ready && hostCommands.standIn(); return s ? s.reason : 'This host cannot save this draft safely, or its recovered revision no longer matches.' + (fileCommandsOff ? '' : ' Use a supported Save As or download the source.'); } }),
                 cmd('save-as', 'Save As…', 'yavc-save-as', function () { return saveAs(); }, { label: function () { var t = current(); return t && t.readOnly ? 'Save a Copy…' : 'Save As…'; }, disabled: function () { return !ready || !current() || !!(resources && !resources.canSaveAs()); } }),
                 cmd('save-encoded-copy','Save Encoded Copy…','yavc-save-as',encodedCopy,{disabled:function(){return !ready||!current()||!resources||!resources.canSaveAs();}}),
                 cmd('import-docx','Import Word…','upload',function(){return importWord().catch(function(err){if(!destroyed&&!(err&&err.name==='AbortError'))say('The Word document could not be imported: '+((err&&err.message)||err),true);return false;});},{hidden:function(){return !isDocs;},disabled:function(){return !ready;}}),
@@ -3075,6 +3180,16 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                         checked: function () { return blockStyle() === s[0]; }, hidden: unformatted, disabled: noEdit,
                         run: function () { applyFormat(s[0]); } };
                 }) });
+            if (isDocs) {
+                function directionState() { return formatsThePage() && visual.api && visual.api.directionState ? visual.api.directionState() : null; }
+                function noDirection() { return noEdit() || !directionState(); }
+                var directions = [['auto', 'Automatic'], ['ltr', 'Left to Right'], ['rtl', 'Right to Left']];
+                table.push({ id: 'paragraph-direction', label: 'Paragraph Direction', hidden: unformatted, disabled: noDirection,
+                    reason: 'Place the caret in a paragraph or select paragraphs in the page view.',
+                    items: directions.map(function (choice) { return { id: 'paragraph-direction-' + choice[0], label: choice[1], choice: 'paragraph-direction', value: choice[0],
+                        checked: function () { var state = directionState(); return !!state && state.value === choice[0]; }, disabled: noDirection,
+                        run: function () { if (!noDirection()) return visual.api.run('paragraph-direction', choice[0]); } }; }) });
+            }
             if (window.yavcMdEditor) {
                 table.push(window.yavcMdEditor.tableCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
                 table.push(window.yavcMdEditor.boxCommand(editCtx(), { hidden: unformatted, disabled: noEdit }));
@@ -3213,7 +3328,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
 
         var LAYOUT = ['toggle-files', 'toggle-outline', 'hide-navigation', 'toggle-wrap', '-'].concat(SEVERAL_VIEWS ? MARKDOWN_VIEWS.map(function (v) { return 'view-' + v[0]; }).concat(['document-zoom', 'md-default', '-']) : [], ['source', 'preview']);
         /* Where the menus are drawn is the host's menu bar, by menus(), or Docs' own area, by ownMenuTitles(). */
-        function menus() { return ownMenus || readMode ? { titles: [], into: {} } : menuDefinition(); }
+        function menus() { return readMode ? { none: true } : ownMenus ? { titles: [], into: {} } : menuDefinition(); }
         function ownMenuTitles() {
             var def = menuDefinition(true), titles = def.titles.map(function (t) { return { id: t.id || 'docs', label: t.label, glyph: t.glyph, items: t.items }; });
             if (def.into.view && def.into.view.length) { titles.push({ id: 'view', label: 'View', glyph: 'panel', items: def.into.view }); }
@@ -3227,7 +3342,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 { id: 'insert', label: 'Insert', glyph: 'plus', items: ['link', 'insert', 'table', 'box', 'footnote', '-', 'insert-timestamp', 'insert-date', 'stamp-modified'] }
             ];
             /* Format, where there is formatting to do. */
-            if (formatOffered) { titles.push({ id: 'format', label: 'Format', glyph: 'paragraph', items: ['style', '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
+            if (formatOffered) { titles.push({ id: 'format', label: 'Format', glyph: 'paragraph', items: ['style', ...(isDocs ? ['paragraph-direction'] : []), '-', 'bold', 'italic', 'underline', 'strike', 'code', '-', 'highlight', 'superscript', 'subscript', '-', 'color', 'class', '-', 'bullets', 'numbers', 'quote', 'table', '-', 'edit-diagram', '-', 'document-layout','page-setup', 'document-theme', 'typography', 'header-footer', '-', 'stylesheet', 'shared-stylesheet', 'custom-shortcodes'] }); }
             if(current()&&(current().lang==='markdown'||hostSuggestions))titles.push({id:'review',label:'Review',glyph:'comments',items:['suggestion-previous','suggestion-next','-','review-changes','-','review-addition','review-deletion','review-replacement','review-comment','review-highlight','-','review-accept-all','review-reject-all']});
             /* The host's commands sit in File after the command each names,
                or after Save As. One for Review goes after the command it
@@ -3310,7 +3425,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
             loadKit().then(function () { FORMATS = window.yavcMdEditor.FORMATS; STYLES = window.yavcMdEditor.STYLES; INSERTS = window.yavcMdEditor.INSERTS; SHORTCODES = window.yavcMdEditor.SHORTCODES; commandsChanged(); });
             setupExplorer();
             setupExplorerSplit();
-            wrapComp = new CM.Compartment(); langComp = new CM.Compartment(); lintComp = new CM.Compartment(); roComp = new CM.Compartment();
+            wrapComp = new CM.Compartment(); langComp = new CM.Compartment(); lintComp = new CM.Compartment(); roComp = new CM.Compartment(); nameComp = new CM.Compartment();
             longLineField=CM.StateField.define({create:function(state){return docLongLine(state.doc);},update:function(value,tr){
                 if(!tr.docChanged)return value;var found=false;tr.changes.iterChangedRanges(function(a,b,from,to){for(var at=from;at<=to;){var line=tr.newDoc.lineAt(at);if(line.length>WRAP_LINE_LIMIT){found=true;break;}if(line.to>=to)break;at=line.to+1;}});return found||value&&docLongLine(tr.newDoc);
             }});
@@ -3483,6 +3598,8 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                    or the person's next Save would overwrite it unasked
                    (security review, 2026-11-03). */
                 if (input.path && F && F.resolve(F.home(), String(input.path))) { throw new Error('there is already a file at ' + input.path + '; open it, or give the new document another name'); }
+                /* A document whose folder is not there could never be saved, so it is refused now and not at its first Save. */
+                if (input.path && F) { var folder = F.splitPath(String(input.path)).dir, parent = F.resolve(F.home(), folder); if (!parent || !parent.children) { throw new Error('the folder ' + folder + ' does not exist; make it first, or give the new document a path in a folder that does'); } }
                 if (input.path) requireNative(input.path);
                 var routed = await routeDocument('new', input); if (routed) return routed.result;
                 if (input.path) { await newNamed(String(input.path)); } else { await newTab(); }
@@ -3520,7 +3637,10 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var i = docNo(input.index), text = docText(i), n = 0;
                 var flags = (input.all !== false ? 'g' : '') + (input.ignoreCase ? 'i' : '');
                 var re = new RegExp(input.regex ? input.find : String(input.find).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), flags);
-                var out = text.replace(re, function () { n++; return input.regex ? String(input.replace).replace(/\$(\d)/g, function (m, d) { return arguments.length > 3 ? (arguments[d] || '') : m; }) : input.replace; });
+                /* A regular expression's replacement is the browser's own, so $1, $& and $<name> mean what they mean in the find bar (replacementFor); plain
+                   text is put in as it is. The count is of the matches the replacement changes. */
+                n = re.global ? (text.match(re) || []).length : (re.test(text) ? 1 : 0);
+                var out = text.replace(re, input.regex ? String(input.replace) : function () { return input.replace; });
                 if (n) { await setDocText(i, out); }
                 return { output: { replaced: n } };
             },
@@ -3528,7 +3648,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var i = docNo(input.index);
                 if (i !== active) { await activate(i); }
                 var t = tabs[i];
-                if (t.readOnly) { throw new Error('The document is read-only. Use Save As to create an editable copy.'); }
+                if (t.readOnly) { throw new Error('The document is read-only.' + (fileCommandsOff ? '' : ' Use Save As to create an editable copy.')); }
                 var path = input.path ? String(input.path) : t.path;
                 if (!path) { throw new Error('the document has no file yet; give a path such as ~/notes/a.md'); }
                 await writeTo(t, path, true);
@@ -3536,7 +3656,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 if (savedIndex < 0) { throw new Error('The document closed while its save was running.'); }
                 return { output: docView(savedIndex, false) };
             },
-            'close@1': async function (input) { var i = docNo(input.index); var before = tabs.length; await closeTab(i); return { output: { closed: tabs.length < before, open: tabs.length } }; },
+            'close@1': async function (input, context) { var i = docNo(input.index); var before = tabs.length; await closeTab(i, context && context.signal); return { output: { closed: tabs.length < before, open: tabs.length } }; },
             'view@1': async function (input) { docNo(); if(!supportsView(current(),input.mode))throw new Error(isDocs?'This view is unavailable in Docs.':'The Editor shows a document as its text. Open it with yavc.docs/open-file@1 to see it as a page.'); await setView(input.mode); return { output: { mode: viewMode } }; },
             'go-to@1': async function (input) {
                 docNo();
@@ -3550,6 +3670,26 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         if (!isDocs) ['new-template@1','page-setup@1','header-footer@1','export@1','document-zoom@1','table@1'].forEach(function (id) {if(liveActions[id])liveActions[id]=async function () {throw new Error('This document action moved to yavc.docs/'+id+'. Open the saved document in Docs.');};});
         /* A place in the document, and printing, which a host asks for with an action since its own command may be gone (docs/editing-settings-contract.md). */
         if (isDocs) {
+            liveActions['saved@1'] = async function (input) {
+                docNo(); var t = current(), previous = t.resource;
+                if (!saveByHost || !resources) throw new Error('This action requires a resource host that saves the document itself.');
+                if (t.readOnly) throw new Error('The document is read-only.');
+                if (t.path !== input.resource) throw new Error('The saved resource is not the open document.');
+                if (input.text.length > window.yavcContentResources.maxText) throw new Error('The saved text exceeds the recovery limit.');
+                if (t.savePending) throw new Error('A document save is already in progress.');
+                // Read the host's acknowledged revision through the resource client. A caller cannot issue a writable resource snapshot.
+                var accepted = await resources.read(input.resource);
+                if (accepted.revision !== input.revision || accepted.text !== input.text) throw new Error('The host has not acknowledged this saved revision and text.');
+                if (!resources.canWrite(accepted)) throw new Error('The document is read-only.');
+                if (destroyed || current() !== t || t.resource !== previous || t.path !== input.resource) throw new Error('The open document or its saved revision changed.');
+                if (pageActive()) await visual.api.sync();
+                if (destroyed || current() !== t || t.resource !== previous || t.path !== input.resource || t.readOnly || t.savePending) throw new Error('The open document or its saved revision changed.');
+                t.resource = accepted; t.baseline = null; t.conflict = null; t.external = false; t.fresh = false; t.saveFailed = false;
+                t.format = sourceFormat(t); t.savedRaw = input.text; t.saved = normalizedSource(input.text);
+                t.modified = sourceModified(t);
+                tabWarning(t); renderTabs(); // renderTabs calls keep, which notifies the snapshot service.
+                return { output: { modified: t.modified } };
+            };
             liveActions['position@1'] = async function () { docNo(); return { output: { position: positionNow(), placeUsed: placeUsed } }; };
             /* Resolves when the workspace has no work put off (docs/settled-signal.md). It changes nothing, so a read-only instance has it too. */
             liveActions['settled@1'] = async function () { await settled(); return { output: {} }; };
@@ -3557,14 +3697,14 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
         }
         /* A read-only instance has no action that changes the text, the file or the view, and a host that took the file commands away has none that does their work. */
         if (readMode) {
-            ['theme@1', 'new-template@1', 'header-footer@1', 'typography@1', 'page-setup@1', 'document-zoom@1', 'review-resolve@1', 'review-propose@1', 'move-section@1', 'table@1', 'format@1', 'define@1', 'open-file@1', 'new@1', 'set-text@1', 'insert@1', 'replace@1', 'save@1', 'close@1', 'view@1'].forEach(function (id) {
+            ['theme@1', 'new-template@1', 'header-footer@1', 'typography@1', 'page-setup@1', 'document-zoom@1', 'review-resolve@1', 'review-propose@1', 'move-section@1', 'table@1', 'format@1', 'define@1', 'open-file@1', 'new@1', 'set-text@1', 'insert@1', 'replace@1', 'save@1', 'saved@1', 'close@1', 'view@1'].forEach(function (id) {
                 if (liveActions[id]) { liveActions[id] = async function () { throw new Error('This Docs is a read-only instance, so it cannot ' + (id === 'view@1' ? 'change its view' : 'do that') + '.'); }; }
             });
         }
         if (fileCommandsOff) {
             ['new@1', 'new-template@1', 'open-file@1'].forEach(function (id) { if (liveActions[id]) { liveActions[id] = async function () { throw new Error('The host has taken the file commands away from this Docs.'); }; } });
         }
-        Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input) {await boot;if(destroyed || startupFailed || !view)throw new Error('This workspace is no longer available.');return handler(input);};});
+        Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input, context) {await boot;if(destroyed || startupFailed || !view)throw new Error('This workspace is no longer available.');return handler(input, context);};});
         if (documentWindows) unbindDocuments = documentWindows.bind(root, {
             application: app, resource: function () {return current() && current().path;},
             accept: async function (request) { receivingDocument = true; try {
@@ -3659,6 +3799,7 @@ cmd('edit-diagram', 'Edit Diagram', 'new-window', function () { return openDiagr
                 var finalSync = Promise.resolve().then(function () { if (visual.api) { return visual.api.sync(); } });
                 outlineRevision++; clearTimeout(outlineTimer);
                 window.removeEventListener('popstate', locationChanged);
+                if (window.pudlToolbar && window.pudlToolbar.disconnect) { window.pudlToolbar.disconnect(root); }
                 if (commonToolbar) { commonToolbar.destroy(); }
                 tooltipObservers.forEach(function (o) { o.disconnect(); });
                 if (ownBar) { document.removeEventListener('pudl:commands-change', drawOwnMenus); ownBar.remove(); ownBar = null; }

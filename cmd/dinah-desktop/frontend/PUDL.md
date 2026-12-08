@@ -1,7 +1,7 @@
 # PUDL Distribution
 
 <!-- upstream-adoption:start -->
-The current PUDL release is [0.114.2](https://github.com/paulmooreparks/pudl/releases/tag/v0.114.2), source commit `9488a93dfaf97dfa6c8443bafd28607651ab4aff`.
+The current PUDL release is [0.115.0](https://github.com/paulmooreparks/pudl/releases/tag/v0.115.0), source commit `0cc4f1a1141f7f03d03afce1181b50d11de3ec45`.
 
 The downloaded release assets and all shipped payload files were verified before this adoption. GitHub attestation: verified.
 

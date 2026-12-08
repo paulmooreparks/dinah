@@ -190,6 +190,7 @@
             link.page.node.addAnnot(pdf.context.register(pdf.context.obj(annotation)));
         });
         pdf.setTitle(model.properties.title || ''); pdf.setAuthor(model.properties.author || ''); pdf.setSubject(model.properties.subject || '');
+        if (model.date) { pdf.setCreationDate(model.date); pdf.setModificationDate(model.date); }
         return new Blob([await pdf.save()], { type: 'application/pdf' });
     }
     window.yavcFootnotePDF = Object.freeze({ write: write });

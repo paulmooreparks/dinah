@@ -117,7 +117,7 @@
             function family(value) { return value.split(',')[0].trim().replace(/^["']|["']$/g, ''); }
             defaults = { font: family(css.fontFamily), 'heading-font': family(heading.fontFamily), size: parseFloat(css.fontSize) * .75, spacing: parseFloat(css.lineHeight) / parseFloat(css.fontSize) || 1.5, 'paragraph-spacing': parseFloat(paragraph.marginBottom) * .75 || 0 };
             api.body.querySelectorAll('input,select,button').forEach(function (node) { node.disabled = false; });
-            KEYS.forEach(paint); ready = true; api.body.removeAttribute('aria-busy');
+            KEYS.forEach(paint); ready = true; api.body.removeAttribute('aria-busy'); if (api.focusReady) api.focusReady();
             try { S.typography(props); } catch (err) { failure(err); }
             await draw();
         }

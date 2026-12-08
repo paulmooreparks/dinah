@@ -1,9 +1,9 @@
 # Editor, Docs, Diagrams and Slides from yavc.app
 
 <!-- upstream-adoption:start -->
-The current portable applet release is v0.2.130, with manifest digest `b317c820a48621d73a159fc14b7f3dd7200f91cc1f1bc0bb14b7c7a8b1c6813d`.
+The current portable applet release is v0.2.132, with manifest digest `9b6e4a312e2f181668b908e3c64ad8f7cfe5712e19c7bac6f27e394e609ea2d3`.
 
-The host supplies PUDL 0.114.2; the applet release was built against PUDL 0.114.0. Equal versions require identical distribution bytes. A patch difference requires the same major and minor versions.
+The host supplies PUDL 0.115.0; the applet release was built against PUDL 0.115.0. Equal versions require identical distribution bytes. A patch difference requires the same major and minor versions.
 
 See `frontend/YAVC.md`, `frontend/PUDL.md` and `frontend/upstream-releases.json` under `cmd/dinah-desktop` for the release records.
 <!-- upstream-adoption:end -->

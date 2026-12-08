@@ -1020,6 +1020,54 @@
       "replay": "once"
     },
     {
+      "ref": "yavc.docs/saved@1",
+      "title": "Acknowledge a Host Save",
+      "description": "Record the saved revision and text of the current resource after a host-owned save. Newer edits stay unsaved. Does not write the file.",
+      "live": true,
+      "inputSchema": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "resource",
+          "revision",
+          "text"
+        ],
+        "properties": {
+          "resource": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "revision": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 4096
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 10485760
+          }
+        }
+      },
+      "outputSchema": {
+        "type": "object",
+        "required": [
+          "modified"
+        ],
+        "properties": {
+          "modified": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "capabilities": [
+        "files.read"
+      ],
+      "changes": "document",
+      "replay": "once"
+    },
+    {
       "ref": "yavc.docs/close@1",
       "title": "Close a Document",
       "description": "Close a document, or the current one. One with unsaved changes asks the person first.",

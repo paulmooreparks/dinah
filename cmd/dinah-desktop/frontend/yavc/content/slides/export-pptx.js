@@ -164,6 +164,7 @@
         return { w: iw * k, h: ih * k };
     }
 
+    function tableCount(items) { return items.reduce(function (count, item) { return count + (item.kind === 'table' ? 1 : item.kind === 'columns' ? item.columns.reduce(function (sum, col) { return sum + tableCount(col); }, 0) : 0); }, 0); }
     async function build(ctx) {
         await ctx.loadScript(ctx.here + 'vendor/pptxgenjs-4.0.1/pptxgen.bundle.js' + ctx.stamp);
         var PptxGenJS = window.PptxGenJS;
@@ -214,6 +215,9 @@
             items.forEach(function (it) { if (!heading && it.kind === 'heading') { heading = it; } else { rest.push(it); } });
             var twoCols = layout === 'two-column' || rest.some(function (it) { return it.kind === 'columns'; });
             var master = layout === 'title' ? 'TITLE' : layout === 'section' ? 'SECTION' : layout === 'quote' ? 'QUOTE' : twoCols ? 'TWO' : layout === 'blank' && !heading ? 'BLANK' : 'CONTENT';
+            var expectedTables = tableCount(items), writtenTables = 0;
+            var tableProblem = 'Slide ' + (i + 1) + ': the ' + layout + ' layout cannot write every table in PowerPoint.';
+            if (expectedTables && (master === 'TITLE' || master === 'SECTION' || master === 'QUOTE')) { throw new Error(tableProblem); }
             var slide = pptx.addSlide({ masterName: master });
             var bg = colourOf(st.background);
             if (bg) { slide.background = { color: bg }; }
@@ -247,11 +251,13 @@
                 var colsItem = rest.find(function (it) { return it.kind === 'columns'; });
                 var cols = colsItem ? colsItem.columns : [rest, []];
                 var cw = (W - 1.4) / 2;
-                await placeItems(slide, pptx, cols[0] || [], { x: 0.5, y: areaY, w: cw, h: areaH, placeholder: 'left' }, theme, slideInk, 18);
-                await placeItems(slide, pptx, cols[1] || [], { x: 0.5 + cw + 0.4, y: areaY, w: cw, h: areaH, placeholder: 'right' }, theme, slideInk, 18);
+                writtenTables += await placeItems(slide, pptx, cols[0] || [], { x: 0.5, y: areaY, w: cw, h: areaH, placeholder: 'left' }, theme, slideInk, 18);
+                writtenTables += await placeItems(slide, pptx, cols[1] || [], { x: 0.5 + cw + 0.4, y: areaY, w: cw, h: areaH, placeholder: 'right' }, theme, slideInk, 18);
+                if (writtenTables !== expectedTables) { throw new Error(tableProblem); }
                 continue;
             }
-            await placeItems(slide, pptx, rest, { x: 0.5, y: areaY, w: W - 1, h: areaH, placeholder: master === 'CONTENT' ? 'body' : null }, theme, slideInk, layout === 'image' ? 16 : 20);
+            writtenTables += await placeItems(slide, pptx, rest, { x: 0.5, y: areaY, w: W - 1, h: areaH, placeholder: master === 'CONTENT' ? 'body' : null }, theme, slideInk, layout === 'image' ? 16 : 20);
+            if (writtenTables !== expectedTables) { throw new Error(tableProblem); }
         }
         return pptx.write({ outputType: 'blob' });
     }
@@ -265,8 +271,12 @@
             else { text.push(it); }
         });
         var y = box.y, h = box.h;
-        var picH = pics.length ? (text.length ? h * 0.55 : h) : 0;
-        var textH = h - picH - (tables.length ? Math.min(h * 0.4, 0.35 * (tables[0].rows.length + 1)) : 0);
+        var picH = pics.length ? (text.length || tables.length > 1 ? h * 0.55 : h) : 0;
+        var tableGap = 0.15;
+        var tableHeights = tables.map(function (t) { var wanted = 0.35 * (t.rows.length + 1); return tables.length > 1 ? wanted : Math.min(h * 0.4, wanted); });
+        var tableH = tableHeights.reduce(function (sum, th) { return sum + th; }, 0) + Math.max(0, tables.length - 1) * tableGap;
+        if (tables.length > 1 && (tableH + picH > h || (text.length && h - picH - tableH <= 0.3))) { return 0; }
+        var textH = h - picH - tableH;
         if (text.length && textH > 0.3) {
             var runs = [];
             text.forEach(function (it, k) {
@@ -288,22 +298,25 @@
             }
             y += textH;
         }
-        if (tables.length) {
-            var t = tables[0], th = Math.min(h * 0.4, 0.35 * (t.rows.length + 1));
+        tables.forEach(function (t, index) {
+            var th = tableHeights[index];
             slide.addTable(t.rows.map(function (row) { return row.map(function (cell) { return { text: cell.text, options: { bold: !!cell.bold, color: ink, fontFace: FONT, fontSize: Math.max(10, size - 6) } }; }); }),
                 { x: box.x, y: y, w: box.w, h: th, border: { type: 'solid', color: theme.muted, pt: 0.5 }, fill: { color: theme.code }, autoPage: false });
-            y += th;
-        }
+            y += th + (index < tables.length - 1 ? tableGap : 0);
+        });
         if (pics.length) {
             var each = picH / pics.length;
             for (var p = 0; p < pics.length; p++) {
                 var pic = pics[p], img = await imageData(pic.src);
                 if (!img) { slide.addText([{ text: pic.alt || pic.src }], { x: box.x, y: y, w: box.w, h: each, fontSize: 14, italic: true, color: theme.muted, fontFace: FONT, align: 'center', valign: 'middle' }); y += each; continue; }
-                var f = fit(img.w || 4, img.h || 3, box.w, each - 0.1);
-                slide.addImage({ data: img.data, x: box.x + (box.w - f.w) / 2, y: y + 0.05, w: f.w, h: f.h });
+                /* The picture keeps what it shows as its description, and its caption as a line of text under it, as the slide and the PDF show it. */
+                var capH = pic.caption ? Math.min(0.45, Math.max(0.25, each * 0.2)) : 0, f = fit(img.w || 4, img.h || 3, box.w, each - 0.1 - capH);
+                slide.addImage({ data: img.data, x: box.x + (box.w - f.w) / 2, y: y + 0.05, w: f.w, h: f.h, altText: pic.alt || pic.caption || '' });
+                if (pic.caption) { slide.addText([{ text: pic.caption }], { x: box.x, y: y + 0.05 + f.h, w: box.w, h: capH, fontSize: Math.max(10, size - 8), italic: true, color: theme.muted, fontFace: FONT, align: 'center', valign: 'top' }); }
                 y += each;
             }
         }
+        return tables.length;
     }
 
     window.yavcSlidesPptx = Object.freeze({ build: build, itemsOf: itemsOf });

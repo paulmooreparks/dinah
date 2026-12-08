@@ -429,6 +429,10 @@
                 /* A picture pressed on the canvas opens the picture dialog. */
                 editBlock: function (src) { return window.yavcMdEditor ? window.yavcMdEditor.editBlock(src, picturesHost()) : undefined; },
                 markdownOf: function (doc) { return engine().then(function (m) { return m.markdown(doc); }); },
+                /* The same conversion without waiting, as Docs gives its page (workspace.js), for the page's flush. Without it a flush with edits not yet
+                   copied to the text failed, so a form the kit opens, which flushes first, refused to open after typing on the canvas. The page view is
+                   made only after the engine has loaded (pageView), so ENGINE is there. */
+                markdownNow: function (doc) { if (!ENGINE) { throw new Error('The Markdown engine has not loaded.'); } return ENGINE.markdown(doc); },
                 sourceOf: function (src) { return deckEngine().then(function (m) { return m.source(src); }); },
                 wrapOf: function (line) { return deckEngine().then(function (m) { return m.container(line); }); },
                 inlineOf: function (src) { return deckEngine().then(function (m) { return m.inline(src); }); },
@@ -639,7 +643,8 @@
             applySlideSettings(section, deck.slides[i]);
             try { drawIntoQuiet(body, deck.slides[i].text); } catch (err) { }
             body.querySelectorAll('.sc-notes').forEach(function (a) { a.remove(); });
-            b.title = titleOf(deck.slides[i], i);
+            /* The name a screen reader gives the thumbnail follows the heading as the picture does, and as the filmstrip gives it when it is rebuilt. */
+            b.title = titleOf(deck.slides[i], i); b.setAttribute('aria-label', (i + 1) + '. ' + b.title);
             b.setAttribute('aria-selected', String(i === at));
         }
         function fitThumbs() {
@@ -1688,6 +1693,8 @@
                 onPage: function () { return pageActive() && (mode === 'visual' || (mode === 'split' && historyPane !== 'text')); },
                 blockStyle: function () { if (pageActive() && page.marks) { return page.marks().block || null; } if (!cm) { return null; } var m = /^\s{0,3}(#{1,6})(\s|$)/.exec(cm.state.doc.lineAt(cm.state.selection.main.head).text); return m ? 'h' + m[1].length : 'paragraph'; },
                 classes: deckClasses,
+                /* Where the deck's pictures are, so that the kit's picture dialog offers Browse as it does in Docs. */
+                pictures: picturesHost,
                 say: say, append: function (md) { takeText(current().text.replace(/\s*$/, '') + '\n\n' + md + '\n', 'command'); }
             };
         }

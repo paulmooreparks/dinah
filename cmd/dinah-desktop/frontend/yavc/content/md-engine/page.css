@@ -86,6 +86,9 @@
 .doc-page.page-view .pm-raw-inline { display: inline; white-space: pre-wrap; }
 .doc-page.page-view .pm-raw-inline.ProseMirror-selectednode { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: 2px; }
 .doc-page.page-view .selectedCell::after { content: ""; position: absolute; inset: 0; background: color-mix(in srgb, var(--accent) 22%, transparent); pointer-events: none; }
+/* The first paragraph of a rich list item determines its marker direction too. */
+.doc-page.page-view li:has(> p:first-of-type[dir="rtl"], > .pm-task-body > p:first-of-type[dir="rtl"]) { direction: rtl; }
+.doc-page.page-view li:has(> p:first-of-type[dir="ltr"], > .pm-task-body > p:first-of-type[dir="ltr"]) { direction: ltr; }
 .doc-page.page-view .pm-tight > li > p, .doc-page.page-view .pm-tight > li > .pm-task-body > p { margin: 0; }
 .doc-page.page-view li.pm-task { list-style: none; display: flex; align-items: baseline; }
 .doc-page.page-view .pm-check { flex: none; }

@@ -10,8 +10,8 @@
          one is the form's submit, so Enter presses it; a danger button
          submits unless submit is false. Escape gives value null.
          check(value, body) runs on submit and keeps the dialog open when
-         it returns a problem; onOpen({ dialog, body, close(value) }) runs
-         once the dialog shows, to wire what the body holds.
+         it returns a problem; onOpen({ dialog, body, close(value), focusReady() }) runs
+         once the dialog shows, to wire what the body holds. Call focusReady() when initially disabled fields become available.
      yavcDialog.askText(title, label, value, opts)       -> string or null
          opts: { text, okLabel, help, placeholder, signal, validate(v) -> error or null,
                  choices: [[value,label]], multiline, browse: true|'folder', accept, maxBytes }
@@ -20,7 +20,8 @@
      yavcDialog.confirm(title, text, opts)               -> true or false
          opts: { okLabel, danger }
      yavcDialog.askSave(name, opts)                      -> 'save', 'discard' or null
-         opts: { many }: the question for several documents at once
+         opts: { many, signal }: many asks for several documents at once; an
+         aborted signal closes the question as Cancel
 
    Each dialog is made for its question and removed after it, labels its
    title and its field, puts focus on the field or on the safe button, and
@@ -73,7 +74,7 @@
                 if (o.signal) { o.signal.removeEventListener('abort', abort); }
                 focus.close();
                 resolve({ value: value, body: body });
-                setTimeout(function () { focus.restore(); dlg.remove(); }, 0);
+                setTimeout(function () { focus.restore(value == null || value === 'cancel' || value === 'close' || value === 'no'); dlg.remove(); }, 0);
             }
             function abort() { finish(null); }
             if (o.signal) { if (o.signal.aborted) { abort(); return; } o.signal.addEventListener('abort', abort, { once: true }); }
@@ -88,13 +89,28 @@
                Escape closes with none. */
             dlg.addEventListener('close', function () { finish(dlg.returnValue || null); });
             dlg.returnValue = '';
+            var waitingForField=false, fallback=null;
+            function focusFirstField() {
+                var field=Array.from(body.querySelectorAll('input:not([type="hidden"]):not([readonly]), select, textarea, [contenteditable="true"]')).find(function(node){
+                    return node.tabIndex>=0&&!node.matches(':disabled')&&!node.closest('[hidden],[inert]')&&node.getClientRects().length&&getComputedStyle(node).visibility==='visible';
+                });
+                if(!field)return false;
+                field.focus();
+                if(field.select&&field.type!=='number')field.select();
+                return document.activeElement===field;
+            }
+            function focusReady() {
+                if(!dlg.open||!waitingForField)return;
+                if(document.activeElement!==fallback&&document.activeElement!==document.body)return;
+                if(focusFirstField())waitingForField=false;
+            }
+            ['keydown','pointerdown'].forEach(function(type){dlg.addEventListener(type,function(){waitingForField=false;},true);});
             dlg.showModal();
-            if (o.onOpen) { o.onOpen({ dialog: dlg, body: body, close: finish }); }
-            var field = body.querySelector('input:not([type="hidden"]):not([readonly]), select, textarea');
-            if (field) { field.focus(); if (field.select && field.type !== 'number') { field.select(); } }
-            else {
-                var safe = dlg.querySelector('[data-choice="cancel"], [data-choice="no"]') || form.querySelector('[type="submit"]');
-                if (safe) { safe.focus(); }
+            if (o.onOpen) { o.onOpen({ dialog: dlg, body: body, close: finish, focusReady: focusReady }); }
+            if(!focusFirstField()){
+                fallback=dlg.querySelector('[data-choice="cancel"], [data-choice="no"], [data-choice="close"]')||form.querySelector('[type="submit"]');
+                if(fallback)fallback.focus();
+                waitingForField=true;
             }
         });
     }
@@ -135,14 +151,22 @@
                 function stale() { if (api.dialog.open && !controller.signal.aborted) window.yavcUtil.notice(api.body, 'The document changed. Close and reopen this form.', true); }
                 if (!input) return;
                 if (!current()) { stale(); return; }
+                var cancelled=false, moved=false;
+                function otherInput(event) {
+                    if(event.isTrusted&&event.target.closest&&event.target.closest('dialog')===api.dialog)moved=true;
+                }
+                ['keydown','pointerdown','click'].forEach(function(type){api.dialog.addEventListener(type,otherInput,true);});
                 button.disabled = true;
                 try {
                     var limit=input.getAttribute('data-max-bytes');
                     var path = await capability({signal:controller.signal,current:current,kind:opts.browse === 'folder' ? 'folder' : 'file',accept:input.getAttribute('data-accept'),maxBytes:limit?Number(limit):undefined,start:opts.start || '~',host:opts.host});
                     if (!current()) { stale(); return; }
-                    if (path != null) { input.value = opts.base ? referenceFrom(path, typeof opts.base === 'function' ? opts.base() : opts.base) : path; input.dispatchEvent(new Event('input',{bubbles:true})); input.focus(); }
+                    if (path != null) { input.value = opts.base ? referenceFrom(path, typeof opts.base === 'function' ? opts.base() : opts.base) : path; input.dispatchEvent(new Event('input',{bubbles:true})); input.focus(); } else cancelled = true;
                 } catch (err) { if (current()) window.yavcUtil.notice(input.closest('.form-group'),err.message || String(err),true); else stale(); }
-                finally { if (button.isConnected) button.disabled = false; }
+                finally {
+                    ['keydown','pointerdown','click'].forEach(function(type){api.dialog.removeEventListener(type,otherInput,true);});
+                    if(button.isConnected){button.disabled=false;if(cancelled&&!moved&&current())button.focus({preventScroll:true});}
+                }
             });
         });
     }
@@ -196,7 +220,8 @@
         return open({
             title: opts.many ? 'Save changes before closing?' : 'Save changes to ' + name + '?',
             body: '<p>' + esc(opts.many ? 'Some documents have changes that are not saved. They will be lost if you don\'t save them.' : 'Your changes will be lost if you don\'t save them.') + '</p>',
-            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'discard', label: 'Don\'t Save', danger: true, submit: false }, { id: 'save', label: opts.many ? 'Save All' : 'Save', primary: true }]
+            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'discard', label: 'Don\'t Save', danger: true, submit: false }, { id: 'save', label: opts.many ? 'Save All' : 'Save', primary: true }],
+            signal: opts.signal
         }).then(function (r) { return r.value === 'save' || r.value === 'discard' ? r.value : null; });
     }
 

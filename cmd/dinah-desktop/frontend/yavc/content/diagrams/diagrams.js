@@ -141,7 +141,7 @@
         }
         var tabs = [], active = -1, untitled = 0, destroyed = false, startupFailed = false, lifetime = new AbortController();
         var settings = Object.assign({}, SETTINGS);
-        var CM = null, cm = null, langs = {}, drawTimer = 0, drawSeq = 0, waiters = [], quiet = false, lsp = null, lspComp = null, inlineText = null, inlineNumber = 0;
+        var CM = null, cm = null, langs = {}, drawTimer = 0, drawSeq = 0, drawFlight = null, waiters = [], quiet = false, lsp = null, lspComp = null, inlineText = null, inlineNumber = 0;
         var start = new URLSearchParams(String(opts.state || '').replace(/^\?/, ''));
         if (opts.ownsUrl) {
             var own = new URLSearchParams(location.search);
@@ -420,34 +420,42 @@
            dimmed, with the site's notice above it saying what and where
            (decision 5). */
         function drawNow() {
-            clearTimeout(drawTimer);
+            clearTimeout(drawTimer); drawTimer = 0;
             var t = current();
             if (!t) { return Promise.resolve(); }
-            var text = t.text, seq = ++drawSeq;
+            var text = t.text, kind = t.kind, seq = ++drawSeq, flight = { tab: t, text: text, kind: kind };
             el.state.textContent = 'Drawing…';
             var drawn = t.kind === 'd2'
                 ? d2().then(function (E) { return E.draw(t.place, text, { keep: true, report: false, alt: altOf(t) }); })
                 : t.kind === 'canvas' ? drawCanvas(t, text, function () { return seq === drawSeq && t === current() && t.text === text; })
                 : kit().then(function (K) { return K.drawMermaid(t.place, text, { keep: true, report: false, alt: altOf(t) }); });
-            return drawn.then(async function (out) {
+            flight.promise = drawn.then(async function (out) {
                 /* No answer means another drawing of this place replaced
                    this one; if this is still the newest, it draws again. */
                 if (!out) { if (seq === drawSeq) { scheduleDraw(); } return; }
-                var problems = out.problems || (out.problem ? [{ message: out.problem, line: 0 }] : []);
+                var problems = out.problems || (out.problem ? [{ message: out.problem, line: 0 }] : []), result = null;
                 if (seq === drawSeq && t === current()) {
                     t.problems = problems;
                     if (!problems.length) { t.svg = out.svg; t.size = out.width ? { w: out.width, h: out.height } : sizeOfSvg(out.svg); }
                     if (!problems.length && t.kind === 'd2') { await showCanvas(t, out, text); }
-                    if (destroyed || seq !== drawSeq || t !== current() || t.text !== text) return;
+                    if (destroyed || seq !== drawSeq || t !== current() || t.text !== text || t.kind !== kind) return;
                     showOutcome(t);
+                    result = t.drawing = { text: text, kind: kind, svg: problems.length ? null : t.svg, size: t.size, problems: problems };
                 }
                 t.settled = { text: text, problems: problems };
                 settle(text, problems);
+                return result;
             }, function (err) {
-                var problems = [{ message: String((err && err.message) || err), line: 0 }];
-                if (seq === drawSeq && t === current()) { t.problems = problems; showOutcome(t); }
+                var problems = [{ message: String((err && err.message) || err), line: 0 }], result = null;
+                if (seq === drawSeq && t === current() && t.text === text && t.kind === kind) {
+                    t.problems = problems; showOutcome(t);
+                    result = t.drawing = { text: text, kind: kind, svg: null, size: null, problems: problems };
+                }
                 settle(text, problems);
-            });
+                return result;
+            }).finally(function () { if (drawFlight === flight) { drawFlight = null; } });
+            drawFlight = flight;
+            return flight.promise;
         }
         function showOutcome(t) {
             var p = t.problems || [];
@@ -2356,13 +2364,30 @@
         /* === Export (decision 14) ========================================= */
 
         function stem(t) { return tabTitle(t).replace(/\.(d2|mmd|mermaid|canvas)$/i, '') || 'diagram'; }
-        function drawable() { var t = current(); return !!(t && t.svg && !(t.problems && t.problems.length)); }
-        function needDrawing() { say('The diagram has a mistake in it, so there is no drawing to export. Put the mistake right first.', 'warn'); }
-        function downloadSVG() {
+        function drawable() { var t = current(); return !!(t && (drawTimer || drawFlight && drawFlight.tab === t || t.svg && !(t.problems && t.problems.length))); }
+        /* An export owns the source it was requested for. Finish its queued drawing, or join the drawing of that source already underway.
+           The last good SVG may be kept on the screen after a mistake, but only the receipt from a successful drawing of this source is exportable. */
+        async function drawingForExport(force) {
             var t = current();
-            if (!drawable()) { needDrawing(); return; }
-            window.yavcUtil.download(stem(t) + '.svg', new Blob([t.svg], { type: 'image/svg+xml' }));
-            say('Downloaded ' + stem(t) + '.svg.');
+            if (!t) { throw new Error('No diagram is open.'); }
+            var text = t.text, kind = t.kind, name = stem(t);
+            function unchanged() { return !destroyed && current() === t && t.text === text && t.kind === kind; }
+            function owns(drawing) { return drawing && drawing.text === text && drawing.kind === kind; }
+            var result;
+            if (!drawTimer && drawFlight && drawFlight.tab === t && owns(drawFlight)) { result = await drawFlight.promise; }
+            else if (!force && !drawTimer && !drawFlight && owns(t.drawing)) { result = t.drawing; }
+            else { result = await drawNow(); }
+            if (!unchanged() || !owns(result)) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
+            if (!result.svg || result.problems.length) { throw new Error('The diagram has a mistake: ' + (result.problems[0] ? result.problems[0].message : 'no current drawing')); }
+            return { name: name, svg: result.svg, size: result.size, unchanged: unchanged };
+        }
+        async function downloadSVG() {
+            try {
+                var drawing = await drawingForExport(), name = drawing.name + '.svg';
+                if (!drawing.unchanged()) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
+                window.yavcUtil.download(name, new Blob([drawing.svg], { type: 'image/svg+xml' }));
+                say('Downloaded ' + name + '.');
+            } catch (err) { say('The diagram could not be exported: ' + err.message, 'warn'); }
         }
         /* A picture of the drawing at one, two or three times its size, drawn
            from the SVG through an image, which loads nothing from outside. */
@@ -2384,12 +2409,13 @@
                 img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
             });
         }
-        function downloadPNG(scale) {
-            var t = current();
-            if (!drawable()) { needDrawing(); return; }
-            var name = stem(t) + (scale > 1 ? '@' + scale + 'x' : '') + '.png';
-            pngOf(t, scale).then(function (blob) { window.yavcUtil.download(name, blob); say('Downloaded ' + name + '.'); })
-                .catch(function (err) { say('The picture could not be made: ' + err.message, true); });
+        async function downloadPNG(scale) {
+            try {
+                var drawing = await drawingForExport(), name = drawing.name + (scale > 1 ? '@' + scale + 'x' : '') + '.png';
+                var blob = await pngOf(drawing, scale);
+                if (!drawing.unchanged()) { throw new Error('The diagram changed before its picture could be exported. Try again.'); }
+                window.yavcUtil.download(name, blob); say('Downloaded ' + name + '.');
+            } catch (err) { say('The picture could not be made: ' + err.message, 'warn'); }
         }
         function downloadSource() {
             var t = current();
@@ -2532,7 +2558,7 @@
                 cmd('go-to-line', 'Go to Line…', null, goToLine, { builtIn: 'Mod-Alt-g' }),
                 cmd('edit-in-editor', 'Open in the Editor', 'pencil', editInEditor, { disabled: function () { var c = current(); return !(c && c.path); } }),
                 cmd('export-svg', 'Download as SVG', 'download', downloadSVG, { disabled: function () { return !drawable(); } }),
-                cmd('export-png', 'Download as PNG', 'download', null, { disabled: function () { return !drawable(); }, items: [1, 2, 3].map(function (k) { return { id: 'export-png-' + k, label: k === 1 ? 'Actual Size' : k + ' Times the Size', run: function () { downloadPNG(k); } }; }) }),
+                cmd('export-png', 'Download as PNG', 'download', null, { disabled: function () { return !drawable(); }, items: [1, 2, 3].map(function (k) { return { id: 'export-png-' + k, label: k === 1 ? 'Actual Size' : k + ' Times the Size', run: function () { return downloadPNG(k); } }; }) }),
                 cmd('export-source', 'Download the Text', 'download', downloadSource, { disabled: function () { return !current(); } }),
                 cmd('copy-embed', 'Copy as Embed', 'copy', copyEmbed, { disabled: function () { return !current(); } }),
                 cmd('format-text', 'Tidy the Text', 'code', formatText, { hidden: function () { return !isD2() && !isCanvas(); }, disabled: function () { return readOnly(current()); }, reason: function () { return mutationWhy(); } }),
@@ -2913,15 +2939,16 @@
             },
             'render@1': async function (input) {
                 await booted;
-                var t = await front(input.index);
-                var got = await drawnNow();
-                if (!got.drawn) { throw new Error('the diagram has a mistake: ' + (got.problems[0] ? got.problems[0].message : 'unknown')); }
+                await front(input.index);
+                var drawing = await drawingForExport(true), size = drawing.size;
                 if (input.format === 'png') {
                     var scale = Math.max(1, Math.min(3, Math.floor(Number(input.scale) || 2)));
-                    var blob = await pngOf(t, scale);
-                    return { output: { name: stem(t) + '.png', width: t.size ? t.size.w * scale : 0, height: t.size ? t.size.h * scale : 0 }, artifacts: [{ key: 'png', name: stem(t) + '.png', mime: 'image/png', data: new Uint8Array(await blob.arrayBuffer()) }] };
+                    var blob = await pngOf(drawing, scale), bytes = new Uint8Array(await blob.arrayBuffer());
+                    if (!drawing.unchanged()) { throw new Error('The diagram changed before its picture could be exported. Try again.'); }
+                    return { output: { name: drawing.name + '.png', width: size ? size.w * scale : 0, height: size ? size.h * scale : 0 }, artifacts: [{ key: 'png', name: drawing.name + '.png', mime: 'image/png', data: bytes }] };
                 }
-                return { output: { name: stem(t) + '.svg', width: t.size ? t.size.w : 0, height: t.size ? t.size.h : 0 }, artifacts: [{ key: 'svg', name: stem(t) + '.svg', mime: 'image/svg+xml', data: t.svg }] };
+                if (!drawing.unchanged()) { throw new Error('The diagram changed before its drawing could be exported. Try again.'); }
+                return { output: { name: drawing.name + '.svg', width: size ? size.w : 0, height: size ? size.h : 0 }, artifacts: [{ key: 'svg', name: drawing.name + '.svg', mime: 'image/svg+xml', data: drawing.svg }] };
             }
         };
         Object.keys(liveActions).forEach(function (id) {var handler=liveActions[id];liveActions[id]=async function (input) {await booted;if(destroyed || startupFailed)throw new Error('This workspace is no longer available.');return handler(input);};});

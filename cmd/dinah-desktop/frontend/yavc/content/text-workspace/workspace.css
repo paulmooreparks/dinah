@@ -39,8 +39,17 @@
 .pc-editor .ed-outline-pane[hidden] {display:none;}
 .pc-editor .ed-document-body > .ed-split {width:6px;margin:0;}
 .pc-editor .ed-work { display: flex; gap: 6px; overflow: hidden; }
-.pc-editor .ed-surface { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; }
-.pc-editor .ed-surface .cm-editor { height: 100%; }
+.pc-editor .ed-surface { flex: 1 1 0; min-width: 0; min-height: 0; overflow: hidden; display: flex; flex-direction: column; }
+.pc-editor .ed-surface .cm-editor { flex: 1 1 0; min-height: 0; height: auto; }
+.pc-editor .ed-go-line { flex: none; border-bottom: 1px solid var(--border); }
+.pc-editor .ed-go-line[hidden] { display: none; }
+.pc-editor .ed-go-line-row { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.pc-editor .ed-go-line-row .ed-find-close { margin-inline-start: auto; }
+.pc-editor .ed-go-line-row label { font-weight: 500; }
+.pc-editor .ed-go-line-row .number-field { width: 7.5rem; height: 28px; }
+.pc-editor .ed-go-line-row .form-input { min-height: 0; height: 28px; padding-block: 2px; font-size: var(--text-sm); }
+.pc-editor .ed-go-line-range { color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.pc-editor .ed-go-line .notice { margin: var(--space-2) 0 0; }
 /* The preview, beside the text on a wide screen and under it on a narrow
    one: the public page, flat, for reading. */
 .pc-editor .ed-page { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; gap: 6px; }

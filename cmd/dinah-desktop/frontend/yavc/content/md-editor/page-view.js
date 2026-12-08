@@ -51,6 +51,11 @@
      Markdown keeps that Markdown in a data attribute. */
   var place = { uid: { default: null }, gap: { default: null }, src: { default: null }, canonical: { default: null } };
   function withPlace(attrs) { return Object.assign({}, place, attrs || {}); }
+  function paragraphDirection(raw) {
+      var match = /^[ \t]*dir=(?:"(ltr|rtl)"|'(ltr|rtl)'|(ltr|rtl))[ \t]*$/.exec(raw || '');
+      return match ? match[1] || match[2] || match[3] : 'auto';
+  }
+
   function jsonAttr(d, name) {
     var v = d.getAttribute(name);
     if (!v || v.length > 262144) return null;
@@ -99,6 +104,20 @@ var schemaCache = null;
   function criticAttrs(dom){
     var raw=dom.getAttribute('data-critic-raw');if(!raw||raw.length>65542)return false;
     try{var data=window.yavcMdEngine.current().inlineReview(raw);return {src:data.src,kind:data.kind,html:window.yavcHTML.clean(data.html),cellSafe:data.cellSafe};}catch(err){return false;}
+  }
+  /* Name the checkbox with its own item's text. Nested lists have their own
+     checkboxes and must not contribute their labels to the parent. */
+  function taskBoxName(node) {
+    var parts = [];
+    node.descendants(function (child) {
+      if (child.type.name === 'bullet_list' || child.type.name === 'ordered_list') return false;
+      if (child.type.name === 'paragraph') {
+        parts.push(child.textBetween(0, child.content.size, ' ', ' '));
+        return false;
+      }
+    });
+    var label = parts.join(' ').replace(/\s+/g, ' ').trim();
+    return (node.attrs.checked ? 'Done: ' : 'Not Done: ') + (label || 'Empty checklist item');
   }
   function schemaOf(PM) {
     if (schemaCache) return schemaCache;
@@ -169,7 +188,9 @@ var schemaCache = null;
            read; where it could not, the engine writes text in brackets
            without an escape (decision 118). The default is the careful one. */
         doc: { content: 'block+', attrs: { front: { default: '' }, tail: { default: '\n' }, crlf: { default: false }, refs: { default: true } } },
-        paragraph: { group: 'block', content: 'inline*', attrs: withPlace(), parseDOM: [{ tag: 'p' }], toDOM: function () { return ['p', { dir: 'auto' }, 0]; } },
+        paragraph: { group: 'block', content: 'inline*', attrs: withPlace({ attributes: { default: null } }),
+          parseDOM: [{ tag: 'p', getAttrs: function (d) { var raw = blockOf(d); return { attributes: paragraphDirection(raw) === 'auto' ? null : raw }; } }],
+          toDOM: function (n) { return ['p', Object.assign({ dir: paragraphDirection(n.attrs.attributes) }, blockAttr(n.attrs.attributes)), 0]; } },
         heading: { group: 'block', content: 'inline*', defining: true, attrs: withPlace({ level: { default: 1 }, attributes: { default: null } }), parseDOM: headings,
           toDOM: function (n) { return ['h' + n.attrs.level, Object.assign({ dir: 'auto' }, blockAttr(n.attrs.attributes)), 0]; } },
         blockquote: { group: 'block', content: 'block+', defining: true, attrs: withPlace(), parseDOM: [{ tag: 'blockquote' }], toDOM: function () { return ['blockquote', { dir: 'auto' }, 0]; } },
@@ -194,7 +215,7 @@ var schemaCache = null;
             } }],
           toDOM: function (n) {
             if (n.attrs.checked === null) return ['li', { dir: 'auto' }, 0];
-            var box = { type: 'checkbox', tabindex: '0', 'aria-label': n.attrs.checked ? 'Done' : 'Not Done' };
+            var box = { type: 'checkbox', tabindex: '0', 'aria-label': taskBoxName(n) };
             if (n.attrs.checked) box.checked = '';
             return ['li', { class: 'pm-task', dir: 'auto' }, ['span', { class: 'pm-check', contenteditable: 'false' }, ['input', box]], ['div', { class: 'pm-task-body' }, 0]];
           } },
@@ -463,7 +484,7 @@ var schemaCache = null;
           o.page.replaceChildren();
           view = new PM.EditorView(o.page, {
             state: state,
-            nodeViews: { table: tableView, source_block: sourceView, container: boxView, columns: boxView, shortcode: inlineView,critic:criticView,footnote:footnoteView,footnote_ref:footnoteView },
+            nodeViews: { table: tableView, list_item: taskItemView, source_block: sourceView, container: boxView, columns: boxView, shortcode: inlineView,critic:criticView,footnote:footnoteView,footnote_ref:footnoteView },
             markViews: { host_span: hostSpanView },
             handlePaste: handlePaste,
             // HTML pasted from another program is made safe before the
@@ -1368,6 +1389,24 @@ var schemaCache = null;
       });
     }
 
+    /* ProseMirror's NodeView update keeps the checkbox name current as its
+       paragraph changes. Toggling still redraws the checkbox from the schema. */
+    function taskItemView(node) {
+      var made = PM.DOMSerializer.renderSpec(document, node.type.spec.toDOM(node));
+      if (node.attrs.checked === null) return made;
+      var box = made.dom.querySelector(':scope > .pm-check input');
+      return {
+        dom: made.dom, contentDOM: made.contentDOM,
+        update: function (next) {
+          if (next.type !== node.type || next.attrs.checked !== node.attrs.checked) return false;
+          var label = taskBoxName(next);
+          if (box.getAttribute('aria-label') !== label) box.setAttribute('aria-label', label);
+          return true;
+        },
+        ignoreMutation: function (m) { return m.type === 'attributes' && m.target === box && m.attributeName === 'aria-label'; }
+      };
+    }
+
     /* Clicking a task item's box ticks or unticks the item, as one change
        to the document that Undo takes back. The box's own click is
        prevented, so the box shows only what the document says. */
@@ -2261,6 +2300,26 @@ var schemaCache = null;
       return !!make && PM.isInTable(view.state) && make()(view.state);
     }
 
+    /* The command touches paragraph nodes only, including the paragraph of a list item. */
+    function directionParagraphs(state) {
+      var selected = [], sel = state.selection, type = state.schema.nodes.paragraph;
+      if (sel.empty) {
+        var at = sel.$from;
+        if (at.depth && at.parent.type === type) selected.push({ node: at.parent, pos: at.before(at.depth) });
+      } else {
+        state.doc.nodesBetween(sel.from, sel.to, function (node, pos) {
+          if (node.type === type) { selected.push({ node: node, pos: pos }); return false; }
+        });
+      }
+      return selected;
+    }
+    function directionState() {
+      if (!view || !on || sourceStale || frozen || !view.editable) return null;
+      var selected = directionParagraphs(view.state);
+      if (!selected.length) return null;
+      var values = new Set(selected.map(function (item) { return paragraphDirection(item.node.attrs.attributes); }));
+      return { value: values.size === 1 ? values.values().next().value : null };
+    }
     /* The Editor's commands, on the page. Each returns true when it acted. */
     function run(name, arg) {
       if (!view || sourceStale) return false;
@@ -2292,6 +2351,18 @@ var schemaCache = null;
           var $at = view.state.selection.$from, here = $at.sameParent(view.state.selection.$to) && $at.parent.type === n.heading ? $at.parent.attrs.attributes : null;
           cmd = PM.setBlockType(n.heading, { level: +name.charAt(1), attributes: here }); break;
         case 'paragraph': cmd = PM.setBlockType(n.paragraph); break;
+        case 'paragraph-direction':
+          if (['auto', 'ltr', 'rtl'].indexOf(arg) < 0) return false;
+          cmd = function (state, dispatch) {
+            var selected = directionParagraphs(state);
+            if (!selected.length) return false;
+            var tr = state.tr, raw = arg === 'auto' ? null : 'dir="' + arg + '"';
+            selected.forEach(function (item) {
+              if (paragraphDirection(item.node.attrs.attributes) !== arg) tr.setNodeMarkup(item.pos, null, Object.assign({}, item.node.attrs, { attributes: raw }));
+            });
+            if (dispatch && tr.docChanged) dispatch(tr.scrollIntoView());
+            return true;
+          }; break;
         case 'quote':
           cmd = function (state, dispatch) {
             var $from = state.selection.$from;
@@ -2347,9 +2418,8 @@ var schemaCache = null;
       var from = s.selection.from, to = s.selection.to;
       function unchanged() { return on && view === v && !sourceStale && !frozen && v.state.doc === s.doc && v.state.selection.eq(s.selection); }
       window.yavcDialog.askText('Link', 'Address', current, { signal: o.signal, placeholder: 'https://', help: 'Leave the address empty to take the link away.', okLabel: 'Apply', validate: function () { return unchanged() ? null : 'The document or selection changed. Reopen this form.'; } }).then(function (address) {
-        if (!unchanged()) return;
+        if (!unchanged() || address == null) return;
         v.focus();
-        if (address == null) return;
         var tr = v.state.tr;
         if (from === to) {
           if (!address) return;
@@ -2420,7 +2490,7 @@ var schemaCache = null;
     }
     function rememberPointerSelection(event) {
       pointerSelection = !sourceStale && view && event.button === 0 && view.dom.contains(event.target)
-        ? { doc: view.state.doc, cell: selectionCell(event.target) } : null;
+        ? { doc: view.state.doc, cell: selectionCell(event.target), target: event.target, node: view.state.selection instanceof PM.NodeSelection ? view.state.selection : null } : null;
     }
     function domSelection() {
       var dom = view && view.root && view.root.getSelection ? view.root.getSelection() : null;
@@ -2432,8 +2502,9 @@ var schemaCache = null;
     function syncSelection() {
       if (!view || !on || view.composing || !view.hasFocus()) return;
       var current = view.state.selection;
-      // CellSelection and other structural selections stay with the table plugin.
-      if (!(current instanceof PM.TextSelection)) return;
+      // A click into text can leave a NodeSelection in the state until the next browser selection report. Other structural selections stay with their plugins.
+      var fromNode = current instanceof PM.NodeSelection && pointerSelection && pointerSelection.doc === view.state.doc && pointerSelection.node === current;
+      if (!(current instanceof PM.TextSelection) && !fromNode) return;
       var dom = domSelection();
       if (!dom || !view.dom.contains(dom.anchorNode) || !view.dom.contains(dom.focusNode)) return;
       if (PM.isInTable(view.state) && (!pointerSelection || pointerSelection.doc !== view.state.doc ||
@@ -2446,7 +2517,10 @@ var schemaCache = null;
       if (anchor === current.anchor && head === current.head) return;
       var doc = view.state.doc;
       if (anchor < 0 || head < 0 || anchor > doc.content.size || head > doc.content.size) return;
-      var next = PM.TextSelection.between(doc.resolve(anchor), doc.resolve(head));
+      var $anchor = doc.resolve(anchor), $head = doc.resolve(head);
+      if (fromNode && (!$anchor.parent.inlineContent || !$head.parent.inlineContent || !pointerSelection.target.contains(dom.anchorNode))) return;
+      if (fromNode) pointerSelection.node = null;
+      var next = PM.TextSelection.between($anchor, $head);
       if (!next.eq(current)) view.dispatch(view.state.tr.setSelection(next));
     }
     async function mirrorAt(from, to) {
@@ -2641,7 +2715,7 @@ var schemaCache = null;
       element: function () { return view ? view.dom : null; },
       // The Editor's find bar, on the page.
       find: find, goToMatch: goToMatch, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
-      run: run,
+      run: run, directionState: directionState,
       insertMarkdown: insertMarkdown,
       insertInline: insertInline,
       insertPlain: insertPlain,
