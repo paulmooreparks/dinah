@@ -53,6 +53,37 @@ func (w *wakeSkips) keep(waiting map[string]bool) {
 	}
 }
 
+// wakeHold remembers why the whole wake pass opened no chat, and since when,
+// so the log says it once the hold has lasted WakeSkipWait and says again
+// when the pass opens chats again (bus_chats.go).
+type wakeHold struct {
+	reason string
+	since  time.Time
+	logged bool
+}
+
+// note records that the pass at now was held for reason, or ran when reason
+// is empty, and returns the log line to write, if any.
+func (h *wakeHold) note(now time.Time, reason string) (string, bool) {
+	if reason == "" {
+		line, ok := "", h.logged
+		if ok {
+			line = fmt.Sprintf("the wake pass opens chats again after %s: %s", now.Sub(h.since).Round(time.Second), h.reason)
+		}
+		*h = wakeHold{}
+		return line, ok
+	}
+	if h.reason != reason {
+		*h = wakeHold{reason: reason, since: now}
+		return "", false
+	}
+	if h.logged || now.Sub(h.since) < WakeSkipWait {
+		return "", false
+	}
+	h.logged = true
+	return fmt.Sprintf("the wake pass has opened no chat for %s: %s", now.Sub(h.since).Round(time.Second), reason), true
+}
+
 // wakeState says, in words for the log, how a chat stood when it was not woken.
 func wakeState(s *Conversation, opening string) string {
 	if s == nil {

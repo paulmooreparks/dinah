@@ -80,6 +80,9 @@ type BusChats struct {
 	// wake pass did not open, each written in the log once per reason after
 	// WakeSkipWait (wake_skips.go); mu guards it.
 	skips wakeSkips
+	// held is why the whole wake pass opened no chat, written once after
+	// WakeSkipWait (wake_skips.go); only the wake pass uses it.
+	held wakeHold
 	// unopened are the chats a message waits for that are not open, for
 	// telling their senders (wake_unopened.go); mu guards it.
 	unopened wakeUnopened
@@ -176,8 +179,18 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 	known := a.runtime.WindowsKnownLocked()
 	a.mu.Unlock()
 	// While the window waits to restart, no chat is opened for a message;
-	// the messages wait for the reopened window (update.go).
-	if !known || a.host.HoldingTurns() != nil {
+	// the messages wait for the reopened window (update.go). A hold that
+	// lasts is a problem the log keeps, as is its end.
+	var held string
+	if !known {
+		held = "the page has not said which chats have windows"
+	} else if err := a.host.HoldingTurns(); err != nil {
+		held = err.Error()
+	}
+	if line, ok := a.held.note(a.host.Clock(), held); ok && a.host.Log != nil {
+		a.host.Log("warn", "%s", line)
+	}
+	if held != "" {
 		return
 	}
 	a.queueWarm(ctx, b)
@@ -202,6 +215,11 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 	for _, w := range wakes {
 		chat := a.host.ChatOfBus(w.Session)
 		if chat == "" {
+			// Written under the bus address, which is all there is.
+			waitingChats[w.Session] = true
+			a.mu.Lock()
+			skip(w.Session, "its bus address is no chat of this window", nil, "")
+			a.mu.Unlock()
 			continue
 		}
 		waitingChats[chat] = true
@@ -257,8 +275,10 @@ func (a *BusChats) ConnectWaking(ctx context.Context, b *bus.Bus) {
 	a.skips.keep(waitingChats)
 	a.mu.Unlock()
 	if a.host.Log != nil {
+		// A message left waiting for a minute is a problem, which a log
+		// kept at the "problems" level keeps.
 		for _, line := range skipLines {
-			a.host.Log("info", "%s", line)
+			a.host.Log("warn", "%s", line)
 		}
 	}
 	for _, d := range reconnect {
@@ -474,7 +494,7 @@ func (a *BusChats) AskToConnect(chat, cwd string, background bool) {
 		}
 		if !fresh {
 			if a.host.Log != nil {
-				a.host.Log("info", "chat %s was not opened for its waiting messages because an earlier opening of it (%s) is still running", chat, id)
+				a.host.Log("warn", "chat %s was not opened for its waiting messages because an earlier opening of it (%s) is still running", chat, id)
 			}
 			return
 		}
@@ -550,7 +570,7 @@ func (a *BusChats) OpenDeliveryAttempt(origin, id string) (Info, error) {
 	}
 	info, err, owner := a.host.WakeAttempts.Open(origin, id, func(route WakeRoute) (WakeRoute, error) { return a.host.ResolveWake(route.Origin, route.Cwd) }, a.host.OpenDeliveryChat)
 	if errors.Is(err, errWakeRetired) && a.host.Log != nil {
-		a.host.Log("info", "chat %s was not opened for its waiting messages: its opening %s was retired before it ran", origin, id)
+		a.host.Log("warn", "chat %s was not opened for its waiting messages: its opening %s was retired before it ran", origin, id)
 	}
 	if owner {
 		a.completeWake(origin, err)
