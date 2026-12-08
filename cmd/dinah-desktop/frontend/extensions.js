@@ -262,6 +262,7 @@
           preview.fingerprint +
           '\nPermissions: ' +
           m.permissions.join(', ') +
+          (m.permissions.includes('models.ask') ? '\nAsking models spends your provider usage.' : '') +
           '\nAdditional inherited environment variables: ' +
           ((m.environment || []).join(', ') || 'None') +
           '\nNative code runs with your full local authority until isolation is implemented. Host permissions and environment filtering do not isolate it from your files, credentials or network.';

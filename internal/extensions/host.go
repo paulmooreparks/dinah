@@ -463,6 +463,40 @@ func (m *Manager) hostCall(ctx context.Context, s scope, tool string, raw json.R
 		case <-ctx.Done():
 			return nil, ctx.Err()
 		}
+	case "host.models":
+		if err := require(s, extension.PermissionModelsAsk); err != nil {
+			return nil, err
+		}
+		if m.Hooks.Models == nil {
+			return nil, errors.New("models are unavailable")
+		}
+		return m.Hooks.Models(ctx)
+	case "host.ask":
+		if err := require(s, extension.PermissionModelsAsk); err != nil {
+			return nil, err
+		}
+		var in extension.AskInput
+		if err := decodeInput(raw, &in); err != nil {
+			return nil, err
+		}
+		if in.Provider == "" || in.Model == "" || len(in.System) > 64<<10 || len(in.Input) > 256<<10 || in.MaxTokens < 0 || in.MaxTokens > 32768 {
+			return nil, errors.New("ask names no model or exceeds its limits")
+		}
+		if m.Hooks.Ask == nil {
+			return nil, errors.New("models are unavailable")
+		}
+		// A failed call answers with its cost and its error in the result,
+		// so the extension still counts what it spent.
+		return m.Hooks.Ask(ctx, in), nil
+	case "host.data":
+		if err := require(s, extension.PermissionDataPrivate); err != nil {
+			return nil, err
+		}
+		var in extension.DataInput
+		if err := decodeInput(raw, &in); err != nil {
+			return nil, err
+		}
+		return m.privateData(s.extensionID, in)
 	}
 	return nil, errors.New("unknown host tool")
 }
