@@ -106,15 +106,15 @@ func (a *App) withJudgedTitle(id, title string) string {
 // chat the person has not named, and does nothing otherwise, which includes a
 // first message of files only and a chat that was titled before this run.
 func (a *App) noteFirstPrompt(s *Session, p *prompt) {
-	if a.foundation != nil {
-		return
-	}
 	if len(p.Delivered()) > 0 || p.Label() != "" {
 		return
 	}
 	id := s.ID()
 	a.mu.Lock()
 	named := a.chatTitleLocked(id) != ""
+	if a.foundation != nil {
+		named = !unnamedStoredTitle(a.chatTitleLocked(id), firstLineOfPrompt(p.Text()))
+	}
 	_, judged := a.settings.JudgedTitles[id]
 	a.mu.Unlock()
 	if named || judged {
@@ -174,6 +174,10 @@ func (a *App) judgeChatTitle(id, line string) {
 	if r.Used != judge.UsedJudge || r.ID == 0 {
 		return
 	}
+	if a.foundation != nil {
+		a.keepStoredJudgedTitle(id, line, r.Out, r.ID)
+		return
+	}
 	err = a.updateSettings(func(s *Settings) error {
 		if s.SessionTitles[id] != "" {
 			return nil
@@ -195,6 +199,43 @@ func (a *App) judgeChatTitle(id, line string) {
 		sessionhost.EmitSession(a.emit, s)
 		a.busCoordinator().PublishBusTitle(s)
 	}
+}
+
+// unnamedStoredTitle says that a chat's title in the chat store is not one the
+// person gave it: there is none, or it is the program's cut of the first line,
+// or the line Dinah's applet context makes. The store keeps one title, which
+// the program's first title fills and a rename replaces, so a name the person
+// gave is told apart only this way.
+func unnamedStoredTitle(title, line string) bool {
+	return strings.TrimSpace(title) == "" || isCutOf(title, line) || fromAppletContext(title)
+}
+
+// keepStoredJudgedTitle renames a chat in the chat store to its judged title,
+// when the chat is still unnamed now that the judge has answered, and records
+// that it was judged so it is not judged again. Paul approved this on 9
+// December 2026: a judged title is a rename that never replaces his own name.
+func (a *App) keepStoredJudgedTitle(id, line, title string, call int64) {
+	a.mu.Lock()
+	current := a.chatTitleLocked(id)
+	a.mu.Unlock()
+	if !unnamedStoredTitle(current, line) {
+		return
+	}
+	if _, err := a.RenameSession(id, title); err != nil {
+		logf("judge", "warning", "the judged title of chat %s could not be kept: %v", id, err)
+		return
+	}
+	err := a.updateSettings(func(s *Settings) error {
+		if s.JudgedTitles == nil {
+			s.JudgedTitles = map[string]JudgedTitle{}
+		}
+		s.JudgedTitles[id] = JudgedTitle{Line: line, Title: title, Call: call}
+		return nil
+	})
+	if err != nil {
+		logf("judge", "warning", "chat %s was given its judged title, but the record that it was judged could not be kept: %v", id, err)
+	}
+	a.nameAgentThread(id)
 }
 
 // correctors apply a person's correction to what a kind of decision was about.
