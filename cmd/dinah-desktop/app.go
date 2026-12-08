@@ -217,6 +217,10 @@ type App struct {
 	// found, for the skills menu.
 	commands []Skill
 
+	// playersValue is the window's Players (players.go), made once.
+	playersOnce  sync.Once
+	playersValue *windowPlayers
+
 	busChatsOnce        sync.Once
 	busChatsService     *sessionhost.BusChats
 	subagentsOnce       sync.Once
