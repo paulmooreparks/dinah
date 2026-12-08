@@ -36,6 +36,9 @@
      onResize(width)  the tree was resized; width is null when reset
      formatDate(d)  the text of an entry's date in the list (default: the
                   browser's own short date)
+     checks       gives every entry in the tree and the list a tick, for a
+                  host that has the person choose entries; see Ticks below.
+                  Folders then start closed, apart from those in expand.
 
    The browser follows every change to the filesystem by itself.
 
@@ -93,8 +96,131 @@
         }
     };
 
+    /* === Ticks ===========================================================
+
+       With the checks option, each entry is ticked, clear, partial (a
+       folder with some of what is under it ticked) or unavailable, with a
+       reason the browser shows beside it. The host says where things
+       start and is told what the person changes:
+
+         checks: {
+           state(node)  'ticked', 'clear' or 'partial', or
+                        { state: 'unavailable', reason }, for an entry
+                        the person has not changed (default: 'clear')
+           onChange(e)  the person ticked or cleared e.node (e.path) and
+                        it is now e.state; e.changes lists every entry
+                        the browser has loaded whose state changed with
+                        it, as { node, path, state, reason }
+         }
+
+       A folder's tick covers everything under it, loaded or not, except
+       unavailable entries, which never change. Clearing one entry in a
+       ticked folder leaves the folder partial, and a folder's state then
+       follows its children. The browser returned by create has
+       b.checks: state(node or path) gives { state, reason },
+       set(node or path, 'ticked' or 'clear') changes an entry as the
+       person would, without onChange, and returns the changes, ticked()
+       gives the fewest paths that cover everything ticked (a ticked folder
+       stands for all under it), and reset() forgets the person's changes.
+
+       checkModel is the rule alone, over F, with nothing drawn. */
+    function checkModel(F, host) {
+        var marks = {}, memo = {};
+        function pathOf(n) { return F.pathOf(n); }
+        function under(p, q) { return q !== p && q.indexOf(p === '/' ? '/' : p + '/') === 0; }
+        function hostState(n) {
+            var s = host && host.state ? host.state(n) : 'clear';
+            var name = s && typeof s === 'object' ? s.state : s;
+            if (name === 'unavailable') { return { state: 'unavailable', reason: String((s && s.reason) || '') }; }
+            return { state: name === 'ticked' || name === 'partial' ? name : 'clear' };
+        }
+        function markedUnder(p) { for (var k in marks) { if (under(p, k)) { return true; } } return false; }
+        function inherited(n) { for (var x = n; x; x = x.parent) { var m = marks[pathOf(x)]; if (m) { return m; } } return null; }
+        function state(n) {
+            var p = pathOf(n);
+            if (memo[p]) { return memo[p]; }
+            var own = hostState(n), s = null;
+            if (own.state === 'unavailable') { s = own; }
+            else {
+                if (n.children && markedUnder(p)) {
+                    var ticked = 0, clear = 0, partial = 0;
+                    n.children.forEach(function (c) { var k = state(c).state; if (k === 'ticked') { ticked++; } else if (k === 'clear') { clear++; } else if (k === 'partial') { partial++; } });
+                    if (partial || (ticked && clear)) { s = { state: 'partial' }; }
+                    else if (ticked) { s = { state: 'ticked' }; }
+                    else if (clear) { s = { state: 'clear' }; }
+                }
+                if (!s) { var m = inherited(n); s = m ? { state: m } : own; }
+            }
+            memo[p] = s;
+            return s;
+        }
+        /* The entries a change can reach: the folders above it and what is
+           loaded under it. Its siblings keep what they inherit. */
+        function reach(n) {
+            var all = [];
+            for (var x = n.parent; x; x = x.parent) { all.push(x); }
+            (function walk(x) { all.push(x); (x.children || []).forEach(walk); })(n);
+            return all;
+        }
+        function set(n, v) {
+            v = v === 'ticked' ? 'ticked' : 'clear';
+            var nodes = reach(n), p = pathOf(n);
+            memo = {};
+            var before = nodes.map(function (x) { return state(x).state; });
+            if (state(n).state === 'unavailable') { return []; }
+            Object.keys(marks).forEach(function (k) { if (under(p, k)) { delete marks[k]; } });
+            marks[p] = v;
+            /* A mark that says what the folder above already says is
+               dropped, so ticking a cleared entry again leaves the folder
+               ticked rather than made up of ticked entries. */
+            if (n.parent && inherited(n.parent) === v) { delete marks[p]; }
+            memo = {};
+            var changes = [];
+            nodes.forEach(function (x, i) {
+                var now = state(x);
+                if (now.state !== before[i]) { changes.push({ node: x, path: pathOf(x), state: now.state, reason: now.reason }); }
+            });
+            return changes;
+        }
+        function ticked(top) {
+            memo = {};
+            var paths = [];
+            (function walk(x) {
+                var s = state(x).state;
+                if (s === 'ticked') { paths.push(pathOf(x)); }
+                else if (s === 'partial') { (x.children || []).forEach(walk); }
+            })(top);
+            return paths;
+        }
+        return {
+            state: state,
+            set: set,
+            ticked: ticked,
+            fresh: function () { memo = {}; },
+            reset: function () { marks = {}; memo = {}; }
+        };
+    }
+
+    /* How a tick is drawn, in one place: a checkbox before the entry's
+       link, with the reason an entry is unavailable written after it. */
+    function drawCheck(path, label, s) {
+        var off = s.state === 'unavailable';
+        return {
+            before: '<input type="checkbox" class="fm-check" data-fb-check="' + esc(path) + '"' +
+                (s.state === 'ticked' ? ' checked' : '') + (s.state === 'partial' ? ' data-fb-partial' : '') + (off ? ' disabled' : '') +
+                ' aria-label="' + esc(label + (off ? ', unavailable: ' + s.reason : '')) + '">',
+            after: off ? '<span class="fm-check-why">' + esc(s.reason) + '</span>' : ''
+        };
+    }
+    /* A partial tick is the checkbox's mixed state, which has no markup. */
+    function finishChecks(el) {
+        if (el) { el.querySelectorAll('input[data-fb-partial]').forEach(function (i) { i.indeterminate = true; }); }
+    }
+
     function create(root, F, o) {
         o = o || {};
+        var checks = o.checks ? checkModel(F, o.checks) : null;
+        function checkOf(node, label) { return checks ? drawCheck(F.pathOf(node), label, checks.state(node)) : { before: '', after: '' }; }
         var q = function (sel) { return root.querySelector(sel); };
         var el = { crumbs: q('[data-fb="crumbs"]'), tree: q('[data-fb="tree"]'), list: q('[data-fb="list"]'), rows: q('[data-fb="rows"]'), empty: q('[data-fb="empty"]'), main: q('[data-fb="main"]') };
 
@@ -169,6 +295,7 @@
         /* need is how far down the list must be drawn at once, in pixels, as
            when a saved scroll is put back; by default it is what is in view. */
         function render(need) {
+            if (checks) { checks.fresh(); }
             if (el.crumbs) { renderCrumbs(); }
             if (el.tree) { renderTree(); }
             if (el.rows) { renderList(need); }
@@ -201,9 +328,9 @@
         function treeNode(node, seen) {
             var path = F.pathOf(node), kids = kidsOf(node);
             if (!node.children) {
-                var kind = F.kindOf(node);
-                return '<li><a href="' + esc((o.addressOf && o.addressOf(node)) || '#') + '" data-path="' + esc(path) + '" data-file' +
-                    (path === currentPath ? ' aria-current="location"' : '') + '>' + glyph(kind) + '<span class="fm-ti-label">' + esc(node.name) + '</span></a></li>';
+                var kind = F.kindOf(node), fileCheck = checkOf(node, node.name);
+                return '<li>' + fileCheck.before + '<a href="' + esc((o.addressOf && o.addressOf(node)) || '#') + '" data-path="' + esc(path) + '" data-file' +
+                    (path === currentPath ? ' aria-current="location"' : '') + '>' + glyph(kind) + '<span class="fm-ti-label">' + esc(node.name) + '</span></a>' + fileCheck.after + '</li>';
             }
             var open = !!expanded[path];
             /* ~ shows twice, as its own root and under /home; only its
@@ -214,24 +341,30 @@
             /* The host lists a folder whole, so the tree has no control for
                more of one; a folder still arriving grows in place. */
             var expandable = kids.length || node.loaded === false || node.filling;
-            return '<li><a href="' + esc(linkFor(node)) + '" data-path="' + esc(path) + '"' +
+            var check = checkOf(node, label);
+            return '<li>' + check.before + '<a href="' + esc(linkFor(node)) + '" data-path="' + esc(path) + '"' +
                 (expandable ? ' aria-expanded="' + open + '"' : '') + (current ? ' aria-current="location"' : '') + '>' +
-                glyph(node === F.home() ? 'home' : 'dir') + '<span class="fm-ti-label">' + esc(label) + '</span></a>' +
+                glyph(node === F.home() ? 'home' : 'dir') + '<span class="fm-ti-label">' + esc(label) + '</span></a>' + check.after +
                 (expandable && open ? '<ul>' + kids.map(function (d) { return treeNode(d, seen); }).join('') + '</ul>' : '') + '</li>';
         }
         function branch(kids, seen) { return '<ul>' + kids.map(function (d) { return treeNode(d, seen); }).join('') + '</ul>'; }
 
         function renderTree() {
-            var focusPath = document.activeElement && el.tree.contains(document.activeElement) ? document.activeElement.getAttribute('data-path') : null;
+            var ae = document.activeElement && el.tree.contains(document.activeElement) ? document.activeElement : null;
+            var focusPath = ae ? ae.getAttribute('data-path') : null, focusCheck = ae ? ae.getAttribute('data-fb-check') : null;
             var seen = {};
             /* The home directory is a root of its own, first, since it is
                where the changes happen; the site follows. */
             var boundary = navigationRoot && F.resolve(null, navigationRoot);
             el.tree.innerHTML = navigationRoot ? (boundary ? treeNode(boundary, seen) : '') : (F.home() ? treeNode(F.home(), seen) : '') + treeNode(F.root(), seen);
             if (window.pudlTree) { window.pudlTree.enhance(el.tree); }
+            finishChecks(el.tree);
             if (focusPath) {
                 var f = el.tree.querySelector('a[data-path="' + CSS.escape(focusPath) + '"]');
                 if (f) { el.tree.querySelectorAll('a[tabindex="0"]').forEach(function (a) { a.tabIndex = -1; }); f.tabIndex = 0; f.focus(); }
+            } else if (focusCheck) {
+                var box = el.tree.querySelector('input[data-fb-check="' + CSS.escape(focusCheck) + '"]');
+                if (box) { box.focus(); }
             }
         }
 
@@ -259,6 +392,7 @@
             if (drawn) { return; }
             a.insertAdjacentHTML('afterend', branch(node ? kidsOf(node) : [], {}));
             window.pudlTree.enhance(el.tree);
+            finishChecks(el.tree);
             if (o.onRender) { o.onRender(); }
         }
 
@@ -285,11 +419,12 @@
             var sel = live && selected === c;
             var href = o.rowLinks === false ? null : kind === 'dir' ? linkFor(c) : (o.addressOf ? o.addressOf(c) : null);
             var name = esc(r.title || c.name) + (kind === 'dir' ? '/' : '');
+            var check = c.special ? { before: '', after: '' } : checkOf(c, r.title || c.name);
             return '<tr class="fm-row" data-name="' + esc(c.name) + '" aria-selected="' + sel + '" tabindex="' + (live && (sel || (!selected && c === list[0])) ? '0' : '-1') + '"' +
                 (o.draggable && inHome(c) && !r.special ? ' draggable="true"' : '') + '>' +
-                '<td class="fm-c-name"><span class="fm-cell">' + glyph(kind) +
+                '<td class="fm-c-name"><span class="fm-cell">' + check.before + glyph(kind) +
                 (href ? '<a class="fm-name" href="' + esc(href) + '">' + name + '</a>' : '<span class="fm-name">' + name + '</span>') +
-                (r.title && r.title !== c.name && !r.home && !r.contentFacet ? '<span class="fm-title">' + esc(c.name) + '</span>' : '') + '</span></td>' +
+                (r.title && r.title !== c.name && !r.home && !r.contentFacet ? '<span class="fm-title">' + esc(c.name) + '</span>' : '') + check.after + '</span></td>' +
                 '<td class="fm-c-kind">' + KIND_NAMES[kind] + '</td>' +
                 '<td class="fm-c-date">' + esc(date && !isNaN(date) && o.formatDate ? o.formatDate(date) : fmtDate(date)) + '</td>' +
                 '<td class="fm-c-size num">' + esc(fmtSize(F.size(c))) + '</td></tr>';
@@ -330,6 +465,7 @@
             var to = Math.min(list.length, at + ROWS_AT_ONCE), html = '';
             for (var i = at; i < to; i++) { html += rowMarkup(list[i], list, true); drawn.keys.push(keys[i]); }
             el.rows.insertAdjacentHTML('beforeend', html);
+            finishChecks(el.rows);
             return to;
         }
         function addLater(token, list, keys, at) {
@@ -417,6 +553,33 @@
 
         function onRowSelect(e) { selected = entry(e.target.getAttribute('data-name')); if (o.onSelect) { o.onSelect(selected); } changed(); }
         function onRowOpen(e) { var c = entry(e.target.getAttribute('data-name')); if (c) { selected = c; open(c); } }
+        /* === Ticking ===================================================== */
+
+        function nodeAt(path) { return typeof path === 'string' ? F.resolve(null, path) : path; }
+        function tick(node) {
+            if (!checks || !node) { return; }
+            var s = checks.state(node).state;
+            if (s === 'unavailable') { render(); return; }
+            var changes = checks.set(node, s === 'ticked' ? 'clear' : 'ticked');
+            render();
+            var now = checks.state(node);
+            if (o.checks.onChange) { o.checks.onChange({ node: node, path: F.pathOf(node), state: now.state, changes: changes }); }
+        }
+        function onCheck(e) {
+            var box = e.target.closest && e.target.closest('input[data-fb-check]');
+            if (!box || !root.contains(box)) { return; }
+            tick(nodeAt(box.getAttribute('data-fb-check')));
+        }
+        /* Space ticks the entry with focus, in the tree or the list. */
+        function onCheckKey(e) {
+            if (!checks || e.key !== ' ' || e.altKey || e.ctrlKey || e.metaKey) { return; }
+            var a = e.target.closest && e.target.closest('.fm-tree a[data-path]'), tr = e.target.tagName === 'TR' && e.target.closest('tr.fm-row');
+            var node = a ? F.resolve(null, a.getAttribute('data-path')) : tr && tr.getAttribute('data-name') !== '..' ? F.childNamed(cwd, tr.getAttribute('data-name')) : null;
+            if (!node) { return; }
+            e.preventDefault();
+            tick(node);
+        }
+
         function onRowKey(e) {
             if (e.target.tagName !== 'TR') { return; }
             if (e.key === 'Backspace') { if (o.navigate !== false) { up(); } e.preventDefault(); return; }
@@ -478,6 +641,7 @@
         }
 
         root.addEventListener('click', onClick);
+        if (checks) { root.addEventListener('change', onCheck); root.addEventListener('keydown', onCheckKey); }
         root.addEventListener('dragover', onDragOver);
         root.addEventListener('dragleave', onDragLeave);
         root.addEventListener('drop', onDrop);
@@ -498,8 +662,12 @@
         var start = o.start ? F.resolve(null, o.start) : null;
         cwd = start && start.children ? start : F.root();
         if (navigationRoot && !allowed(F.pathOf(cwd))) throw new Error('The starting folder is outside the navigation root.');
-        for (var x = cwd; x; x = x.parent) { expanded[F.pathOf(x)] = true; }
-        if (F.home()) { expanded[F.pathOf(F.home())] = true; }
+        /* With ticks, folders start closed: the person opens what they
+           want to choose in. */
+        if (!checks) {
+            for (var x = cwd; x; x = x.parent) { expanded[F.pathOf(x)] = true; }
+            if (F.home()) { expanded[F.pathOf(F.home())] = true; }
+        }
         (o.expand || []).forEach(function (p) { var n = F.resolve(null, p); if (n && n.children) { expanded[F.pathOf(n)] = true; } });
         render();
 
@@ -553,10 +721,19 @@
             },
             /* Says when something a snapshot holds changes. */
             onChange: function (fn) { changed = fn; },
+            /* The ticks, with the checks option (see Ticks above). */
+            checks: checks ? {
+                state: function (n) { n = nodeAt(n); if (!n) { return null; } checks.fresh(); return checks.state(n); },
+                set: function (n, v) { n = nodeAt(n); if (!n) { return []; } var c = checks.set(n, v); render(); return c; },
+                ticked: function () { var top = navigationRoot ? F.resolve(null, navigationRoot) : F.root(); return top ? checks.ticked(top) : []; },
+                reset: function () { checks.reset(); render(); }
+            } : null,
             destroy: function () {
                 destroyed = true;
                 if (unsubscribe) { unsubscribe(); }
                 root.removeEventListener('click', onClick);
+                root.removeEventListener('change', onCheck);
+                root.removeEventListener('keydown', onCheckKey);
                 root.removeEventListener('dragover', onDragOver);
                 root.removeEventListener('dragleave', onDragLeave);
                 root.removeEventListener('drop', onDrop);
@@ -797,6 +974,7 @@
         create: create,
         pick: pick,
         markup: markup,
+        checkModel: checkModel,
         glyph: glyph,
         kindName: function (kind) { return KIND_NAMES[kind]; },
         esc: esc,
