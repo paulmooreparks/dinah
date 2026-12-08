@@ -4,13 +4,15 @@
 // the Docs applet, so that its Review menu and its toolbar can have them.
 const { launch } = require('./lib/page');
 (async () => {
-  const lines = Array.from({ length: 160 }, (_, i) => i === 150 ? 'The needle phrase is here, far below the top.' : 'Filler paragraph number ' + i + ' of the long document.');
+  // The words are in the document twice, and the comment is on the second, so
+  // going to it must reveal that one and not the first match from the top.
+  const lines = Array.from({ length: 160 }, (_, i) => i === 150 ? 'The needle phrase is here, far below the top.' : i === 100 ? 'An earlier needle phrase that nobody commented on.' : 'Filler paragraph number ' + i + ' of the long document.');
   const t = await launch({
     viewport: { width: 1600, height: 900 },
     app: lines => {
       window.__calls = [];
       const text = '# Long\n\n' + lines.join('\n\n') + '\n';
-      const at = text.indexOf('needle phrase');
+      const at = text.lastIndexOf('needle phrase');
       const draft = { id: 'd0000000000000000000000000000001', title: 'long.md', text, revision: 'r1',
         origin: { kind: 'local-folder', workspaceId: 'w1', sourceId: 'local', path: 'long.md' },
         baseline: { text, revision: 'b1', title: 'long.md' } };
@@ -60,7 +62,7 @@ const { launch } = require('./lib/page');
 
     // The words are far below the top, out of sight, until the quote is chosen.
     const inView = () => p.evaluate(() => {
-      const el = [...document.querySelectorAll('.content-applet p')].find(e => e.textContent.includes('needle phrase'));
+      const el = [...document.querySelectorAll('.content-applet p')].find(e => e.textContent.includes('far below'));
       let s = el.parentElement;
       while (s && !((getComputedStyle(s).overflowY === 'auto' || getComputedStyle(s).overflowY === 'scroll') && s.scrollHeight > s.clientHeight)) s = s.parentElement;
       const a = el.getBoundingClientRect(), b = s.getBoundingClientRect();
@@ -68,9 +70,26 @@ const { launch } = require('./lib/page');
     });
     ok('the commented words start out of sight', !(await inView()));
     await quote.click();
-    await p.waitForTimeout(200);
-    ok('choosing the quote selects the commented words', await p.evaluate(() => String(window.getSelection()).toLowerCase() === 'needle phrase'));
-    ok('choosing the quote scrolls the commented words into view', await inView());
+    // Docs reveals the words through its own action, which reads the
+    // document first, so the checks wait for it rather than a fixed time.
+    const selected = () => p.evaluate(() => {
+      const sel = window.getSelection(), at = sel.rangeCount && sel.getRangeAt(0).startContainer;
+      const block = at && (at.nodeType === 1 ? at : at.parentElement);
+      return String(sel).toLowerCase() === 'needle phrase' && !!block && block.textContent.includes('far below');
+    });
+    const within = async (check, ms) => { for (const end = Date.now() + ms; Date.now() < end; await p.waitForTimeout(50)) if (await check()) return true; return check(); };
+    ok('choosing the quote selects the commented words', await within(selected, 3000));
+    // The selected words themselves are in view in the pane that scrolls.
+    const wordsInView = () => p.evaluate(() => {
+      const sel = window.getSelection();
+      if (!sel.rangeCount) return false;
+      const range = sel.getRangeAt(0), a = range.getBoundingClientRect();
+      let s = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
+      while (s && !((getComputedStyle(s).overflowY === 'auto' || getComputedStyle(s).overflowY === 'scroll') && s.scrollHeight > s.clientHeight)) s = s.parentElement;
+      const b = s.getBoundingClientRect();
+      return a.height > 0 && a.top >= b.top && a.bottom <= b.bottom;
+    });
+    ok('choosing the quote scrolls the commented words into view', await within(wordsInView, 3000));
     await t.shot('document-comments-reveal');
 
     // The comment commands are the host's for Docs, at most eight in all,

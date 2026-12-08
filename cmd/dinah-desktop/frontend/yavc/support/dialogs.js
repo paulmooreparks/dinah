@@ -22,6 +22,10 @@
      yavcDialog.askSave(name, opts)                      -> 'save', 'discard' or null
          opts: { many, signal }: many asks for several documents at once; an
          aborted signal closes the question as Cancel
+     yavcDialog.askReplace(names, opts)                  -> 'replace', 'keep' or null
+         names: the files already there; opts: { verb: 'upload', 'move' or 'copy',
+         where: the folder, keep: the name Keep Both gives the first, others: how
+         many other files go either way, signal }. One choice covers every name.
 
    Each dialog is made for its question and removed after it, labels its
    title and its field, puts focus on the field or on the safe button, and
@@ -225,5 +229,21 @@
         }).then(function (r) { return r.value === 'save' || r.value === 'discard' ? r.value : null; });
     }
 
-    window.yavcDialog = Object.freeze({ open: open, askText: askText, askChoice: askChoice, confirm: confirm, askSave: askSave, pathField:pathField, wirePaths:wirePaths,referenceFrom:referenceFrom });
+    /* A file going into a folder that already has a file of its name (DESIGN.md decision 223): Cancel, Replace in the danger style, since the old
+       contents are lost, and Keep Both, the primary button, which gives the new file a number. Laid out as askSave is. */
+    function askReplace(names, opts) {
+        opts = opts || {};
+        var verbs = { upload: ['uploading', 'uploads', 'upload'], move: ['moving', 'moves', 'move'], copy: ['copying', 'copies', 'copy'] }, v = verbs[opts.verb] || verbs.upload;
+        var one = names.length === 1, others = opts.others || 0, where = opts.where || 'this folder';
+        var listed = names.slice(0, 8).map(function (n) { return '<li>' + esc(n) + '</li>'; }).join('') + (names.length > 8 ? '<li>' + esc('and ' + (names.length - 8) + ' more') + '</li>' : '');
+        var body = one
+            ? '<p>' + esc('A file named ' + names[0] + ' is already in ' + where + '. Replace overwrites it with the one you are ' + v[0] + '. Keep Both ' + v[1] + ' yours as ' + opts.keep + '.') + '</p>'
+            : '<p>' + esc('These files are already in ' + where + ':') + '</p><ul>' + listed + '</ul><p>' +
+                esc('Your choice applies to all ' + names.length + '. Keep Both gives each new file a number, as ' + opts.keep + '.' + (others ? ' Your other ' + others + (others === 1 ? ' file ' + v[1] : ' files ' + v[2]) + ' either way.' : '')) + '</p>';
+        return open({ title: one ? 'Replace ' + names[0] + '?' : 'Replace ' + names.length + ' files?', body: body, warn: true, signal: opts.signal,
+            buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'replace', label: one ? 'Replace' : 'Replace All', danger: true, submit: false }, { id: 'keep', label: 'Keep Both', primary: true }]
+        }).then(function (r) { return r.value === 'replace' || r.value === 'keep' ? r.value : null; });
+    }
+
+    window.yavcDialog = Object.freeze({ open: open, askText: askText, askChoice: askChoice, confirm: confirm, askSave: askSave, askReplace: askReplace, pathField:pathField, wirePaths:wirePaths,referenceFrom:referenceFrom });
 })();

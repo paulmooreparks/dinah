@@ -53,7 +53,7 @@ func TestYavcPudlPatchCompatibility(t *testing.T) {
 
 // The yavc.app content release Dinah vendors (frontend/YAVC.md). Changing
 // it means replacing frontend/yavc whole with another reviewed release.
-const yavcReleaseDigest = "9b6e4a312e2f181668b908e3c64ad8f7cfe5712e19c7bac6f27e394e609ea2d3"
+const yavcReleaseDigest = "5219deedc839ff7360a62a251f32ac810c59bcc0126cd157ed4175bf04eabed1"
 
 // yavcReleaseOmitted are the release's files Dinah does not ship: its
 // demonstration hosts and their Go module files. Its PUDL is checked

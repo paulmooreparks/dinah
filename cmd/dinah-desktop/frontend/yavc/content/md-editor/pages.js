@@ -537,10 +537,19 @@
         }
         /* A pass that is waiting for its frame is work the host counts before it says the document has settled (docs/settled-signal.md). A pass
            that changes the page asks for the next one before it ends, so the count does not reach nothing between two passes. */
-        var held = null;
+        var held = null, editTimer = 0;
+        function hold() { if (!held && typeof o.busy === 'function') { held = o.busy(); } }
+        /* Keep the mapped page gaps while consecutive edits arrive. Measure the final text after the same quiet interval used to write Markdown. */
+        function edited(v) {
+            if (!alive) { return; }
+            hold();
+            cancelAnimationFrame(raf); raf = 0;
+            clearTimeout(editTimer);
+            editTimer = setTimeout(function () { editTimer = 0; schedule(v); }, 300);
+        }
         function schedule(v) {
-            if (raf || !alive) { return; }
-            held = typeof o.busy === 'function' ? o.busy() : null;
+            if (raf || editTimer || !alive) { return; }
+            hold();
             raf = requestAnimationFrame(function () { var done = held; held = null; try { pass(v); } finally { if (done) { done(); } } });
         }
         function pass(v) {
@@ -606,7 +615,7 @@
                 /* A picture or a font that arrives is real input, and one that the page's own gaps draw again (the copy of a repeated header) is not. It also changes how a table lays out by its content, so the measures of the tables are taken again. */
                 function loaded(e) { if (e && e.target && e.target.closest && e.target.closest('.doc-page-gap')) { return; } if(e&&e.type==='loadingdone'&&!rememberLoadedFonts(e.fontfaces||[]))return;v.dom.querySelectorAll('.pm-source table').forEach(function(table){var fit=fittedTables.get(table);if(fit)fit.context=null;});tableCache.widths=new WeakMap();seenDoc=null;schedule(v); }
                 v.dom.addEventListener('load', loaded, true); document.fonts.addEventListener('loadingdone', loaded); schedule(v);
-                return { update: function () { schedule(v); }, destroy: function () { alive = false; cancelAnimationFrame(raf); raf = 0; if (held) { var done = held; held = null; done(); } ro.disconnect(); o.page.querySelectorAll('.doc-table-gap-cover,.doc-row-header-layer,.doc-table-cut-border').forEach(function(node){node.remove();}); v.dom.removeEventListener('load', loaded, true); document.fonts.removeEventListener('loadingdone', loaded); } };
+                return { update: function (v, previous) { if (v.state.doc !== previous.doc && o.pagination && o.pagination()) { edited(v); } else { schedule(v); } }, destroy: function () { alive = false; clearTimeout(editTimer); editTimer = 0; cancelAnimationFrame(raf); raf = 0; if (held) { var done = held; held = null; done(); } ro.disconnect(); o.page.querySelectorAll('.doc-table-gap-cover,.doc-row-header-layer,.doc-table-cut-border').forEach(function(node){node.remove();}); v.dom.removeEventListener('load', loaded, true); document.fonts.removeEventListener('loadingdone', loaded); } };
             }
         });
     }

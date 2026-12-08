@@ -41,9 +41,18 @@
 
         /* The layer covers the picture exactly, wherever the picture is
            drawn and at whatever size, since the drawing scales to fit. */
+        var watchedImg = null;
         function fitLayer() {
             var img = place.querySelector(':scope > img.sc-diagram-image');
             if (!img || !out) { layer.style.display = 'none'; return; }
+            /* A picture the D2 client has just put in may not have loaded, and in Firefox and WebKit its box is not its size until it has, while the
+               place keeps its own size. So the layer is fitted again when the picture loads, and whenever the picture's own box changes (docs/review.md,
+               "The Diagrams layer is fitted to a redrawn picture"). */
+            if (img !== watchedImg) {
+                if (ro) { if (watchedImg) { ro.unobserve(watchedImg); } ro.observe(img); }
+                if (!img.complete) { img.addEventListener('load', fitLayer, { once: true }); }
+                watchedImg = img;
+            }
             var pr = place.getBoundingClientRect(), ir = img.getBoundingClientRect();
             layer.style.display = '';
             layer.style.left = (ir.left - pr.left + place.scrollLeft) + 'px';

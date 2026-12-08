@@ -7,8 +7,11 @@
         await K.loadScript(K.here + 'vendor/fontkit-1.1.1/fontkit.js' + K.stamp);
         var D = window.PDFLib, pdf = await D.PDFDocument.create(), fonts = [];
         pdf.registerFontkit(window.fontkit);
-        for (var name of ['Roboto-Regular.ttf', 'Roboto-Medium.ttf', 'Roboto-Italic.ttf', 'Roboto-MediumItalic.ttf']) {
-            var response = await fetch(K.here + 'vendor/pdfmake-0.2.23/' + name + K.stamp);
+        /* Noto Sans draws the text, and Roboto the runs the export marked as its fallback (export.js, pdfModel; DESIGN.md decision 222). Each family
+           is in the order bold and italic choose. */
+        for (var name of ['noto-sans-2.015/NotoSans-Regular.ttf', 'noto-sans-2.015/NotoSans-Bold.ttf', 'noto-sans-2.015/NotoSans-Italic.ttf', 'noto-sans-2.015/NotoSans-BoldItalic.ttf',
+            'pdfmake-0.2.23/Roboto-Regular.ttf', 'pdfmake-0.2.23/Roboto-Medium.ttf', 'pdfmake-0.2.23/Roboto-Italic.ttf', 'pdfmake-0.2.23/Roboto-MediumItalic.ttf']) {
+            var response = await fetch(K.here + 'vendor/' + name + K.stamp);
             if (!response.ok) throw new Error('The bundled PDF font is missing.');
             fonts.push(await pdf.embedFont(await response.arrayBuffer(), { subset: true }));
         }
@@ -16,7 +19,7 @@
         var page = model.page, margins = page.margins, width = page.width - margins[0] - margins[2], height = page.height - margins[1] - margins[3];
         var notes = new Map(), pages = [], current = null, seen = new Set(), pending = [], links = [], destinations = new Map();
         function color(hex) { hex = hex || '202124'; return D.rgb(parseInt(hex.slice(0, 2), 16) / 255, parseInt(hex.slice(2, 4), 16) / 255, parseInt(hex.slice(4, 6), 16) / 255); }
-        function font(run) { return fonts[(run.bold ? 1 : 0) + (run.italic ? 2 : 0)]; }
+        function font(run) { return fonts[(run.bold ? 1 : 0) + (run.italic ? 2 : 0) + (run.fallback ? 4 : 0)]; }
         function size(run) { return (run.size || 11) * (run.sup || run.sub || run.footnote ? .75 : 1); }
         function measure(text, run) {
             var f = font(run), allowed = coverage[fonts.indexOf(f)];

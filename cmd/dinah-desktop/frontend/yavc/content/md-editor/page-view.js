@@ -450,7 +450,10 @@ var schemaCache = null;
       return sync().then(close).catch(function (err) { on = true; if (view) view.setProps({ editable: function () { return !sourceStale && !frozen; } }); o.page.classList.add('page-view'); throw err; });
     }
     function close() {
+      pointerEntering = false;
+      focusWithoutGesture = false;
       if (view) { view.destroy(); view = null; }
+      seenSelection = null;
       shown = null;
       o.changed();
     }
@@ -504,8 +507,11 @@ var schemaCache = null;
             setTimeout(function () { if (view && !view.composing) { if (dirty) schedule(); o.changed(true); } }, 0);
           });
         }
+        seenSelection = domSelection();
         shown = text;
         dirty = false;
+        pointerEntering = false;
+        focusWithoutGesture = false;
         updating(false);
         pristine = new WeakSet();
         view.state.doc.forEach(function (n) { pristine.add(n); });
@@ -545,7 +551,13 @@ var schemaCache = null;
       if ((!on || sourceStale || frozen) && tr.docChanged && !tr.getMeta('fromText')) return;
       view.updateState(view.state.apply(tr));
       if (tr.scrolledIntoView) revealSelection();
-      seenSelection = domSelection();
+      /* Record the browser's selection only when this transaction set the
+         selection or changed the document. A metadata-only transaction (such
+         as suggestions or pagination) leaves the state's selection untouched,
+         and recording an unread browser selection here would make
+         syncSelection ignore it indefinitely. */
+      if (tr.selectionSet || tr.docChanged) seenSelection = domSelection();
+      if (tr.docChanged || tr.selectionSet) focusWithoutGesture = false;
       /* The reader moved the selection (a click, an arrow key): the host maps it to the text. A selection the host itself mirrored is not told back. */
       if (tr.selectionSet && !tr.docChanged && !tr.getMeta('mirror') && o.selected) { o.selected(); }
       var edited = tr.docChanged && !tr.getMeta('fromText');
@@ -1108,6 +1120,28 @@ var schemaCache = null;
       var s = found.spans[i];
       view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, s.from, s.to)).scrollIntoView().setMeta(findKey, true));
     }
+    /* Select the requested occurrence in the document model and scroll it into
+       view without opening Find or changing its highlight state. */
+    function reveal(matcher, occurrence) {
+      if (!view || !matcher) return { matches: 0, occurrence: -1 };
+      var spans = [];
+      blockTexts(view.state.doc).forEach(function (b) {
+        (matcher(b.text) || []).forEach(function (m) {
+          if (m.to > m.from) spans.push({ from: b.map[m.from], to: b.map[m.to - 1] + 1 });
+        });
+      });
+      if (occurrence < 0 || occurrence >= spans.length) return { matches: spans.length, occurrence: -1 };
+      var s = spans[occurrence];
+      view.dom.focus({ preventScroll: true });
+      view.dispatch(view.state.tr.setSelection(PM.TextSelection.create(view.state.doc, s.from, s.to)).scrollIntoView().setMeta('addToHistory', false));
+      if (o.scroll.scrollHeight <= o.scroll.clientHeight) {
+        try {
+          var at = view.domAtPos(s.from), node = at && at.node ? (at.node.nodeType === 1 ? at.node : at.node.parentElement) : null;
+          if (node) node.scrollIntoView({ block: 'center', inline: 'nearest' });
+        } catch (err) { }
+      }
+      return { matches: spans.length, occurrence: occurrence };
+    }
     function matchText(i) { return found.spans[i] ? found.spans[i].text : ''; }
     function replaceMatch(i, text) {
       if (!view || !found.spans[i]) return;
@@ -1125,6 +1159,14 @@ var schemaCache = null;
     }
     function selectionText() { return view ? view.state.doc.textBetween(view.state.selection.from, view.state.selection.to, ' ') : ''; }
 
+    /* The drawing of the selected node when that node has a form to change it, a picture, a drawn block or an inline shortcode such as a status
+       label, or null (openSelected, and the context menu's Change It through the page's API). */
+    function selectedForm(v) {
+      v = v || view;
+      if (!v || !(v.state.selection instanceof PM.NodeSelection)) return null;
+      var drawn = v.nodeDOM(v.state.selection.from);
+      return drawn && typeof drawn.pmOpenForm === 'function' ? drawn : null;
+    }
     /* The draft's suggestions, as the Editor has them: its text, and each
        placed suggestion with where it sits in that text. */
     function suggest(text, list) {
@@ -1209,6 +1251,15 @@ var schemaCache = null;
         }
         return PM.splitListItem(n.list_item, task ? { checked: false } : undefined)(state, d);
       }
+      /* Enter on a selected picture, drawn block or inline shortcode, such as a status label, opens its form, as a press on it does, so it can be
+         changed without a pointer (docs/review.md, "A picture or label can be changed from the keyboard"). */
+      function openSelected(state, d, v) {
+        if (!(state.selection instanceof PM.NodeSelection)) return false;
+        var drawn = v && selectedForm(v);
+        if (!drawn) return false;
+        if (d) drawn.pmOpenForm();
+        return true;
+      }
       /* Three or more of - * or _ alone in a paragraph, with Enter pressed at their end, are a thematic break, as Markdown writes one. The
          rule is made as the engine reads that source, so it is the block a file with it would have, and it is put in only if the
          page is as it was when Enter was pressed. */
@@ -1263,11 +1314,32 @@ var schemaCache = null;
           return true;
         };
       }
+      /* End and Home on the last or first visual line of a textblock update ProseMirror's selection in the same keydown turn. Left to the
+         browser right after focus enters the editor, Firefox can fire ProseMirror's 20 ms focus timer before selectionchange and revert the
+         caret back to the clicked offset. Wrapped or multi-line blocks fall through to the browser when the caret is not on that line. */
+      function toLineEnd(atStart) {
+        return function (state, dispatch, view) {
+          var sel = state.selection;
+          if (!(sel instanceof PM.TextSelection) || !sel.$head.parent.isTextblock) return false;
+          var target = atStart ? sel.$head.start() : sel.$head.end();
+          if (sel.empty && sel.head === target) return false;
+          try {
+            var here = view.coordsAtPos(sel.head), there = view.coordsAtPos(target);
+            if (Math.abs(here.top - there.top) > 4 || Math.abs(here.bottom - there.bottom) > 4) return false;
+          } catch (err) { return false; }
+          if (dispatch) dispatch(state.tr.setSelection(PM.TextSelection.create(state.doc, target)).scrollIntoView());
+          return true;
+        };
+      }
       return [
         /* A key is handled with the selection the browser has now. A caret moved by the browser's own key (End, an arrow, a click) reaches the
            state on a later selectionchange event, and a key that follows it at once, as a script sends them, found the old selection and
            typed or broke a line there (docs/backlog.md; syncSelection). This runs before every other key handler of the page. */
-        new PM.Plugin({ props: { handleKeyDown: function () { syncSelection(); return false; } } }),
+        new PM.Plugin({ props: { handleKeyDown: function (v, event) {
+          syncSelection();
+          if (event.key !== 'Shift' && event.key !== 'Control' && event.key !== 'Alt' && event.key !== 'Meta') focusWithoutGesture = false;
+          return false;
+        } } }),
         listShortcuts(schema),
         taskBoxes(schema),
         footnoteNumbers(),
@@ -1282,10 +1354,11 @@ var schemaCache = null;
         PM.keymap({
           'Tab': PM.chainCommands(PM.goToNextCell(1), addRowAtEnd, sink),
           'Shift-Tab': PM.chainCommands(PM.goToNextCell(-1), lift),
-          'Enter': PM.chainCommands(ruleFromText, exitBox, leaveEmptyItem, splitItem),
+          'Enter': PM.chainCommands(openSelected, ruleFromText, exitBox, leaveEmptyItem, splitItem),
           'Backspace': leaveEmptyItem,
           'Shift-Enter': lineBreak,
           'Mod-z': PM.undo, 'Mod-y': PM.redo, 'Mod-Shift-z': PM.redo,
+          'End': toLineEnd(false), 'Home': toLineEnd(true),
           'Mod-End': toEnd(false), 'Mod-Home': toEnd(true)
         }),
         PM.keymap(PM.baseKeymap),
@@ -1495,7 +1568,7 @@ var schemaCache = null;
         var q = query(v.state);
         close();
         if (q) v.dispatch(v.state.tr.delete(q.from, q.to));
-        if (typeof item.run === 'function') { Promise.resolve(item.run()).catch(function(err){if(o.say)o.say(String(err&&err.message||err),true);}); return; }
+        if (typeof item.run === 'function') { var ran;try{ran=item.run();}catch(thrown){ran=Promise.reject(thrown);}Promise.resolve(ran).catch(function(err){if(o.say)o.say(String(err&&err.message||err),err&&err.refusal?'warn':true);}); return; }
         if (item.markdown && !insertOf(item.id)) { insertMarkdown(item.markdown); return; }
         run(item.id);
       }
@@ -1786,6 +1859,12 @@ var schemaCache = null;
       dom.addEventListener('mousedown', function (e) {
         if (box || e.button !== 0 || e.target.closest('summary') || e.target.closest('a[href]') && e.ctrlKey) return;
         e.preventDefault();
+        dom.pmOpenForm();
+      });
+      /* Opens the block's form, or its Markdown: from a press, from Enter on the block when it is selected, or from the context menu's Change It
+         (selectedForm; docs/review.md, "A picture or label can be changed from the keyboard"). */
+      dom.pmOpenForm = function () {
+        if (box) return;
         /* The host may take the block as a form, a picture's say; its
            answer is the new source, '' to take the block out, or null. */
         var original = shownNode, generation = loading;
@@ -1802,8 +1881,8 @@ var schemaCache = null;
           if (value === '') { v.dispatch(v.state.tr.delete(pos, pos + shownNode.nodeSize)); v.focus(); return; }
           take(value);
           v.focus();
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
-      });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
+      };
       draw(node);
       // Inserting a code block opens its Markdown at once, the code selected.
       dom.pmEdit = function () {
@@ -1862,10 +1941,10 @@ var schemaCache = null;
             doc.descendants(function(node,pos){if(node.isText&&mark.isInSet(node.marks))ranges.push({from:pos,to:pos+node.nodeSize});});
             var at=view.posAtDOM(drawn.contentDOM,0),range=ranges.find(function(r){return r.from<=at&&r.to>=at;});if(!range)return;
             var start=range.from,end=range.to;for(var i=ranges.indexOf(range)-1;i>=0&&ranges[i].to===start;i--)start=ranges[i].from;for(var j=ranges.indexOf(range)+1;j<ranges.length&&ranges[j].from===end;j++)end=ranges[j].to;
-            Promise.resolve(o.editHostSpan(mark.attrs.name,mark.attrs.open)).then(function(next){
+            Promise.resolve().then(function(){return o.editHostSpan(mark.attrs.name,mark.attrs.open);}).then(function(next){
               if(next==null||!on||view!==target||view.state.doc!==doc||loading!==ticket||sourceStale||frozen)return;
               var tr=view.state.tr.removeMark(start,end,mark);if(next)tr.addMark(start,end,mark.type.create({name:mark.attrs.name,open:next}));view.dispatch(tr);
-            }).catch(function(err){if(o.say)o.say(String(err&&err.message||err),true);});
+            }).catch(function(err){if(o.say)o.say(String(err&&err.message||err),err&&err.refusal?'warn':true);});
           });
         }
         return drawn;
@@ -1950,6 +2029,10 @@ var schemaCache = null;
       dom.addEventListener('mousedown', function (e) {
         if (e.button !== 0) return;
         e.preventDefault();
+        dom.pmOpenForm();
+      });
+      /* Opens the shortcode's form: from a press, from Enter when it is selected, or from the context menu's Change It (selectedForm). */
+      dom.pmOpenForm = function () {
         var original = current, generation = loading;
         function activeAtom() { var at = getPos(); return on && view === v && loading === generation && typeof at === 'number' && v.state.doc.nodeAt(at) && v.state.doc.nodeAt(at).eq(original); }
         Promise.resolve(sync()).then(function () {
@@ -1966,8 +2049,8 @@ var schemaCache = null;
             v.dispatch(v.state.tr.setNodeMarkup(at, null, { src: value, html: r && r.html || '' }));
             v.focus();
           });
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
-      });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
+      };
       return {
         dom: dom,
         update: function (nd) { if (nd.type !== node.type) return false; if (nd.attrs.html !== current.attrs.html || nd.attrs.src !== current.attrs.src) draw(nd); current = nd; return true; },
@@ -2034,7 +2117,7 @@ var schemaCache = null;
             v.dispatch(v.state.tr.replaceWith(here, here + latest.nodeSize, json.map(function (item) { return v.state.schema.nodeFromJSON(item); })).scrollIntoView());
             v.focus();
           });
-        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), true); });
+        }).catch(function (err) { if (on && view === v) o.say(String(err && err.message || err), err && err.refusal ? 'warn' : true); });
         return;
       }
       if (action === 'args') {
@@ -2450,6 +2533,11 @@ var schemaCache = null;
     function staleInput(event) { if (sourceStale) { event.preventDefault(); event.stopPropagation(); } }
     o.page.addEventListener('mousedown', staleInput, true);
     o.page.addEventListener('mousedown', rememberPointerSelection, true);
+    o.page.addEventListener('touchstart', rememberTouchSelection, true);
+    o.page.addEventListener('mouseup', clearPointerEntering, true);
+    o.page.addEventListener('touchend', clearPointerEntering, true);
+    o.page.addEventListener('focusin', handlePageFocusIn);
+    o.page.addEventListener('focusout', handlePageFocusOut);
     o.page.addEventListener('beforeinput', staleInput, true);
 
     /* ProseMirror takes the browser's selection into its state when the browser's selectionchange event comes, which is a task of its own
@@ -2457,8 +2545,11 @@ var schemaCache = null;
        time acts on the one before. So each entry of the API that reads or changes the selection first reads the browser's own selection
        (view.root.getSelection and posAtDOM, both documented) and, when it differs from the state's, makes it the state's. Only a text
        selection outside a table is replaced without a new pointer gesture. Inside a table the state remains authoritative after a redraw
-       (decision 160); a fresh pointer selection can be read only in the document and cell where that gesture began. */
-    var seenSelection = null, pointerSelection = null;
+       (decision 160); a fresh pointer selection can be read only in the document and cell where that gesture began. When focus returns
+       to the editor without a pointer gesture inside it (for example when a dialog closes), Firefox and WebKit can synthesize a collapsed
+       DOM selection at the start of the document before ProseMirror restores the state's selection; until a gesture or state update
+       follows, that focus-restoration selection is not read back into the state. */
+    var seenSelection = null, pointerSelection = null, pointerEntering = false, focusWithoutGesture = false, restoringFocus = false;
     /* A selection of table cells stays until the next gesture. The table plugin keeps it while the mouse is down, and when the browser reports
        its own selection after the button is up, ProseMirror built a text selection from that report. WebKit on the hosted runner reported a
        range inside the last cell a few milliseconds after mouseup, so a drag across four cells ended as a text selection inside one of them. When
@@ -2471,6 +2562,8 @@ var schemaCache = null;
         props: {
           handleDOMEvents: { mousedown: gesture, touchstart: gesture, keydown: gesture },
           createSelectionBetween: function (v, $anchor, $head) {
+            if (focusWithoutGesture && $anchor.pos === $head.pos &&
+                PM.TextSelection.between($anchor, $head).eq(PM.TextSelection.near(v.state.doc.resolve(0), 1))) return v.state.selection;
             var cells = v.state.selection;
             if (!(cells instanceof PM.CellSelection) || cellsGesture !== gestures) return null;
             function inside(pos) { var found = false; cells.forEachCell(function (node, at) { if (pos > at && pos < at + node.nodeSize) found = true; }); return found; }
@@ -2489,8 +2582,38 @@ var schemaCache = null;
       return element && element.closest('td, th');
     }
     function rememberPointerSelection(event) {
-      pointerSelection = !sourceStale && view && event.button === 0 && view.dom.contains(event.target)
+      var inside = !sourceStale && view && view.dom.contains(event.target);
+      if (inside) {
+        if (!view.hasFocus()) pointerEntering = true;
+        focusWithoutGesture = false;
+      }
+      pointerSelection = inside && event.button === 0
         ? { doc: view.state.doc, cell: selectionCell(event.target), target: event.target, node: view.state.selection instanceof PM.NodeSelection ? view.state.selection : null } : null;
+    }
+    function rememberTouchSelection(event) {
+      if (!sourceStale && view && view.dom.contains(event.target)) {
+        if (!view.hasFocus()) pointerEntering = true;
+        focusWithoutGesture = false;
+      }
+    }
+    function clearPointerEntering() { pointerEntering = false; }
+    function handlePageFocusIn(event) {
+      if (restoringFocus || !view || !view.dom.contains(event.target)) return;
+      var entered = pointerEntering;
+      pointerEntering = false;
+      if (event.target !== view.dom || entered) return;
+      focusWithoutGesture = true;
+      if (on && !sourceStale && !frozen && view.editable && view.hasFocus()) {
+        restoringFocus = true;
+        try { view.focus(); } finally { restoringFocus = false; }
+        seenSelection = domSelection();
+      }
+    }
+    function handlePageFocusOut(event) {
+      if (!view || !event.relatedTarget || !view.dom.contains(event.relatedTarget)) {
+        pointerEntering = false;
+        focusWithoutGesture = false;
+      }
     }
     function domSelection() {
       var dom = view && view.root && view.root.getSelection ? view.root.getSelection() : null;
@@ -2507,6 +2630,7 @@ var schemaCache = null;
       if (!(current instanceof PM.TextSelection) && !fromNode) return;
       var dom = domSelection();
       if (!dom || !view.dom.contains(dom.anchorNode) || !view.dom.contains(dom.focusNode)) return;
+      if (focusWithoutGesture && dom.anchorNode === dom.focusNode && dom.anchorOffset === dom.focusOffset) return;
       if (PM.isInTable(view.state) && (!pointerSelection || pointerSelection.doc !== view.state.doc ||
           selectionCell(dom.anchorNode) !== pointerSelection.cell || selectionCell(dom.focusNode) !== pointerSelection.cell)) return;
       /* The state's selection is the page's own unless the browser's has changed since the state last took or set it: a selection the page set
@@ -2630,6 +2754,9 @@ var schemaCache = null;
       // Preserve a failed rich draft for selection/copy after its host revokes editing.
       freeze: function () { frozen = true; if (view) view.setProps({ editable: function () { return false; } }); },
       active: function () { return on && !!view; },
+      /* Whether the selection is a picture, drawn block or inline shortcode with a form, and opening that form, for a host's context menu. */
+      canChangeSelected: function () { return on && !frozen && !!selectedForm(); },
+      changeSelected: function () { var drawn = on && !frozen && selectedForm(); if (drawn) drawn.pmOpenForm(); return !!drawn; },
       insertionTarget: function () {
         if (!view || !on || sourceStale || frozen) return function () { return false; };
         var target=view,doc=view.state.doc,selection=view.state.selection,ticket=loading;
@@ -2714,7 +2841,7 @@ var schemaCache = null;
       repaginate: function () { if (view) { view.dispatch(view.state.tr.setMeta('addToHistory', false)); } },
       element: function () { return view ? view.dom : null; },
       // The Editor's find bar, on the page.
-      find: find, goToMatch: goToMatch, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
+      find: find, goToMatch: goToMatch, reveal: reveal, matchText: matchText, replaceMatch: replaceMatch, replaceAllMatches: replaceAllMatches, selectionText: selectionText,
       run: run, directionState: directionState,
       insertMarkdown: insertMarkdown,
       insertInline: insertInline,
@@ -2817,6 +2944,11 @@ var schemaCache = null;
         o.scroll.removeEventListener('click', click, true);
         o.page.removeEventListener('mousedown', staleInput, true);
         o.page.removeEventListener('mousedown', rememberPointerSelection, true);
+        o.page.removeEventListener('touchstart', rememberTouchSelection, true);
+        o.page.removeEventListener('mouseup', clearPointerEntering, true);
+        o.page.removeEventListener('touchend', clearPointerEntering, true);
+        o.page.removeEventListener('focusin', handlePageFocusIn);
+        o.page.removeEventListener('focusout', handlePageFocusOut);
         o.page.removeEventListener('beforeinput', staleInput, true);
         if (view) { view.destroy(); view = null; }
       }

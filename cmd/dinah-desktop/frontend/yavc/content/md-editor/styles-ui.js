@@ -27,7 +27,7 @@
         function state(i) {
             return states[i] || (states[i] = CM.EditorState.create({ doc: entries[i].css, extensions: [editability.of([]), CM.lineNumbers(), CM.history(), CM.css(), CM.autocompletion(),
                 CM.keymap.of([{ key: 'Mod-s', run: function () { if (!pending) { api.dialog.querySelector('form').requestSubmit(); } return true; } }].concat(CM.defaultKeymap, CM.historyKeymap, CM.completionKeymap, [CM.indentWithTab])), CM.EditorView.lineWrapping,
-                CM.EditorView.contentAttributes.of({ 'aria-label': 'Stylesheet CSS' }), window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [], window.yavcMdEditor.codeTheme(CM),
+                CM.EditorView.contentAttributes.of({ 'aria-label': 'Stylesheet CSS', 'aria-describedby': id + '-keys' }), window.yavcUtil.nonce() ? CM.EditorView.cspNonce.of(window.yavcUtil.nonce()) : [], window.yavcMdEditor.codeTheme(CM),
                 CM.EditorView.updateListener.of(function (u) { if (u.docChanged) { diagnostics(); } })] }));
         }
         function diagnostics() {
@@ -47,7 +47,7 @@
                 body: (opts.help ? '<p class="form-help">' + esc(opts.help) + '</p>' : '') +
                     (entries.length > 1 ? '<div class="form-group"><label class="form-label" for="' + id + '-block">Style Block</label><span class="form-select-wrap"><select class="form-select" id="' + id + '-block" data-style-block>' + entries.map(function (e, i) { return '<option value="' + i + '">' + esc(e.label) + '</option>'; }).join('') + '</select></span></div>' : '') +
                     (opts.stylesheet != null ? window.yavcDialog.pathField({id:id+'-shared',label:'Shared Stylesheet',value:opts.stylesheet,accept:'.css',maxBytes:256*1024,help:'Optional CSS file, applied before these style blocks.'}) : '') +
-                    '<div class="md-style-code" data-style-code></div><div class="notice warn" data-style-warning hidden role="status"><div class="notice-content"><p class="notice-body"></p></div></div>',
+                    '<div class="md-style-code" data-style-code></div><p class="visually-hidden" id="' + id + '-keys">Tab indents. Press Ctrl+M (Shift+Option+M on Mac) to let Tab move focus.</p><div class="notice warn" data-style-warning hidden role="status"><div class="notice-content"><p class="notice-body"></p></div></div>',
                 buttons: [{ id: 'cancel', label: 'Cancel' }, { id: 'apply', label: opts.okLabel || 'Apply Styles', primary: true }],
                 check: function () {
                     if (pending) { return true; }

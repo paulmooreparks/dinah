@@ -298,6 +298,10 @@
     var redrawTimer = 0;
     function redrawAll() {
         clearTimeout(redrawTimer);
+        /* A diagram that is about to be drawn again is busy from now, and not only once its drawing starts 50 ms later, so nothing that waits for
+           it to be idle takes it for idle and then has its picture and layer replaced under a click (docs/review.md, "A diagram is busy as soon as
+           a redraw is due"). */
+        document.querySelectorAll('[data-d2]').forEach(function (place) { if (place.__yavcD2) { place.setAttribute('aria-busy', 'true'); } });
         redrawTimer = setTimeout(function () {
             document.querySelectorAll('[data-d2]').forEach(function (place) {
                 if (place.__yavcD2) { draw(place, place.__yavcD2.source, place.__yavcD2.opts); }
