@@ -1,0 +1,90 @@
+# Layered Standing Instructions
+
+Every turn of every chat in Dinah's window carries the same standing block inside the person's message: the applet guidance and the chat communication rules. The block is about 6,000 characters, roughly 1,500 tokens, and it stays in the chat's history each time, so a long chat holds dozens of copies. This design moves the standing text into the agent's system prompt once per session, by a route the agent's own documentation describes, and leaves only what changes from turn to turn in each message. It also adds two places for the person to write standing instructions of their own, one for every chat and one for a team, alongside the role description each chat in a team already has. Paul approved the approach on 9 December 2026; nothing is built until he approves the mockup in `docs/mockups/layered-instructions/`.
+
+The names in this document follow `names.md`: a chat is what the person talks to, a team is a group of chats with a lead, a role is a chat's job in its team, and an agent is the AI program in a chat.
+
+## What a Long Chat Carries Today
+
+I measured the standing block in the Dinah Team Lead chat's own transcript for 9 December 2026, a chat that ran all day and was compacted seven times. Each turn's block was 5,995 characters, and one context window, the stretch between two compactions, held up to 37 copies (Table 1). At about four characters to a token, that is 55,000 tokens of repeated text in the context at once, a little over a quarter of a 200,000-token window.
+
+**Table 1** *Standing Text in One Long Chat, Today and After the Change*
+
+| Measure | Today | After the change |
+| --- | --- | --- |
+| Standing text per turn | 5,995 characters, about 1,500 tokens | About 160 characters, about 40 tokens |
+| Copies in the busiest context window | 37 | 1, in the system prompt |
+| Standing text in that window | About 55,500 tokens | About 1,500 tokens in the system prompt and 1,500 in the turns, about 3,000 in all |
+| Over the whole day (163 turns) | About 244,000 tokens sent | About 6,500 tokens in turns, plus 1,500 at each session start |
+
+*Note.* Tokens are estimated at four characters each, since the measurement read the transcript and not the provider's tokenizer. The per-turn figure after the change is the applet context line, the chat identity line and the turn marker. Prompt caching lowers what the repeated text costs, but not the room it takes in the context window, which is what shortens a chat between compactions.
+
+The communication rules are also sent twice today. They are part of the dinah-bus MCP server's instructions (`internal/mcpserver/server.go`, `windowDelivery`), which the agent may place in its system prompt, and they are repeated in every turn's applet context (`cmd/dinah-desktop/applet_mcp.go`, `appletPromptContext`).
+
+## The Three Layers
+
+A chat's standing instructions are made of three layers, given to its agent in a fixed order with Dinah's own standing text first (Table 2). The two new layers are plain text the person writes. The role layer already exists as the role description a lead gives a chat when it starts it, which the bus keeps as the chat's remit, and this design delivers it by the same route instead of only as the lead's first message.
+
+**Table 2** *The Layers of a Chat's Standing Instructions*
+
+| Order | Layer | Where it is set | Stored in |
+| --- | --- | --- | --- |
+| 0 | Dinah's standing text: the applet guidance and the communication rules | Dinah's code | `communication.Window` and the applet guidance, without the per-turn token |
+| 1 | Instructions for every chat | Settings, Chat tab, "Instructions for Every Chat" | The settings file, as `instructionsForEveryChat` |
+| 2 | Instructions for this team | The team group window's toolbar, "Team Instructions", beside Team Allowances | The bus, keyed by the lead's chat, as team allowances are |
+| 3 | The role | The role description given when the chat is started, and editable as today | The bus's `team_members.remit` |
+
+*Note.* Each layer is at most 8,000 characters. An empty layer is left out entirely, so a chat outside any team gets layers 0 and 1 only.
+
+Each layer is introduced by a short heading line, so the agent can tell them apart and a later layer can narrow an earlier one: "Instructions from the person for every chat", "Instructions for your team", "Your role in your team". Dinah's own text comes first and is not editable; the person's instructions cannot remove it, and where they conflict with it the agent is told that Dinah's rules about the bus and applets still hold.
+
+## How the Text Reaches Each Agent
+
+The standing text goes in once per session, by the route each agent's documentation gives for adding to its system prompt or developer instructions (Table 3). Where no such route is documented, Dinah sends the text as the first message of the session, before the person's first message, and never relies on behaviour the vendor has not documented.
+
+**Table 3** *Delivery Route by Agent*
+
+| Agent | Route | Documentation |
+| --- | --- | --- |
+| Claude | ACP's `systemPrompt` field on `session/new`, `session/load` and `session/resume`, in `append` mode, sent only when the agent advertises `sessionCapabilities.systemPrompt` at `initialize`. The claude-agent-acp adapter supports it from 0.92.0; Dinah pins 0.101.0. | agentclientprotocol.com, Session Setup, "System Prompt" |
+| Codex | The `developer_instructions` configuration key in the `config` of `thread/start`, and again on `thread/resume`. | Codex configuration reference, `developer_instructions` |
+| Devin | The session's first message, unless Devin advertises ACP's `systemPrompt` capability, in which case that field. | No system-prompt route is documented for Devin today. |
+| Antigravity | The session's first message, unless Antigravity advertises ACP's `systemPrompt` capability, in which case that field. | No system-prompt route is documented for Antigravity today. |
+| Ollama | Dinah's own adapter builds the system message (`ollamaagent`, `system()`), so the text joins it there. | Dinah's own code. |
+
+*Note.* ACP says a client must send `systemPrompt` only to an agent that advertises it, and should send it again when a session is loaded or resumed. Dinah's `acp.AgentCapabilities` does not read that capability yet, and reading it is the first step of the build.
+
+Claude Code's documentation says it records the system prompt at a session's first request and reuses that record until the session is compacted. A changed layer therefore reaches a running Claude chat at its next session start or its next compaction, whichever comes first, which the setting's help line covers by saying "from its next start".
+
+The first-message fallback for Devin and Antigravity has one limit that the system-prompt routes do not. A long session's compaction may summarise that first message away. Dinah sends the standing text again whenever it starts or reopens the session, so a reopened chat has it in full, but within one long session it is only as durable as the agent's compaction makes it. Both agents document a `SessionStart` hook that can add context, and if that proves more durable it is a documented route Dinah could use later; this design does not depend on it.
+
+## What Stays in Each Turn
+
+Three short lines stay in every turn, because they change: the applet context token, which the applet server issues per chat and may replace; the chat identity line; and the turn marker that lets the agent's hooks find the chat for steering. Together they are about 160 characters. The sentences that explain how to use the token (pass it exactly, never repeat it, it replaces an older one) move into the standing text, since they do not change.
+
+## When a Change Arrives
+
+A change to any layer reaches a chat when its session next starts: when the chat is opened after Dinah starts, when it is reopened after being closed, when it reconnects to its agent, or when it changes agent. A running session keeps the text it started with, because no agent documents a way to replace its system prompt mid-session. Both settings say so in one line beside the box, as the mockup shows. Dinah does not restart chats to apply a change, since a restart ends any turn in progress.
+
+A change to the team layer reaches every chat in the team, its lead included. A change to a role description reaches only that chat.
+
+## Judgement Calls
+
+Dinah's judgement calls (reply suggestions, titles and the like) give Claude their system prompt through `_meta.claudeCode.options.systemPrompt` (`internal/claudeagent/bare.go`). The adapter's documentation does not describe that field, which breaks the rule against relying on undocumented behaviour. The build moves judgement calls to ACP's documented `systemPrompt` field in `override` mode, sent only when the adapter advertises the capability, which it does from 0.92.0. Codex judgement calls already use the documented `baseInstructions` and do not change.
+
+## The MCP Server's Instructions
+
+For chats in Dinah's window, the dinah-bus MCP server's instructions keep their own delivery text but no longer repeat the communication rules, which now arrive in layer 0 by a documented route. Chats outside the window, which a Dinah launcher starts, keep the full instructions, because the MCP instructions are the only standing text they get.
+
+## Interface
+
+The mockup in `docs/mockups/layered-instructions/` shows both new settings. "Instructions for Every Chat" is a text box on the Chat tab of Settings. "Team Instructions" opens from the team group window's toolbar beside Team Allowances, as a dialog in the same style. Each has one help line saying that a chat uses a change from its next start. The interface uses the names in `names.md` and never says "member".
+
+## Building It
+
+The build has four parts, in this order. The first reads ACP's `sessionCapabilities.systemPrompt` at `initialize` and adds the `systemPrompt` field to `session/new`, `session/load` and `session/resume`, and moves judgement calls onto it. The second assembles the layers per chat and delivers them by the routes in Table 3, and cuts the per-turn block down to its three lines. The third adds the two settings and their storage. The fourth removes the repeated communication rules from the window chats' MCP instructions. Each part is tested against a stand-in agent that records what it receives, and the real-path check measures one long chat's context again to confirm the saving in Table 1.
+
+## Questions for Paul
+
+1. A chat in a nested team belongs to its own team and, through its lead, to the teams above. I recommend it receives the team instructions of every team above it as well as its own, outermost first, so that an instruction written for a whole organisation reaches everyone in it. The alternative is its own team's instructions only. Which do you want?
+2. I recommend 8,000 characters as the limit for each layer, which is enough for a page of instructions while keeping the system prompt small. Is that the right limit?

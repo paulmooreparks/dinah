@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Standing instructions: mockup</title>
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/pudl/pudl.css">
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/app.css">
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/bus-applets.css">
+<link rel="stylesheet" href="mockup.css">
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-toolbar.js" defer></script>
+<script src="mockup.js" defer></script>
+</head>
+<body>
+<header class="review-bar">
+  <h1>Standing Instructions</h1>
+  <span class="form-help">Mockup · Invented content</span>
+  <label for="mock-which">Window</label>
+  <span class="form-select-wrap"><select id="mock-which" class="form-select"><option value="settings">Settings</option><option value="team">Lighthouse Team</option></select></span>
+  <label for="mock-size">Size</label>
+  <span class="form-select-wrap"><select id="mock-size" class="form-select"><option value="max">Maximized</option><option value="float">Floating window</option></select></span>
+  <button type="button" id="mock-theme" class="btn btn-sm">Dark</button>
+  <button type="button" id="mock-reset" class="btn btn-sm">Start Again</button>
+</header>
+
+<main class="desk">
+  <!-- The Settings window on its Chat tab. -->
+  <section class="mock-window" id="mock-settings" data-window="settings" aria-labelledby="settings-title">
+    <header class="mock-window-head"><h2 id="settings-title">Settings</h2></header>
+    <div class="settings-applet">
+      <div class="settings-tabs tablist doc-tabs" role="tablist" aria-label="Settings Sections">
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Appearance</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Agents</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Agent File Access</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Judgements</button>
+        <button type="button" role="tab" aria-selected="true" aria-controls="settings-chat">Chat</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Terminal</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Packages</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Diagnostics</button>
+      </div>
+      <div class="settings-body">
+        <div class="settings-panel" id="settings-chat" role="tabpanel" aria-label="Chat" tabindex="0">
+
+          <section class="card vstack gap-3" aria-labelledby="set-person">
+            <h3 class="card-title" id="set-person">You</h3>
+            <div class="form-group">
+              <label class="form-label" for="set-person-name">Your Name</label>
+              <input class="form-input" id="set-person-name" type="text" maxlength="80" placeholder="Robin Avery" aria-describedby="set-person-help">
+              <p class="form-help" id="set-person-help">Shown on the messages you send through the bus, where other chats and agents reach you. Leave it empty to use your account's name.</p>
+            </div>
+          </section>
+
+          <section class="card vstack gap-3" aria-labelledby="set-every-chat">
+            <h3 class="card-title" id="set-every-chat">Instructions for Every Chat</h3>
+            <div class="form-group">
+              <textarea class="form-textarea mock-instructions" id="set-every-chat-text" rows="5" placeholder="None" aria-labelledby="set-every-chat" aria-describedby="set-every-chat-help"></textarea>
+              <p class="form-help" id="set-every-chat-help">Each chat uses a change from its next start.</p>
+            </div>
+          </section>
+
+          <section class="card vstack gap-3" aria-labelledby="set-prompt">
+            <h3 class="card-title" id="set-prompt">The Prompt</h3>
+            <div class="form-group">
+              <label class="form-label" for="set-send-key">Send With</label>
+              <span class="form-select-wrap"><select class="form-select" id="set-send-key">
+                <option value="enter">Enter (Shift+Enter Starts a New Line)</option>
+                <option value="ctrl-enter">Ctrl+Enter (Enter Starts a New Line)</option>
+              </select></span>
+              <p class="form-help">Ctrl+Enter sends either way, and Ctrl+Shift+Enter steers a turn under way.</p>
+            </div>
+          </section>
+
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- A team's group window, with Team Instructions beside Team Allowances. -->
+  <section class="mock-window" id="mock-team" data-window="team" aria-labelledby="team-title" hidden>
+    <header class="mock-window-head"><h2 id="team-title">Lighthouse Team</h2></header>
+    <div class="mock-group">
+      <section class="group-member-shell">
+        <div class="toolbar group-toolbar" role="toolbar" aria-label="Group commands" data-toolbar-fold data-toolbar-captions="none">
+          <div class="toolbar-group" role="group" aria-label="Reading" data-toolbar-group="Reading" data-toolbar-glyph="history" data-toolbar-priority="30">
+            <button type="button" class="btn btn-sm" disabled title="Go to where you stopped reading"><span class="glyph" style="--glyph: var(--glyph-history)" aria-hidden="true"></span><span class="toolbar-words">Last Read</span></button>
+          </div>
+          <div class="toolbar-group" role="group" aria-label="Members" data-toolbar-group="Members" data-toolbar-glyph="account" data-toolbar-priority="20">
+            <div class="menu">
+              <button type="button" class="btn btn-sm menu-btn" id="mock-members-button" popovertarget="mock-members"><span class="glyph" style="--glyph: var(--glyph-account)" aria-hidden="true"></span><span class="toolbar-words">Members</span></button>
+              <nav class="menu-panel members-menu" id="mock-members" popover role="menu" aria-label="Members">
+                <button type="button" class="menu-action" role="menuitem">Lighthouse Lead</button>
+                <button type="button" class="menu-action" role="menuitem">Release Notes</button>
+                <button type="button" class="menu-action" role="menuitem">Test Runner</button>
+              </nav>
+            </div>
+          </div>
+          <div class="toolbar-group" role="group" aria-label="Group" data-toolbar-group="Group" data-toolbar-glyph="comments" data-toolbar-priority="10">
+            <button type="button" class="btn btn-sm" aria-label="Add Chats…"><span class="glyph" style="--glyph: var(--glyph-plus)" aria-hidden="true"></span><span class="toolbar-words">Add Chats…</span></button>
+            <button type="button" class="btn btn-sm" aria-label="Turn Budget…"><span class="glyph" style="--glyph: var(--glyph-list-numbered)" aria-hidden="true"></span><span class="toolbar-words">Turn Budget…</span></button>
+            <button type="button" class="btn btn-sm" aria-label="Mention Everyone"><span class="glyph" style="--glyph: var(--glyph-comments)" aria-hidden="true"></span><span class="toolbar-words">Mention Everyone</span></button>
+            <button type="button" class="btn btn-sm" aria-label="Team Report"><span class="glyph" style="--glyph: var(--glyph-board)" aria-hidden="true"></span><span class="toolbar-words">Team Report</span></button>
+            <button type="button" class="btn btn-sm" aria-label="Team Allowances…"><span class="glyph" style="--glyph: var(--glyph-gear)" aria-hidden="true"></span><span class="toolbar-words">Team Allowances…</span></button>
+            <button type="button" class="btn btn-sm" id="mock-team-instructions" aria-label="Team Instructions…" aria-haspopup="dialog"><span class="glyph" style="--glyph: var(--glyph-document)" aria-hidden="true"></span><span class="toolbar-words">Team Instructions…</span></button>
+          </div>
+        </div>
+      </section>
+      <hr class="group-transcript-separator">
+      <div class="mock-transcript">
+        <div class="msg bus-message">
+          <div class="msg-head"><span class="msg-label"><span class="bus-message-head"><strong>Lighthouse Lead</strong><span class="bus-message-tail"><span class="md-meta">#412</span><time class="md-meta">Today 09:14</time></span></span></span></div>
+          <div class="msg-text"><p>The release notes draft is ready. Test Runner, please check the install steps.</p></div>
+        </div>
+        <div class="msg bus-message">
+          <div class="msg-head"><span class="msg-label"><span class="bus-message-head"><strong>Test Runner</strong><span class="bus-message-tail"><span class="md-meta">#413</span><time class="md-meta">Today 09:31</time></span></span></span></div>
+          <div class="msg-text"><p>All six install steps worked on a clean machine.</p></div>
+        </div>
+        <div class="msg msg-you bus-message">
+          <div class="msg-head"><span class="msg-label"><span class="bus-message-head"><strong>Robin Avery</strong><span class="bus-message-tail"><span class="md-meta">#414</span><time class="md-meta">Today 09:40</time></span></span></span></div>
+          <div class="msg-text"><p>Thanks. Publish it this afternoon.</p></div>
+        </div>
+      </div>
+      <div class="composer">
+        <div class="composer-row">
+          <textarea class="form-textarea composer-input" rows="2" aria-label="Message to the group"></textarea>
+          <div class="composer-actions"><button type="button" class="btn btn-primary">Send</button></div>
+        </div>
+      </div>
+
+      <!-- Team Instructions: drawn as the Team Allowances dialog is (teams.js, editBudget). -->
+      <div class="mock-backdrop" id="mock-backdrop" hidden></div>
+      <dialog class="dialog mock-dialog" id="mock-dialog" aria-labelledby="mock-dialog-title">
+        <form id="mock-dialog-form">
+          <h2 class="dialog-title" id="mock-dialog-title">Team Instructions</h2>
+          <div class="dialog-body vstack gap-3">
+            <textarea class="form-textarea mock-instructions" id="mock-team-text" rows="7" placeholder="None" aria-labelledby="mock-dialog-title" aria-describedby="mock-team-help"></textarea>
+            <p class="form-help" id="mock-team-help">Each chat in this team uses a change from its next start.</p>
+          </div>
+          <div class="dialog-actions">
+            <button type="button" class="btn" id="mock-cancel">Cancel</button>
+            <button type="submit" class="btn btn-primary" id="mock-save">Save</button>
+          </div>
+        </form>
+      </dialog>
+    </div>
+  </section>
+</main>
+
+<section class="review-saved" aria-label="Saved now">
+  <h2>Saved Now</h2>
+  <table>
+    <tr><th scope="row">Every Chat</th><td id="mock-saved-every"></td></tr>
+    <tr><th scope="row">Lighthouse Team</th><td id="mock-saved-team"></td></tr>
+  </table>
+</section>
+
+<ul class="review-note">
+  <li>Settings saves the box when you leave it, as Your Name does. There is no Save button on the Chat tab.</li>
+  <li>The team's box is in a dialog, as Team Allowances is. Save is off until the text changes; Cancel drops the change.</li>
+  <li>A chat reads both once, when it starts. A running chat keeps what it started with.</li>
+  <li>Switch Window to see the team, and Size to see a floating window.</li>
+</ul>
+</body>
+</html>
