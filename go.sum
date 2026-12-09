@@ -115,6 +115,8 @@ github.com/paulmooreparks/dinah-extension-go v0.1.4 h1:1MfUIS6JOjcs6OZSDUan4zdCb
 github.com/paulmooreparks/dinah-extension-go v0.1.4/go.mod h1:KlDjB3VYw4pTq9jTa6cewFmzSr5ZIE47K6PYuOKRK2o=
 github.com/paulmooreparks/dinah-extension-go v0.2.0 h1:yAHOcagPyUIx//ZH8tvNaN8XBZr8KRkapJWxspR5mi8=
 github.com/paulmooreparks/dinah-extension-go v0.2.0/go.mod h1:KlDjB3VYw4pTq9jTa6cewFmzSr5ZIE47K6PYuOKRK2o=
+github.com/paulmooreparks/dinah-extension-go v0.3.0 h1:FCRFVXKz0dmT44apGGSQuUD36SaSdCvcQZU49tYz2mE=
+github.com/paulmooreparks/dinah-extension-go v0.3.0/go.mod h1:KlDjB3VYw4pTq9jTa6cewFmzSr5ZIE47K6PYuOKRK2o=
 github.com/pelletier/go-toml/v2 v2.4.3 h1:GTRvJQutkOSftxIFD5xw9aepkYNuPWmVJpffdDPYVpY=
 github.com/pelletier/go-toml/v2 v2.4.3/go.mod h1:2gIqNv+qfxSVS7cM2xJQKtLSTLUE9V8t9Stt+h56mCY=
 github.com/pkg/browser v0.0.0-20240102092130-5ac0b6a4141c h1:+mdjkGKdHQG3305AYmdv1U2eRNDiU2ErMBj1gwrq8eQ=
