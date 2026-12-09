@@ -65,7 +65,8 @@ const { launch } = require('./lib/page');
     // work of 30 November 2026); the rows it keeps render offscreen rather than
     // being removed.
     const kept = await historyWin.locator('.activity-row:not(.trimmed-row)').evaluateAll(rows => rows.map(el => getComputedStyle(el).contentVisibility));
-    ok('kept messages use offscreen rendering, within the row bound', kept.length > 0 && kept.length <= 200 && kept.every(v => v === 'auto'), JSON.stringify({ rows: kept.length, values: [...new Set(kept)] }));
+    // Rows are always drawn: rows the browser judged off screen blanked for a frame (9 December 2026).
+    ok('kept messages are drawn in full, within the row bound', kept.length > 0 && kept.length <= 200 && kept.every(v => v === 'visible'), JSON.stringify({ rows: kept.length, values: [...new Set(kept)] }));
     ok('offscreen message text remains selectable', await historyWin.locator('.msg-text').first().evaluate(el => { const range = document.createRange(); range.selectNodeContents(el); const selection = getSelection(); selection.removeAllRanges(); selection.addRange(range); const matches = selection.toString().includes('Saved row'); selection.removeAllRanges(); return matches; }));
     await historyWin.locator('.msg-head .msg-copy').first().focus();
     ok('offscreen message controls remain focusable', await historyWin.locator('.msg-head .msg-copy').first().evaluate(el => el === document.activeElement));

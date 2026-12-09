@@ -1036,17 +1036,14 @@ dialog.dialog.transfer-dialog .dialog-actions { position: static; flex: none; al
 .subagent-prompt pre { max-height:16em; overflow:auto; margin:var(--space-1) 0 0; white-space:pre-wrap; overflow-wrap:anywhere; }
 .subagent-note { margin-top:var(--space-1) !important; }
 
-/* A window whose content area is wholly covered by the windows above it
-   (covered-windows.js) keeps its content mounted and does not draw it. Its
-   frame and title bar are drawn as ever. */
-.win[data-dinah-covered] > .win-body { content-visibility: hidden; }
-@media print { .win[data-dinah-covered] > .win-body { content-visibility: visible; } }
-
-/* Keep transcript DOM mounted while the browser skips distant message layout. */
-@supports (content-visibility: auto) and (contain-intrinsic-block-size: auto 120px) {
-  .chat-instance .run:not([data-preserve-scroll-layout]) .run-log:not([data-preserve-scroll-layout]) .activity-row[data-transcript-measured] { content-visibility:auto; contain-intrinsic-block-size:auto var(--activity-estimated-block-size, 120px); }
-}
-@media print { .chat-instance .activity-row { content-visibility:visible; } }
+/* No window body and no transcript row is given content-visibility. Both
+   were (a covered window's body hidden, a transcript row auto), and in Paul's
+   window on 9 December 2026 chat transcripts went unpainted for a frame at a
+   time and then came back: rows and bodies the browser had decided not to
+   paint. Display paging keeps a transcript's rows few, and a long chat
+   scrolled and switched as fast without either rule. A covered window is still
+   marked (covered-windows.js), and its content leaves work undone until it is
+   uncovered. */
 
 /* The window's Loading chip, while a chat's history arrives behind its saved copy. */
 .chat-loading-chip .spinner { width: 1em; height: 1em; border-width: 1.5px; }

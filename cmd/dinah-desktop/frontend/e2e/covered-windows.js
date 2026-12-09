@@ -47,7 +47,8 @@ const { launch } = require('./lib/page');
     // SMALL by more than a corner's rounding on every side.
     const SMALL = '0.3,0.1,0.4,0.6', BIG = '0.28,0.07,0.44,0.66';
     await place({ [under]: SMALL, [over]: BIG });
-    ok('a window wholly within the one above is marked covered and its content is not drawn', await covered(under) && await drawn(under) === 'hidden');
+    // Its content is still drawn: the browser's skipping of it showed as transcripts blanking for a frame (9 December 2026).
+    ok('a window wholly within the one above is marked covered, and its content is drawn as ever', await covered(under) && await drawn(under) === 'visible');
     ok('the window in front is drawn', !await covered(over) && await drawn(over) !== 'hidden');
     ok('a covered window keeps its frame and title bar', await p.evaluate(k => { const w = document.querySelector('[data-win="' + k + '"]'), h = w.querySelector('.win-head'); return getComputedStyle(w).display !== 'none' && h.getBoundingClientRect().height > 0 && getComputedStyle(h).contentVisibility !== 'hidden'; }, under));
 

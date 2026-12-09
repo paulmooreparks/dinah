@@ -35,7 +35,8 @@ const { start, origin, entry } = require('./lib/decision-answer-fixture');
     }, { key: t.chatKey, value });
     ok('delivery retains the attached waiting row', result.sameRow && !result.removed && result.answer);
     ok('the answer stays visible in every delivery frame', result.frames.every(frame => frame.shown));
-    ok('the initial row estimate equals the fixed card height', Math.abs(parseFloat(result.intrinsic.replace(/^auto\s+/, '')) - result.cardHeight) < 1, result.intrinsic);
+    // Rows are drawn as they are, with no estimated size (9 December 2026).
+    ok('the row is drawn as it is, with no estimated size', result.intrinsic === 'none', result.intrinsic);
     const close = (a, b) => a.length === b.length && a.every((v, i) => Math.abs(v - b[i]) < 1);
     ok('the card and later text stay in place in every delivery frame', result.frames.every(frame => close(frame.row, result.before.row) && close(frame.later, result.before.later) && frame.scroll === result.before.scroll), JSON.stringify(result));
     ok('the window, composer and taskbar stay fixed in every frame', result.frames.every(frame => frame.chrome.every((box, i) => close(box, result.before.chrome[i]))));
