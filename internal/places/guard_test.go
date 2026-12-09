@@ -46,12 +46,15 @@ func TestTheGuardAllowsAFolderInsideTheRootAndRefusesOneOutside(t *testing.T) {
 	}
 }
 
-// redirected turns redirect mode on for a test, with the strict variable and the
-// report file unset and the person's real folders in the environment.
+// redirected turns redirect mode on for a test, with the strict variable, the
+// report file and the product's home variable unset and the person's real
+// folders in the environment. An outer test run that sets the home variable
+// would otherwise decide where the state folder is.
 func redirectedTest(t *testing.T) {
 	t.Helper()
 	t.Setenv(testRootVar(), "")
 	t.Setenv(profile.Current().EnvPrefix+reportFileSuffix, "")
+	t.Setenv(profile.Current().HomeVar(), "")
 	was := guardedUnderTest
 	guardedUnderTest = true
 	t.Cleanup(func() { guardedUnderTest = was })
