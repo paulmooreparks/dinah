@@ -79,6 +79,8 @@ const { choose, shows } = require('./lib/commands');
       && (await choiceRows.nth(1).textContent()).includes('3000.10.48') && (await choiceRows.nth(1).textContent()).includes('likely the current one')
       && (await devinCard.textContent()).includes('More than one Devin command line works')
       && await page.evaluate(() => !__calls.some(c => c[0] === 'executable')));
+    // The program and its choices are folded under Program in the card.
+    await devinCard.locator('details.agent-program > summary').click();
     await choiceRows.nth(1).getByRole('button', { name: 'Use This One' }).click();
     await page.waitForFunction(() => __calls.some(c => c[0] === 'executable' && c[1] === 'devin'));
     ok('Use This One saves that command line for Devin', await page.evaluate(() => __calls.some(c => c[0] === 'executable' && c[1] === 'devin' && c[2] === 'C:/Users/p/AppData/Local/devin/cli/bin/devin.exe')));
@@ -86,6 +88,7 @@ const { choose, shows } = require('./lib/commands');
     // Claude runs on Node.js through an adapter Dinah installs, and
     // is billed to the person's own sign-in unless they store an API key.
     const claudeCard = settings.locator('[data-provider="claude"]');
+    await claudeCard.locator('details.agent-program > summary').click();
     ok('Claude without its adapter cannot be chosen yet, and its card says what is missing, with no Sign In', await page.locator('#default-provider option[value="claude"]').isDisabled() &&
       (await page.locator('#default-provider option[value="claude"]').textContent()).includes('Not Set Up') && (await claudeCard.textContent()).includes('Not Set Up') && (await claudeCard.textContent()).includes('Install the Claude adapter') &&
       (await claudeCard.textContent()).includes('Node.js: C:/Program Files/nodejs/node.exe') && await claudeCard.getByRole('button', { name: 'Choose Node.js…' }).count() === 1 &&
@@ -135,13 +138,14 @@ const { choose, shows } = require('./lib/commands');
     ok('Return to the Tested Adapter asks first, then runs Claude on the tested release', await page.evaluate(() => __calls.some(c => c[0] === 'tested-claude')) &&
       (await claudeCard.textContent()).includes('Claude runs on the adapter 0.87.0, the release') && returned.ok, returned.detail);
     // Ollama is a server at an address: when it does not answer it cannot be
-    // chosen and says so, and its card offers Test Connection only.
+    // chosen and says so, and its card offers Test only.
     const ollamaCard = settings.locator('[data-provider="ollama"]');
     ok('an Ollama that does not answer is shown as not running, with no executable or sign-in', await page.locator('#default-provider option[value="ollama"]').isDisabled() &&
       (await page.locator('#default-provider option[value="ollama"]').textContent()).includes('Not Running') && (await ollamaCard.textContent()).includes('Not Running') &&
-      await ollamaCard.getByRole('button', { name: 'Test Connection' }).count() === 1 && await ollamaCard.getByRole('button', { name: 'Choose Executable…' }).count() === 0 &&
+      await ollamaCard.getByRole('button', { name: 'Test', exact: true }).count() === 1 && await ollamaCard.getByRole('button', { name: 'Choose Executable…' }).count() === 0 &&
       await ollamaCard.getByRole('button', { name: 'Sign In' }).count() === 0);
     const codex = settings.locator('[data-provider="codex"]');
+    await codex.locator('details.agent-program > summary').click();
     await page.evaluate(() => { window.__cancelChoice = true; });
     await codex.getByRole('button', { name: 'Choose Executable…', exact: true }).click();
     await page.waitForFunction(() => __calls.some(c => c[0] === 'choose'));
@@ -159,9 +163,9 @@ const { choose, shows } = require('./lib/commands');
     await codex.getByText('C:/Tools/codex.exe', { exact: true }).waitFor();
     ok('reset restores automatic discovery for this provider only', await page.evaluate(() => __calls.some(c => c[0] === 'executable' && c[1] === 'codex' && c[2] === '')));
     await settings.locator('[data-provider="codex"]').getByRole('button', { name: 'Sign In', exact: true }).click();
-    await settings.getByText('Sign-in was requested. Test Connection checks whether it completed.').waitFor();
+    await settings.getByText('Sign-in was requested. Test checks whether it completed.').waitFor();
     ok('sign-in does not claim authentication succeeded', await page.evaluate(() => __calls.some(c => c[0] === 'signin' && c[1] === 'codex')));
-    await settings.locator('[data-provider="codex"]').getByRole('button', { name: 'Test Connection', exact: true }).click();
+    await settings.locator('[data-provider="codex"]').getByRole('button', { name: 'Test', exact: true }).click();
     await settings.getByText(/Signed in/).waitFor();
     ok('connection checks load a provider catalog without a prompt', await page.evaluate(() => __calls.some(c => c[0] === 'check') && !__calls.some(c => c[0] === 'send')));
     await t.shot('agent-providers-settings');

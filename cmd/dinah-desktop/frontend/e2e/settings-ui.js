@@ -67,7 +67,7 @@ const shotPath = name => path.join(OUT, name + '.png');
     ok('arrow keys move Settings tab focus without changing the panel',await tab('Agents').evaluate(el=>el===document.activeElement) && await tab('Appearance').getAttribute('aria-selected')==='true');
     await page.keyboard.press('Enter');
     ok('keyboard navigation selects Agents and updates its address',await tab('Agents').getAttribute('aria-selected')==='true' && await page.evaluate(()=>new URLSearchParams(location.search).get('view.settings')==='agents'));
-    ok('the agent preference is a dropdown inside its card',await settings.locator('#default-provider').evaluate(el=>el.tagName==='SELECT' && !!el.closest('.card')));
+    ok('the default agent is a dropdown in the toolbar across the Agents panel',await settings.locator('#default-provider').evaluate(el=>el.tagName==='SELECT' && !!el.closest('.agents-toolbar [role=toolbar]')));
     const ollamaApproval = value=>settings.locator('#ollama-approvals [data-value="'+value+'"]');
     ok('Ollama approvals default to once in each chat',await ollamaApproval('chat').getAttribute('aria-checked')==='true');
     await ollamaApproval('allow').click();
@@ -146,7 +146,7 @@ const shotPath = name => path.join(OUT, name + '.png');
     await page.evaluate(()=>{__failPreference=false;});
     for (const name of ['Appearance','Agents','Chat','Packages']) {
       await tab(name).click();
-      ok(name+' controls are grouped in cards',await settings.locator('[role=tabpanel]:visible').evaluate(panel=>Array.from(panel.querySelectorAll('input,select,textarea,button')).every(el=>!!el.closest('.card'))));
+      ok(name+' controls are grouped in cards, or in the toolbar across the panel',await settings.locator('[role=tabpanel]:visible').evaluate(panel=>Array.from(panel.querySelectorAll('input,select,textarea,button')).every(el=>!!el.closest('.card, .agents-toolbar'))));
     }
     await tab('Chat').click();
     await page.evaluate(()=>{

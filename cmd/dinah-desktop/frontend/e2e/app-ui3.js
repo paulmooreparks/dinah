@@ -138,18 +138,20 @@ const { choose, shows, rowsOf } = require('./lib/commands');
   await p.waitForFunction(() => document.querySelector('.win[data-chat-current] [data-view-id=models]')?.open === false);
   await t.until(() => shows(chat(), 'model', 'Claude Opus 5.5 Low'), shown => shown);
   ok('choosing in the dialog sets the model and closes it', !(await p.evaluate(() => document.querySelector('.win[data-chat-current] [data-view-id=models]').open)) && await shows(chat(), 'model', 'Claude Opus 5.5 Low'));
-  // Settings: defaults and favorites.
+  // Settings: the default agent's default model in its card, and favorites.
   await p.evaluate(() => document.querySelector('[data-cmd="settings"]').click());
-  await p.locator('#settings').getByRole('tab', {name:'Chat',exact:true}).click();
-  await p.locator('#defaults [data-open="model-prefs"]').waitFor();
+  await p.locator('#settings').getByRole('tab', {name:'Agents',exact:true}).click();
+  await p.locator('#agent-default-devin-model').waitFor();
   await t.shot('s-settings');
-  await p.click('#defaults [data-open="model-prefs"]');
-  await p.click('#prefs-list a:has-text("Claude Opus 5.5 Medium")');
+  await p.locator('#agent-default-devin-model').selectOption('claude-opus-5-5-medium');
   await p.waitForFunction(() => window.__calls.some(c => c[0] === 'SetDefault' && c[2] === 'claude-opus-5-5-medium'));
   ok('the default is saved', JSON.stringify(await p.evaluate(() => window.__calls.filter(c => c[0] === 'SetDefault').pop())) === JSON.stringify(['SetDefault', 'model', 'claude-opus-5-5-medium']));
-  await p.click('#prefs-list .model-row:has-text("Adaptive") .model-pin');
-  await p.locator('#prefs-list .model-row:has-text("Adaptive") .model-pin[aria-pressed="true"]').waitFor();
-  ok('pinning a model makes it a favorite', (await p.getAttribute('#prefs-list .model-row:has-text("Adaptive") .model-pin', 'aria-pressed')) === 'true');
+  await p.locator('#settings').getByRole('tab', {name:'Chat',exact:true}).click();
+  await p.click('#favs-summary + [data-open="model-prefs"]');
+  await p.locator('#prefs-list .model-row:has-text("Adaptive")').waitFor();
+  await p.click('#prefs-list .model-row:has-text("Adaptive") input[type=checkbox]');
+  await p.locator('#prefs-list .model-row:has-text("Adaptive") input[type=checkbox]:checked').waitFor();
+  ok('pinning a model makes it a favorite', await p.isChecked('#prefs-list .model-row:has-text("Adaptive") input[type=checkbox]'));
   await p.keyboard.press('Escape');
   await p.waitForFunction(() => !document.getElementById('model-prefs').open);
   await p.keyboard.press('Escape');

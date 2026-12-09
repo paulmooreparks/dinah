@@ -831,17 +831,12 @@
 
 
   <dialog class="dialog models-dialog" id="model-prefs" aria-labelledby="prefs-title">
-    <h2 class="dialog-title" id="prefs-title">Default and Favorite Models</h2>
-    <p class="dialog-body">Choose an agent, then select its default model or pin favorites. This does not change the default agent or existing sessions.</p>
+    <h2 class="dialog-title" id="prefs-title">Favorite Models</h2>
     <div class="form-group">
       <label class="form-label" for="prefs-provider">Agent</label>
       <span class="form-select-wrap"><select class="form-select" id="prefs-provider"></select></span>
     </div>
     <p class="settings-status" id="prefs-status" role="status"></p>
-    <div class="settings-line">
-      <span id="prefs-default"></span>
-      <button type="button" class="btn btn-sm" id="prefs-own-default">Use the Agent's Own Default</button>
-    </div>
     <label class="visually-hidden" for="prefs-filter">Filter the models</label>
     <input class="form-input" id="prefs-filter" type="search" placeholder="Filter the models" autocomplete="off">
     <div class="model-list" id="prefs-list" role="listbox" aria-label="Models"></div>
@@ -1168,15 +1163,24 @@
         </div>
 
         <div class="settings-panel" id="settings-agents" role="tabpanel" aria-labelledby="settings-tab-agents" tabindex="0" hidden>
-        <section class="card vstack gap-3" aria-labelledby="set-agents">
-          <h3 class="card-title" id="set-agents">Default Agent and Discovery</h3>
-          <p class="form-help">Installed agents are discovered automatically. Test Connection checks sign-in and available models without sending a prompt.</p>
-          <label class="form-label" for="default-provider">Default Agent</label>
-          <span class="form-select-wrap"><select class="form-select" id="default-provider"></select></span>
-          <div class="settings-actions"><button type="button" class="btn btn-sm" id="scan-agents">Scan Again</button></div>
-          <p class="settings-status" id="agents-status" role="status"></p>
-        </section>
-        <div class="vstack gap-3" id="agent-providers"></div>
+        <!-- Every agent's own default model and options, one card each
+             (settings-applet.js), under a toolbar that runs edge to edge.
+             The approved mockup is docs/mockups/provider-defaults
+             (9 December 2026). -->
+        <div class="agents-toolbar">
+          <div class="toolbar" role="toolbar" aria-label="Agents" data-toolbar-captions="none">
+            <div class="toolbar-group" role="group" aria-label="Default Agent">
+              <label class="form-label" for="default-provider">Default</label>
+              <span class="form-select-wrap"><select class="form-select" id="default-provider"></select></span>
+            </div>
+            <div class="toolbar-group" role="group" aria-label="Agents" data-toolbar-end>
+              <button type="button" class="btn btn-sm" id="scan-agents" title="Look for Installed Agents Again"><span class="glyph" style="--glyph: var(--glyph-reload)" aria-hidden="true"></span><span class="toolbar-words">Scan</span></button>
+              <button type="button" class="btn btn-sm" id="test-agents" title="Test Every Installed Agent's Connection"><span class="glyph" style="--glyph: var(--glyph-tick)" aria-hidden="true"></span><span class="toolbar-words">Test All</span></button>
+            </div>
+          </div>
+        </div>
+        <p class="settings-status agents-status" id="agents-status" role="status"></p>
+        <div class="agent-cards" id="agent-providers"></div>
         <div class="vstack gap-3" id="provider-modules"></div>
         <section class="card vstack gap-3" aria-labelledby="set-applet-grants">
           <h3 class="card-title" id="set-applet-grants">Applet Actions Allowed Always</h3>
@@ -1382,11 +1386,6 @@
           </section>
         </div>
 <div class="settings-panel" id="settings-chat" role="tabpanel" aria-labelledby="settings-tab-chat" tabindex="0" hidden>
-        <section class="card vstack gap-3" aria-labelledby="set-new">
-          <h3 class="card-title" id="set-new">New Chats</h3>
-          <p class="form-help" id="defaults-help">What every new session starts with. A session keeps its own choices after that.</p>
-          <div class="vstack gap-3" id="defaults"></div>
-        </section>
 
         <section class="card vstack gap-3" aria-labelledby="set-favs">
           <h3 class="card-title" id="set-favs">Favorite Models</h3>

@@ -45,50 +45,61 @@
       var v = optValues(o).filter(function (x) { return x.value === value; })[0];
       return v ? v.name : value;
     }
-    function drawDefaults() {
-      var host = $('defaults');
-      host.innerHTML = '';
-      if (!adapter.catalog().length) {
-        $('defaults-help').textContent = 'Test the connection or open a session to load ' + providerName(adapter.defaultProvider()) + '\'s models.';
+    /* Each agent's own default model and options, in its card under Settings,
+       Agents (docs/mockups/provider-defaults, approved 9 December 2026). A new
+       chat on that agent starts with them; a chat keeps its own choices after
+       that. Each list starts with the agent's own default, or with the value the
+       product gives a new chat of that agent when it gives one. */
+    function fillAgentDefaults(host, p) {
+      host.replaceChildren();
+      var name = p.name || providerName(p.id);
+      var catalog = (adapter.providerCatalogs()[p.id] || []).filter(function (o) { return o.type === 'select'; });
+      if (!catalog.length) {
+        var none = document.createElement('p'); none.className = 'form-help agent-defaults-missing'; none.textContent = 'Models not loaded.';
+        host.appendChild(none);
         return;
       }
-      $('defaults-help').textContent = 'What every new session starts with. A session keeps its own choices after that.';
-      adapter.catalog().forEach(function (o) {
-        if (o.type !== 'select') return;
-        if (o.category === 'model') {
-          var line = document.createElement('div');
-          line.className = 'form-group';
-          line.innerHTML = '<span class="form-label">Model</span><div class="settings-line"><span></span><button type="button" class="btn btn-sm" data-open="model-prefs">Choose…</button></div>' +
-            '<p class="form-help">Available models and thinking levels depend on the selected provider.</p>';
-          line.querySelector('.settings-line > span').textContent = adapter.defaults()[o.id] ? modelName(o, adapter.defaults()[o.id]) : providerName(adapter.defaultProvider()) + '\'s own default';
-          host.appendChild(line);
-          return;
-        }
+      var saved = adapter.providerDefaults()[p.id] || {}, given = (p.facts && p.facts.newChatOptions) || {};
+      catalog.forEach(function (o) {
         var vals = optValues(o);
-        var g = document.createElement('div');
-        g.className = 'form-group';
-        g.innerHTML = '<label class="form-label"></label><span class="form-select-wrap"><select class="form-select"></select></span>';
-        var label = g.querySelector('label'), sel = g.querySelector('select');
-        label.textContent = o.category === 'mode' ? 'Mode' : o.name;
-        label.htmlFor = sel.id = 'default-' + o.id;
-        var none = document.createElement('option');
-        /* With no saved default, a setting the product gives every new chat reads as that value,
-           so that the list never says the agent chooses when it does not. */
-        var chosen = adapter.providers().filter(function (p) { return p.id === adapter.defaultProvider(); })[0];
-        var given = chosen && chosen.facts && chosen.facts.newChatOptions && chosen.facts.newChatOptions[o.id];
-        var givenValue = given ? vals.filter(function (v) { return v.value === given; })[0] : null;
-        none.value = ''; none.textContent = givenValue ? givenValue.name + ' (' + productName() + '\'s choice)' : providerName(adapter.defaultProvider()) + '\'s own default';
-        sel.appendChild(none);
+        var label = document.createElement('label'); label.className = 'form-label';
+        label.textContent = o.category === 'model' ? 'Model' : o.category === 'mode' ? 'Mode' : o.name;
+        var wrap = document.createElement('span'); wrap.className = 'form-select-wrap';
+        var sel = document.createElement('select'); sel.className = 'form-select';
+        label.htmlFor = sel.id = 'agent-default-' + p.id + '-' + o.id;
+        var own = document.createElement('option'); own.value = '';
+        var givenValue = given[o.id] ? vals.filter(function (v) { return v.value === given[o.id]; })[0] : null;
+        own.textContent = givenValue ? givenValue.name + ' (' + productName() + ')' : name + ' default';
+        sel.appendChild(own);
         vals.forEach(function (v) {
-          var opt = document.createElement('option');
-          opt.value = v.value; opt.textContent = v.name + (v.description && o.category !== 'model' ? ': ' + v.description : '');
-          opt.selected = adapter.defaults()[o.id] === v.value;
+          var opt = document.createElement('option'); opt.value = v.value; opt.textContent = v.name;
+          opt.selected = saved[o.id] === v.value;
           sel.appendChild(opt);
         });
-        sel.addEventListener('change', function () {
-          app().SetDefault(o.id, sel.value ? sel.value : null).then(function (d) { adapter.setDefaults(d || {}); }).catch(fail);
-        });
-        host.appendChild(g);
+        sel.addEventListener('change', function () { saveAgentDefault(p, o, label.textContent, sel); });
+        wrap.appendChild(sel);
+        host.append(label, wrap);
+      });
+    }
+    function saveAgentDefault(p, o, label, sel) {
+      var name = p.name || providerName(p.id), value = sel.value || null, shown = sel.options[sel.selectedIndex].textContent;
+      sel.disabled = true;
+      return Promise.resolve().then(function () { return app().SetDefaultForProvider(p.id, o.id, value); }).then(function (result) {
+        adapter.setProviderDefaults(p.id, result || {});
+        if (p.id === adapter.defaultProvider()) adapter.setDefaults(result || {});
+        adapter.refreshComposerOptions();
+        settingsStatus('agents-status', name + ': ' + label + ', ' + shown + '.');
+      }).catch(function (error) {
+        fail(error);
+        var host = sel.closest('[data-agent-defaults]');
+        if (host) fillAgentDefaults(host, p);
+      }).finally(function () { sel.disabled = false; });
+    }
+    // Draws every card's defaults again, in place, from what the page holds.
+    function drawDefaults() {
+      document.querySelectorAll('#agent-providers [data-agent-defaults]').forEach(function (host) {
+        var p = adapter.providers().filter(function (x) { return x.id === host.dataset.agentDefaults; })[0];
+        if (p) fillAgentDefaults(host, p);
       });
     }
     function drawFavs() {
@@ -311,18 +322,31 @@
       drawAppletGrants();
       providerOptions($('default-provider'), adapter.defaultProvider());
       var host = $('agent-providers');
+      // A card's Program the person opened stays open when the cards are drawn again.
+      var openPrograms = new Set(Array.prototype.map.call(host.querySelectorAll('[data-provider] > details.agent-program[open]'), function (d) { return d.parentElement.dataset.provider; }));
       host.replaceChildren();
       adapter.providers().forEach(function (p) {
         var row = document.createElement('section');
-        row.className = 'card vstack gap-3'; row.dataset.provider = p.id;
-        var heading = document.createElement('h3'); heading.className = 'card-title'; heading.textContent = p.name || providerName(p.id); row.appendChild(heading);
-        var state = document.createElement('p'); state.className = 'form-help';
+        row.className = 'card vstack gap-3 agent-card'; row.dataset.provider = p.id;
+        // The card's head: the agent's name, a mark when it is the default, and its status as a mark.
+        var head = document.createElement('div'); head.className = 'agent-card-head'; row.appendChild(head);
+        var heading = document.createElement('h3'); heading.className = 'card-title'; heading.textContent = p.name || providerName(p.id); head.appendChild(heading);
+        if (p.id === adapter.defaultProvider()) { var isDefault = document.createElement('span'); isDefault.className = 'badge accent'; isDefault.textContent = 'Default'; head.appendChild(isDefault); }
+        var mark = document.createElement('span'); mark.className = 'badge ' + (p.installed ? 'positive' : 'warn');
         // What is wrong is said in the words the engine gives for the provider's status; when nothing is, it is ready.
-        state.textContent = (p.installed ? 'Ready' : p.statusWords || 'Not Ready') + (p.detail ? '. ' + p.detail : ''); row.appendChild(state);
+        mark.textContent = p.installed ? 'Ready' : p.statusWords || 'Not Ready'; head.appendChild(mark);
+        var state = document.createElement('p'); state.className = 'form-help agent-card-status';
+        state.textContent = p.detail || ''; row.appendChild(state);
+        // The agent's own default model and options, which a new chat on it starts with.
+        var defaultsHost = document.createElement('div'); defaultsHost.className = 'agent-defaults'; defaultsHost.dataset.agentDefaults = p.id; row.appendChild(defaultsHost);
+        fillAgentDefaults(defaultsHost, p);
+        // The program, its path and the choice of executable, folded under Program.
+        var program = document.createElement('details'); program.className = 'agent-program'; program.open = openPrograms.has(p.id);
+        var programTitle = document.createElement('summary'); programTitle.textContent = 'Program'; program.appendChild(programTitle);
         // The program Dinah starts for the provider, as the engine gives it (Claude's is Node.js, which runs its adapter).
         var facts = p.facts || {}, exeWord = facts.executable && facts.executable !== p.name ? facts.executable + ': ' : '';
-        if (p.executableOverride || p.path) { var path = document.createElement('p'); path.className = 'form-help agent-path'; path.textContent = exeWord + (p.executableOverride ? 'Selected executable: ' + p.executableOverride : p.path); path.style.overflowWrap = 'anywhere'; row.appendChild(path); }
-        var locationActions = document.createElement('div'); locationActions.className = 'settings-actions'; row.appendChild(locationActions);
+        if (p.executableOverride || p.path) { var path = document.createElement('p'); path.className = 'form-help agent-path'; path.textContent = exeWord + (p.executableOverride ? 'Selected executable: ' + p.executableOverride : p.path); path.style.overflowWrap = 'anywhere'; program.appendChild(path); }
+        var locationActions = document.createElement('div'); locationActions.className = 'settings-actions'; program.appendChild(locationActions);
         function locationAction(label, change) {
           var button = document.createElement('button'); button.type = 'button'; button.className = 'btn btn-sm'; button.textContent = label;
           button.addEventListener('click', function () {
@@ -351,7 +375,7 @@
             });
             li.append(words, use); choices.appendChild(li);
           });
-          row.insertBefore(choices, locationActions);
+          program.insertBefore(choices, locationActions);
         }
         // A provider that is a server and not a program Dinah starts has no executable to choose.
         if (facts.chooseExecutable) {
@@ -372,16 +396,21 @@
                 if (result && result.id) {
                   adapter.replaceProvider(result);
                   if (result.catalog) adapter.setProviderCatalog(p.id, result.catalog);
-                  if (p.id === adapter.defaultProvider() && result.catalog) { adapter.setCatalog(result.catalog); drawDefaults(); drawFavs(); }
+                  if (p.id === adapter.defaultProvider() && result.catalog) { adapter.setCatalog(result.catalog); drawFavs(); }
                   drawProviders();
                   adapter.refreshComposerOptions();
-                } else { settingsStatus(state, 'Sign-in was requested. Test Connection checks whether it completed.'); }
-              }).catch(function (error) { settingsStatus(state, String(error), true); }).finally(function () { actions.querySelectorAll('button').forEach(function (b) { b.disabled = false; }); });
+                } else { settingsStatus(state, 'Sign-in was requested. Test checks whether it completed.'); }
+              }).catch(function (error) { settingsStatus(state, String(error), true); }).finally(function () { actions.querySelectorAll('button').forEach(function (b) { b.disabled = b === makeDefault ? p.id === adapter.defaultProvider() || !p.installed : false; }); });
             }); actions.appendChild(button);
           }
-          action('Test Connection', 'AgentCheck');
+          action('Test', 'AgentCheck');
           if (facts.signIn) action('Sign In', 'AgentSignIn');
+          var makeDefault = document.createElement('button'); makeDefault.type = 'button'; makeDefault.className = 'btn btn-sm'; makeDefault.textContent = 'Make Default';
+          makeDefault.disabled = p.id === adapter.defaultProvider() || !p.installed;
+          makeDefault.addEventListener('click', function () { setDefaultProvider(p.id); });
+          actions.appendChild(makeDefault);
         }
+        row.appendChild(program);
         host.appendChild(row);
       });
     }
@@ -515,7 +544,7 @@
         drawProviders();
         drawDefaults();
         window.dinahProviderSettings.draw(adapter.providers());
-        settingsStatus('agents-status', 'Discovery finished. Installation alone does not confirm sign-in.');
+        settingsStatus('agents-status', 'Found ' + adapter.providers().length + (adapter.providers().length === 1 ? ' agent.' : ' agents.'));
         adapter.refreshComposerOptions();
       }, function (error) { settingsStatus('agents-status', 'Installed agents could not be found: ' + error, true); }).finally(function () { $('scan-agents').disabled = false; });
     }
@@ -533,9 +562,27 @@
         return readAllProviderPreferences();
       }).then(function () { adapter.refreshComposerOptions(); });
     }
-    $('default-provider').addEventListener('change', function () {
+    function setDefaultProvider(id) {
       var select = $('default-provider'); select.disabled = true;
-      app().SetDefaultProvider(select.value).then(refreshSettingsPreferences).catch(function (error) { select.value = adapter.defaultProvider(); fail(error); }).finally(function () { select.disabled = false; });
+      return Promise.resolve().then(function () { return app().SetDefaultProvider(id); }).then(refreshSettingsPreferences).then(function () {
+        drawProviders();
+        settingsStatus('agents-status', providerName(id) + ' is the default.');
+      }).catch(function (error) { select.value = adapter.defaultProvider(); fail(error); }).finally(function () { select.disabled = false; });
+    }
+    $('default-provider').addEventListener('change', function () { setDefaultProvider($('default-provider').value); });
+    // Test All tests each installed agent's connection, one after another, as each card's Test does.
+    $('test-agents').addEventListener('click', function () {
+      var button = $('test-agents'); button.disabled = true;
+      var installed = adapter.providers().filter(function (p) { return p.installed; });
+      settingsStatus('agents-status', 'Testing ' + installed.length + (installed.length === 1 ? ' agent…' : ' agents…'));
+      installed.reduce(function (chain, p) {
+        return chain.then(function () { return app().AgentCheck(p.id); }).then(function (result) {
+          if (result && result.id) { adapter.replaceProvider(result); if (result.catalog) adapter.setProviderCatalog(p.id, result.catalog); }
+        }, function () {});
+      }, Promise.resolve()).then(function () {
+        drawProviders(); adapter.refreshComposerOptions();
+        settingsStatus('agents-status', 'Tested.');
+      }).finally(function () { button.disabled = false; });
     });
 
     // The Default and Favorite Models dialog, over Settings.
@@ -548,8 +595,9 @@
       adapter.setProviderPins(provider, data.pinned || []);
       if (provider === adapter.defaultProvider()) {
         adapter.selectPreferences(provider);
-        drawDefaults(); drawFavs();
+        drawFavs();
       }
+      drawDefaults();
       adapter.refreshComposerOptions();
     }
     /* A provider's model catalog, defaults and favorites as the engine has them
@@ -584,19 +632,15 @@
       var cur = model && prefsData.defaults[model.id], busy = prefsWriting.has(provider);
       settingsStatus('prefs-status', prefsLoading ? 'Loading ' + name + ' model preferences…' : busy ? 'Saving ' + name + ' model preferences…' : prefsMessage, !prefsLoading && !busy && prefsFailed, true);
       $('prefs-status').setAttribute('aria-busy', String(prefsLoading || busy));
-      $('prefs-default').textContent = model ? 'New ' + name + ' sessions start with ' + (cur ? modelName(model, cur) : name + '\'s own default') + '.' : '';
-      $('prefs-own-default').textContent = 'Use ' + name + '\'s Own Default';
-      $('prefs-own-default').disabled = !cur || prefsLoading || busy;
       $('prefs-filter').disabled = prefsLoading || !model;
       if (!model || prefsLoading) {
         $('prefs-list').replaceChildren();
-        if (!prefsLoading && !prefsMessage) settingsStatus('prefs-status', 'No saved model catalog is available for ' + name + '. Use Test Connection under Settings > Agents to load its models. No prompt is sent.');
+        if (!prefsLoading && !prefsMessage) settingsStatus('prefs-status', 'No saved model catalog is available for ' + name + '. Use Test under Settings › Agents to load its models.');
         return;
       }
       modelRows($('prefs-list'), model, {
         filter: $('prefs-filter').value, current: cur, provider: provider,
         pinned: prefsData.pinned, disabled: busy,
-        choose: function (value) { writePrefs(provider, 'default', model.id, value); },
         pin: function (value, on) { return writePrefs(provider, 'pin', value, on); },
         redraw: drawPrefs
       });
@@ -648,7 +692,6 @@
     }
     $('prefs-provider').addEventListener('change', function () { prefsProvider = this.value; $('prefs-filter').value = ''; loadPrefs(); loadModelPrices(prefsProvider); });
     $('prefs-filter').addEventListener('input', drawPrefs);
-    $('prefs-own-default').addEventListener('click', function () { var model = prefsData && byCat(prefsData.catalog, 'model'); if (model) writePrefs(prefsProvider, 'default', model.id, null); });
     $('model-prefs').addEventListener('close', function () { prefsRead++; drawFavs(); drawDefaults(); });
     document.addEventListener('click', function (e) {
       var b = e.target.closest && e.target.closest('[data-open="model-prefs"]');

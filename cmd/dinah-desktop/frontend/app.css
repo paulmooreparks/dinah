@@ -603,6 +603,27 @@ body:not(.show-thoughts) .thought-row { display: none; }
 .settings-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .settings-body > .settings-panel { width: 100%; max-width: none; margin-inline: 0; min-height: 0; overflow: auto; }
 .settings-body > .settings-panel > * { width: 100%; max-width: 696px; margin-inline: auto; flex-shrink: 0; }
+/* Settings, Agents: a toolbar edge to edge across the panel, held at its top,
+   and the agents' cards side by side as the window's width allows
+   (docs/mockups/provider-defaults). The status line always takes its room,
+   so a message never moves the cards. */
+.settings-body > #settings-agents > .agents-toolbar { max-width: none; width: auto; margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0; position: sticky; top: calc(-1 * var(--space-3)); z-index: 1; padding: var(--space-2) var(--space-3); background: var(--surface); border-bottom: 1px solid var(--border); }
+.agents-toolbar .toolbar { display: flex; align-items: center; gap: var(--space-3); }
+.agents-toolbar .toolbar-group { display: flex; align-items: center; gap: var(--space-2); }
+.agents-toolbar .toolbar-group[data-toolbar-end] { margin-inline-start: auto; }
+.agents-toolbar .form-label { margin: 0; }
+.settings-body > #settings-agents > .agents-status { max-width: none; min-height: 1.5em; margin: 0; }
+.settings-body > #settings-agents > .agent-cards { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); align-items: start; gap: var(--space-3); }
+.agent-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
+.agent-card-head > .card-title { margin: 0; margin-inline-end: auto; }
+.settings-panel .agent-card-status { min-height: 1.4em; margin: 0; }
+.agent-defaults { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
+.settings-panel .agent-defaults .form-label { margin: 0; }
+.agent-defaults .form-select-wrap { min-width: 0; }
+.agent-defaults select { width: 100%; }
+.agent-defaults-missing { grid-column: 1 / -1; margin: 0; }
+.agent-program > summary { cursor: pointer; font-weight: 600; }
+.agent-program > :not(summary) { margin-top: var(--space-2); }
 .settings-body .seg { align-self: flex-start; }
 /* Updates reserves its status, row and scrolling areas across transitions. */
 #settings-updates { scrollbar-gutter: stable; }
