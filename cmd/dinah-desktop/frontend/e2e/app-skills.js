@@ -78,6 +78,10 @@ const { openMenu } = require('./lib/commands');
   await p.fill('.win[data-chat-current] [data-view-id=prompt]', 'Also check the changelog.');
   await p.keyboard.press('Control+Enter');
   await p.waitForTimeout(100);
+  // The steers below are ones the agent can take, so their rows follow the
+  // agent's reports (a steer it cannot take says it waits for the turn to
+  // end; steer-while-subagent.js covers that).
+  await p.evaluate(() => { window.__canSteer = true; });
   await p.fill('.win[data-chat-current] [data-view-id=prompt]', 'Stop and use the release template.');
   await p.click('.win[data-chat-current] [data-view-id=steer-send]');
   await p.waitForTimeout(100);
