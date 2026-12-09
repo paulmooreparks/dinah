@@ -20,8 +20,14 @@
       if (!snapshot || typeof snapshot.available !== 'boolean' || typeof snapshot.fullscreen !== 'boolean') return;
       var changed = state.available !== snapshot.available || state.fullscreen !== snapshot.fullscreen;
       state = snapshot;
+      /* The state is read once a second. The title bar's controls are drawn
+         again only when it changed: drawing them writes their attributes
+         even when the values are the same, which made the page restyle
+         itself every second (Paul, 9 December 2026: chat transcripts
+         blanked for a frame once a second). */
+      if (!changed) return;
       chrome.update({ fullscreen: state.available && state.fullscreen });
-      if (changed) window.dinahCommands.flush({refreshOpenMenus:true});
+      window.dinahCommands.flush({refreshOpenMenus:true});
     }).finally(function () { reading = null; });
     return reading;
   }
