@@ -40,17 +40,17 @@ Each layer is introduced by a short heading line, so the agent can tell them apa
 
 ## How the Text Reaches Each Agent
 
-The standing text goes in once per session, by the route each agent's documentation gives for adding to its system prompt or developer instructions (Table 3). Where no such route is documented, Dinah sends the text as the first message of the session, before the person's first message, and never relies on behaviour the vendor has not documented.
+The standing text goes in once per session, by the route each agent's documentation gives for adding to its system prompt or developer instructions (Table 3). Where no such route is documented, Dinah sends the text with the session's first prompt, as a block of its own after the person's words and the applet context, and never relies on behaviour the vendor has not documented.
 
 **Table 3** *Delivery Route by Agent*
 
 | Agent | Route | Documentation |
 | --- | --- | --- |
 | Claude | ACP's `systemPrompt` field on `session/new`, `session/load` and `session/resume`, in `append` mode, sent only when the agent advertises `sessionCapabilities.systemPrompt` at `initialize`. The claude-agent-acp adapter supports it from 0.92.0; Dinah pins 0.101.0. | agentclientprotocol.com, Session Setup, "System Prompt" |
-| Codex | The `developer_instructions` configuration key in the `config` of `thread/start`, and again on `thread/resume`. | Codex configuration reference, `developer_instructions` |
+| Codex | The `developer_instructions` configuration key in the `config` of `thread/start`, and again on `thread/resume`. Dinah's Codex adapter advertises ACP's `systemPrompt` capability in append mode and passes the text on as that key. | Codex configuration reference, `developer_instructions` |
 | Devin | The session's first message, unless Devin advertises ACP's `systemPrompt` capability, in which case that field. | No system-prompt route is documented for Devin today. |
 | Antigravity | The session's first message, unless Antigravity advertises ACP's `systemPrompt` capability, in which case that field. | No system-prompt route is documented for Antigravity today. |
-| Ollama | Dinah's own adapter builds the system message (`ollamaagent`, `system()`), so the text joins it there. | Dinah's own code. |
+| Ollama | Dinah's own adapter advertises ACP's `systemPrompt` capability in append mode and adds the text to the system message it builds (`ollamaagent`, `system()`). | Dinah's own code. |
 
 *Note.* ACP says a client must send `systemPrompt` only to an agent that advertises it, and should send it again when a session is loaded or resumed. Dinah's `acp.AgentCapabilities` does not read that capability yet, and reading it is the first step of the build.
 
@@ -84,6 +84,21 @@ The mockup in `docs/mockups/layered-instructions/` shows both new settings. "Ins
 
 The build has four parts, in this order. The first reads ACP's `sessionCapabilities.systemPrompt` at `initialize` and adds the `systemPrompt` field to `session/new`, `session/load` and `session/resume`, and moves judgement calls onto it. The second assembles the layers per chat and delivers them by the routes in Table 3, and cuts the per-turn block down to its three lines. The third adds the two settings and their storage. The fourth removes the repeated communication rules from the window chats' MCP instructions. Each part is tested against a stand-in agent that records what it receives, and the real-path check measures one long chat's context again to confirm the saving in Table 1.
 
+## Measured After the Build
+
+I ran the real desktop program hidden, once built from master and once from this branch, each with a real Claude chat sent the same three short turns, and read what Dinah sent from its protocol trace (Table 5). The pinned adapter advertised `systemPrompt` with override mode, accepted the appended text at `session/new`, and Claude answered every turn.
+
+**Table 5** *What a Real Claude Chat Was Sent, Before and After*
+
+| Measure | Master | This branch |
+| --- | --- | --- |
+| Standing text in the session request | None | 6,387 characters, once |
+| Added by Dinah to each prompt | 6,517 characters | 227 characters |
+| Communication rules in each prompt | Yes | No |
+| Over 37 turns, the busiest context window measured in Table 1 | About 241,000 characters, about 60,000 tokens | About 14,800 characters, about 3,700 tokens |
+
+*Note.* Each prompt's own words were 52 characters in both runs and are not counted. The last row multiplies the measured per-turn figures out to 37 turns and estimates tokens at four characters each.
+
 ## Decisions
 
 Paul approved the design and the mockup on 9 December 2026 and made three decisions (Table 4).
@@ -94,4 +109,4 @@ Paul approved the design and the mockup on 9 December 2026 and made three decisi
 | --- | --- |
 | Which team instructions does a chat in a nested team receive? | Those of every team above it as well as its own, outermost first. |
 | How long may each layer be? | At most 8,000 characters. |
-| The team group window's toolbar has a "Members" menu, against `names.md`. | It is renamed "Chats" in this build. |
+| The team group window's toolbar has a "Members" menu, against `names.md`. | It is renamed "Chats" in this build. The lead's own team bar had the same menu for the same list, so it is renamed too, to keep the two alike. |
