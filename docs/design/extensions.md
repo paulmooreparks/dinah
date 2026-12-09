@@ -111,3 +111,14 @@ The member is additive within contract 1, but it is not invisible to an older ho
 Dinah's side is `cmd/dinah-desktop/extension_claims.go`. `syncExtensionClaims` reads the store, skips disabled extensions and packages that fail `Manager.Installed`, and registers each declared type with the view's title, glyph and ID and the time the extension was enabled. `resetExtensionCatalog`, which every installation, update, enabling, disabling, removal and command-line change already calls, calls it again, and the resolver loads the claims the first time a link needs them. Dinah's own claims and the Editor's kinds of file come first; among extensions the one enabled first wins, by `Installation.EnabledAt`, a new store field that an update keeps and that enabling sets. The resolver builds the view's state, the JSON text of the SDK's `OpenState`, and the page opens the view with it through `openView`, the function behind `open-view`, in the file's workspace. `Extensions()` adds each extension's declared types to what Settings shows, with the file extensions that open elsewhere and the reason, which Settings draws as a warning with PUDL's warning glyph.
 
 The SDK's tests cover the member surviving signing and breaking the signature when changed, its validation bounds, the minimum release, the open state and the enabled time across updates; its bridge tests cover `dinah.openedFile`. Dinah's `extension_claims_test.go` and the browser suite `e2e/extension-file-links.js` cover the resolver, precedence, the lifecycle and the opened view, as [document-links.md](../plans/document-links.md) lists.
+
+## Launcher categories
+
+An extension's view may say which category of the launcher lists it, with the optional `category` member that SDK 0.3.0 added (`View.Category`). The list of categories is Dinah's: `documents`, `chats`, `terminals`, `tools` and `games`. A view that declares none is listed under Tools, and a category with nothing in it is not listed at all, so Games appears only once a game is installed. The first use was the Dinah Games extensions; `extensions.js` passes the category to the launcher, and the browser suite `e2e/extension-games.js` covers it.
+
+Paul set two rules for the list on 9 December 2026:
+
+1. A category is for a kind of thing, never for one extension. A new one is added only when several extensions would share it.
+2. Adding a category means a new SDK release, and an extension that uses the new category requires that release, as with any member added within contract 1.
+
+He decided against folders in the launcher and against pinning a category for now. Either is to be revisited only if the launcher becomes crowded.
