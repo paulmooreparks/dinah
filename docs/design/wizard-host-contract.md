@@ -430,7 +430,7 @@ A listing revision changes when the host detects a candidate-tree change or the 
 | Value | Lifetime and caller rule |
 | --- | --- |
 | InventoryID | The ID identifies one host-held inventory. Selection changes, paging and preparation retain it. A replacement inventory has a new ID and cannot inherit cursors or handles from the old inventory. |
-| ItemID | A file or folder's ID is worked out from its primary-folder-relative path and kind alone, so every inventory of the same folder gives it the same ID, in any run of the program and on any machine. That keeps a starter's file item IDs across its revisions, as the template contract requires. A changed content revision keeps the item ID but invalidates its prepared evidence. Source and role IDs make no cross-inventory guarantee yet. |
+| ItemID | A file or folder's ID is worked out from its primary-folder-relative path and kind alone, so every inventory of the same folder gives it the same ID, in any run of the program and on any machine. That keeps a starter's file item IDs across its revisions, as the template contract requires. A changed content revision keeps the item ID but invalidates its prepared evidence. Source, role and group IDs are kept across inventories only when the caller gives the previous package, as Item IDs Kept From a Previous Revision says. |
 | File handle | The opaque handle stays valid for an unchanged candidate within that inventory. It is never a portable item ID. A changed mapping, removed candidate or changed prepared content invalidates the handle and any associated read authority. The host returns a replacement handle only after fresh validation. The caller replaces the handle associated with an item ID; it never merges old handles into a new revision. |
 | FolderCursor | The cursor belongs to InventoryID and FolderRevision, independently of source/team selection. It cannot move between inventories, workspaces or primary-folder mappings. |
 
@@ -715,3 +715,49 @@ The additions to the call surface are `SettleOperationItem(operation, item, reso
 A role whose chat was received but not yet placed is resumed with that chat. The next attempt renames it, places it and records it, and never asks for another session. A group whose title another group already has is refused with `group_title_taken` rather than joined. Two tests carry the correctness proof: one creates a workspace with a lead, a member, a nested member, a group and the lead's brief; the other interrupts the operation after a role's chat is received, after the group is made and after the brief is sent, and proves that Resume makes no second chat, group or brief.
 
 The following remain for later: per-role settings, allowances, splitting a team across task host reviews, a chat picker for `use-chat` that lists only chats made after the intent was written, and tests for settlement and for a role whose program is not installed.
+
+## Addendum: Item IDs Kept From a Previous Revision
+
+The template contract says each item's ID is kept across a template's revisions, so that an update can tell a changed item from a new one. Preparation did not keep them. Source and role IDs depend on a key that is new at each start of the program, and a starter's next revision may be prepared on another computer where every local identity is different. Software Director approved this addition on 9 December 2026, so that the host keeps item IDs for every product and no product's package builder has to carry them over itself.
+
+### The Previous Package in the Request
+
+`TemplateInventoryRequest` gains two optional fields, `templateId` and `previousPackage`. The second holds the package bytes of the revision being replaced. Both are given together on the call that starts an inventory, the call with a WorkspaceID and no InventoryID. A later call on that inventory keeps the same previous package and may not give either field; such a call is refused with `previous_package_fixed`. To use a different previous package, the caller starts a new inventory.
+
+```go
+type TemplateInventoryRequest struct {
+    // ... the fields above, unchanged ...
+    TemplateID      string `json:"templateId,omitempty"`
+    PreviousPackage []byte `json:"previousPackage,omitempty"`
+}
+```
+
+The host reads the previous package with the shared package decoder and validator, under the admission limits in Template Package Admission Limits. A package that fails validation is refused with `previous_package_invalid` and no inventory is made. The host keeps only the previous package's item IDs and the facts used to match them, never its file bodies.
+
+A previous package is accepted only when its `id` equals `templateId`. Otherwise the call is refused with `previous_package_mismatch` and no inventory is made. The host does not guess which starter a package belongs to. It cannot check which workspace a package was prepared from, because a workspace's ID is local to one computer and is never written into a package; the starter's own `id` is the identity that both revisions share, and it is the one the host checks.
+
+### How Items Are Matched
+
+Each item in the new inventory is matched against the previous package's items of the same kind, and a matched item takes the previous item's ID (Table 21). An item with no match keeps the ID the host would otherwise give it. Each previous ID is given to at most one new item, and a match is made only when it is unambiguous. When two new items could take the same previous ID, neither takes it.
+
+**Table 21** *Matching Rules for Item IDs Kept From a Previous Package*
+
+| Kind | Matched by | Not matched |
+| --- | --- | --- |
+| Stock file | The same relative path. | A file at a new path. Its ID is the path-derived ID in Table 19. |
+| Directory | Nothing to carry. A directory's plan item ID is `directory:` and its path, which is already stable. | |
+| Source | First the same kind and an equal locator, compared as canonical JSON. Then, among sources still unmatched, the same kind and name, when exactly one previous and one new source share them. | A source whose kind changed, or whose locator and name both changed. |
+| Lead role | The previous package's lead. A team has one lead, so the lead always keeps its ID. | |
+| Member role | Matched from the lead downwards. First a member with the same title under a lead that was itself matched to that member's previous lead. Then, under a matched lead with exactly one unmatched member on each side, those two members, which covers a rename in place. Then the same title anywhere in the team, when that title is unique on both sides, which covers a move. | A member that was renamed and moved to a different lead at once. |
+| Group | The same title, when unique on both sides. | A group whose title changed. |
+| Allowance set | Nothing to carry. Its `@budget:<n>` ID is its position, as Portable Plan Item Identifiers says. | |
+
+*Note.* Titles and names are compared after trimming spaces at the ends, and are case-sensitive.
+
+A member role that was renamed and moved to a different lead in the same revision is not matched. The update reads it as one role removed and another added, and lists it under Suggested Removal and Added, where the person decides. The same holds for a source whose locator and name both changed, and for a group that was renamed. No other information in either package identifies these items, so the host does not guess.
+
+An item of the previous package that matches nothing in the new inventory is not reported by the inventory. The update plan's comparison of the two revisions already lists it under Suggested Removal.
+
+### What Does Not Change
+
+The template format, validation, planning and the update categories are unchanged. An inventory started without a previous package behaves as before. The matched IDs are portable IDs that the previous package already contained, so no local identity enters the new package. A product that has carried IDs over in its own package builder can stop once its Dinah base contains this addition.
