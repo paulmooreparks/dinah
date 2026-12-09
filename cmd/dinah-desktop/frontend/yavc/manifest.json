@@ -1,5 +1,5 @@
 {
-  "digest": "5219deedc839ff7360a62a251f32ac810c59bcc0126cd157ed4175bf04eabed1",
+  "digest": "8490beb43eb5872c14272d9de5a6c1502cc00752bccd4b43be8e78220e2af45b",
   "entries": [
     "content/editor/applet.json",
     "content/docs/applet.json",
@@ -156,7 +156,7 @@
     {
       "path": "content/docs/applet.json",
       "bytes": 654,
-      "sha256": "f3c8ec1f18de6c940fa8be26a95c1c49c34c53a6a3b1f70cbc8028c65cecc2b9"
+      "sha256": "4f9851649b6400cd894851a254384fba5113b1fa208ccd2dd0ad012926d3946e"
     },
     {
       "path": "content/docs/docs.css",
@@ -186,7 +186,7 @@
     {
       "path": "content/editor/applet.json",
       "bytes": 687,
-      "sha256": "0507714a5fd63d1aa1a8046500ecc5fcda63f77f4b65772f3e199f0baa1cb2f5"
+      "sha256": "dfc38d0fcd85d32c5fd433e34d3990d72d4f77b580388c35f7f3f3e6a22ba056"
     },
     {
       "path": "content/editor/editor.css",
@@ -1465,8 +1465,8 @@
     },
     {
       "path": "content/text-workspace/workspace.js",
-      "bytes": 316831,
-      "sha256": "412ab04d46feb9c1eeaa1792ce063b6d7901a4e258ee1f6e22d4d22c54ad9780"
+      "bytes": 317325,
+      "sha256": "92052772991fc46c00720a63d3d5f296b369fb600d3fda0dc26679d313204938"
     },
     {
       "path": "go.mod",
@@ -2545,8 +2545,8 @@
     },
     {
       "path": "workspace-lab/host.js",
-      "bytes": 9515,
-      "sha256": "ffa7919e1922f97216f626d065805d2d6cd1ad04e3153ffc2ffa03f847a17586"
+      "bytes": 9613,
+      "sha256": "aed0e4cbe0c5a6f2f1aee9a12193624b1f3e1f046bfee4ea0757c7a4ef5f2050"
     },
     {
       "path": "workspace-lab/index.html",

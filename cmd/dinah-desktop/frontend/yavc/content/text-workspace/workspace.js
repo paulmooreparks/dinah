@@ -1999,9 +1999,14 @@
             if (styledIdentity !== t || styledMode !== viewMode) { if (documentStyles) { documentStyles.destroy(); documentStyles = null; } styledIdentity = t; styledMode = viewMode; currentSharedStyle = ''; }
             if (!t || t.lang !== 'markdown') { if (documentStyles) { documentStyles.destroy(); documentStyles = null; } return; }
             try {
-                var K = await loadKit(), m = await mdEngine(), D = await K.styles(), P = await K.pages();
+                var K = await loadKit(), m = await mdEngine(), D = await K.styles();
                 if (destroyed || revision !== styleRevision || t !== current()) { return; }
-                var typeCSS = window.yavcDocumentSettings.typeCSS(window.yavcDocumentSettings.properties(m.front(text)));
+                var front = m.front(text), path = ''; (front.entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
+                var nextShared = path ? resolveReference(path, 'stylesheet') : '';
+                if (nextShared !== currentSharedStyle) { currentSharedStyle = nextShared; commandsChanged(); }
+                var P = await K.pages();
+                if (destroyed || revision !== styleRevision || t !== current()) { return; }
+                var typeCSS = window.yavcDocumentSettings.typeCSS(window.yavcDocumentSettings.properties(front));
                 if (documentStyles && styledTypography !== typeCSS) { documentStyles.destroy(); documentStyles = null; }
                 styledTypography = typeCSS;
                 if (!documentStyles) { documentStyles = D.attach({ surfaces: function () { return [el.page]; }, boundaries: function () { return [el.scroll]; },
@@ -2009,8 +2014,6 @@
                     read: function (path) { return window.pudlHost.fs.readText(path); }, onProblems: function (problems) {
                         var notice = root.querySelector('[data-role="style-problems"]'); notice.hidden = !problems.length; notice.querySelector('.notice-body').textContent = problems.join(' ');
                     } }); }
-                var front = m.front(text), path = ''; (front.entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
-                currentSharedStyle = path ? resolveReference(path, 'stylesheet') : '';
                 await documentStyles.update({ identity: t, inline: m.styles(text).map(function (block) { return block.css; }), stylesheet: currentSharedStyle, reload: reload === true });
                 /* A change to the shared definitions is drawn by documentEngine. */
                 await documentEngine();
@@ -2024,16 +2027,19 @@
             function unchanged() { return !destroyed && current() === t && view.state.doc.toString() === text; }
             if (!unchanged()) { return; }
             try {
+                var frontPath = ''; (m.front(text).entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { frontPath = entry.value; } });
+                var resolvedShared = frontPath ? resolveReference(frontPath, 'stylesheet') : '';
+                if (resolvedShared !== currentSharedStyle) { currentSharedStyle = resolvedShared; commandsChanged(); }
+                var outcome;
                 if (shared) {
-                    var path = ''; (m.front(text).entries || []).forEach(function (entry) { if (entry.key === 'stylesheet') { path = entry.value; } });
                     /* The file the host said, which is the file that was installed, and not one worked out again. */
-                    await window.yavcStyleTools.shared({ path: path ? resolveReference(path, 'stylesheet') : '', dir: null, current: unchanged, signal: styleLifetime.signal, read: window.pudlHost.fs.readText, write: window.pudlHost.fs.writeText });
+                    outcome = await window.yavcStyleTools.shared({ path: resolvedShared, dir: null, current: unchanged, signal: styleLifetime.signal, read: window.pudlHost.fs.readText, write: window.pudlHost.fs.writeText });
                 } else {
-                    await window.yavcStyleTools.document({ text: text, engine: m, current: unchanged, signal: styleLifetime.signal, save: function (next) {
+                    outcome = await window.yavcStyleTools.document({ text: text, engine: m, current: unchanged, signal: styleLifetime.signal, save: function (next) {
                         takeVisualText(next); textChangedForPage(); refreshStyles();
                     } });
                 }
-                refreshStyles(true);
+                if (outcome && outcome.value === 'saved') { refreshStyles(true); }
             } catch (err) { say(err.message, true); }
         }
         function schedulePreview() {
