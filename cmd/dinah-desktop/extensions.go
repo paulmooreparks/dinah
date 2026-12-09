@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -15,6 +16,7 @@ import (
 	"studio/internal/extensions"
 	"studio/internal/judge"
 	"studio/internal/layout"
+	"studio/internal/providers"
 	"studio/internal/workspaces"
 )
 
@@ -53,6 +55,7 @@ func (a *App) extensionService() *extensions.Service {
 			Changed: a.resetExtensionCatalog,
 			Models:  a.extensionModels,
 			Ask:     a.extensionAsk,
+			Spend:   a.extensionSpend,
 		}, a.emit)
 	}
 	return a.extensions
@@ -255,4 +258,47 @@ func (a *App) extensionAsk(ctx context.Context, in extension.AskInput) extension
 		out.Error = err.Error()
 	}
 	return out
+}
+
+// extensionSpend tells the page, the first time in a run that an extension
+// is about to spend the person's model usage, which extension and which
+// provider, unless the person asked not to be told again for that extension.
+// The page shows it as a toast that stays until it is dismissed.
+func (a *App) extensionSpend(_ context.Context, id, provider string) {
+	a.mu.Lock()
+	quiet := slices.Contains(a.settings.QuietSpendExtensions, id)
+	if a.spentExtensions == nil {
+		a.spentExtensions = map[string]bool{}
+	}
+	first := !a.spentExtensions[id]
+	a.spentExtensions[id] = true
+	a.mu.Unlock()
+	if quiet || !first {
+		return
+	}
+	name := id
+	if installed, err := a.extensionManager().Installed(id); err == nil && installed.Manifest.Title != "" {
+		name = installed.Manifest.Title
+	}
+	providerName := provider
+	if row, ok := providers.Registry[provider]; ok && row.Name != "" {
+		providerName = row.Name
+	}
+	a.emit("extension:first-spend", map[string]string{"id": id, "name": name, "provider": providerName})
+}
+
+// SetExtensionSpendNotice says whether the person is told the first time in
+// a run that the extension spends their model usage.
+func (a *App) SetExtensionSpendNotice(id string, show bool) error {
+	if id == "" {
+		return errors.New("an extension is required")
+	}
+	return a.updateSettings(func(s *Settings) error {
+		quiet := slices.DeleteFunc(slices.Clone(s.QuietSpendExtensions), func(v string) bool { return v == id })
+		if !show {
+			quiet = append(quiet, id)
+		}
+		s.QuietSpendExtensions = quiet
+		return nil
+	})
 }

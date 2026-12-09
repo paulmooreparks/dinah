@@ -1470,3 +1470,9 @@ details.tool-detail > summary:active > .tree-toggle { background: var(--raise-ac
 
 /* This strip is present before history loads and never changes its extent. */
 .chat-history-status { box-sizing: border-box; flex: 0 0 28px; height: 28px; padding-inline: var(--space-3); font-size: var(--text-sm); line-height: 28px; color: var(--text-muted); overflow: hidden; white-space: nowrap; }
+
+/* The toast the first time in a run that an extension spends model usage
+   (extensions.js), as the Games mockup draws it: its title on a line of its
+   own, and Don't show this again under the words. */
+.toast-text.extension-spend > strong { display: block; margin-bottom: 2px; }
+.toast-text.extension-spend > .check { display: flex; align-items: center; gap: var(--space-1); margin-top: var(--space-2); font-size: var(--text-sm); }

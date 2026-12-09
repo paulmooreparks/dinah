@@ -206,6 +206,8 @@
         bench.registerLauncher(id, {
           title: view.title,
           glyph: viewGlyph(view),
+          // The category the view declares, such as games; without one the launcher lists it under Tools.
+          category: view.category || undefined,
           description: m.description,
           applet: m.id,
           run: () => openView(m, view)
@@ -786,7 +788,27 @@
       };
     }
   });
+  /* The first time in a run that an extension is about to spend the person's
+     model usage, the host says which extension and which provider, in a toast
+     that stays until it is dismissed, with Don't show this again kept for that
+     extension (the Games mockup Paul approved on 9 December 2026). It is a
+     toast, not a Notifications card. */
+  function firstSpend(detail) {
+    if (!detail || !detail.id || !window.pudlToast) return;
+    const toast = window.pudlToast(detail.name + ' is using your models', { sticky: true });
+    const text = element('div', '', 'toast-text extension-spend');
+    const quiet = element('input');
+    quiet.type = 'checkbox';
+    const label = element('label', '', 'check');
+    label.append(quiet, document.createTextNode(" Don't show this again"));
+    text.append(element('strong', detail.name + ' is using your models'), document.createTextNode('Its requests count toward your ' + detail.provider + ' usage.'), label);
+    toast.querySelector('.toast-text').replaceWith(text);
+    toast.querySelector('.toast-close').addEventListener('click', () => {
+      if (quiet.checked) Promise.resolve().then(() => app().SetExtensionSpendNotice(detail.id, false)).catch(dinahHost.fail);
+    });
+  }
   if (window.runtime) {
+    window.dinahHost.on('extension:first-spend', firstSpend);
     window.dinahHost.on('extensions:error', message => dinahHost.fail(Error(message)));
     window.dinahHost.on('extensions:changed', () => reload().catch(dinahHost.fail));
     window.dinahHost.onResync(() => reload());

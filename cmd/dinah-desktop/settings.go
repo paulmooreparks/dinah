@@ -114,12 +114,15 @@ type Settings struct {
 	// AppletGrants are the applet actions the person allowed always, by
 	// workspace path, so a chat there runs them without asking
 	// (applet_consent.go).
-	AppletGrants     map[string][]string                   `json:"appletGrants,omitempty"`
-	ProviderDefaults map[string]map[string]json.RawMessage `json:"providerDefaults,omitempty"`
-	ProviderCatalogs map[string][]acp.ConfigOption         `json:"providerCatalogs,omitempty"`
-	ProviderPinned   map[string][]string                   `json:"providerPinned,omitempty"`
-	Workspace        string                                `json:"workspace"`
-	WorkspaceID      string                                `json:"workspaceId,omitempty"`
+	AppletGrants map[string][]string `json:"appletGrants,omitempty"`
+	// QuietSpendExtensions are the extensions the person asked not to be told
+	// about again when they first spend model usage in a run (extensions.go).
+	QuietSpendExtensions []string                              `json:"quietSpendExtensions,omitempty"`
+	ProviderDefaults     map[string]map[string]json.RawMessage `json:"providerDefaults,omitempty"`
+	ProviderCatalogs     map[string][]acp.ConfigOption         `json:"providerCatalogs,omitempty"`
+	ProviderPinned       map[string][]string                   `json:"providerPinned,omitempty"`
+	Workspace            string                                `json:"workspace"`
+	WorkspaceID          string                                `json:"workspaceId,omitempty"`
 	// WorkspaceRecords is the workspace registry. It is kept in its own file
 	// (workspaces.json, internal/workspaces), where the command line reads
 	// it too, and not in settings.json; loadSettings and saveSettings move

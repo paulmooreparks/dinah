@@ -485,6 +485,9 @@ func (m *Manager) hostCall(ctx context.Context, s scope, tool string, raw json.R
 		if m.Hooks.Ask == nil {
 			return nil, errors.New("models are unavailable")
 		}
+		if m.Hooks.Spend != nil {
+			m.Hooks.Spend(ctx, s.extensionID, in.Provider)
+		}
 		// A failed call answers with its cost and its error in the result,
 		// so the extension still counts what it spent.
 		return m.Hooks.Ask(ctx, in), nil

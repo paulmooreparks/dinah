@@ -37,6 +37,10 @@ type Hooks struct {
 	// call's cost and error in its result.
 	Models func(context.Context) ([]extension.Model, error)
 	Ask    func(context.Context, extension.AskInput) extension.AskResult
+	// Spend is told, before an extension's ask, which extension is about to
+	// spend the person's usage of which provider, so the window can say so
+	// the first time (host.ask).
+	Spend func(ctx context.Context, extensionID, provider string)
 }
 type process struct {
 	session   *mcp.ClientSession

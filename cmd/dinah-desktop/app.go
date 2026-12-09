@@ -113,6 +113,9 @@ type App struct {
 	// (provider_claude.go).
 	claudeAdapters claudeAdapterWork
 	extensions     *extensions.Service
+	// spentExtensions are the extensions that have spent model usage in this
+	// run, so the window tells the person only the first time (extensions.go).
+	spentExtensions map[string]bool
 	// asks are the questions put to the page and not yet answered (applet_window_commands.go).
 	asks             pageAsks
 	nativeMu         sync.Mutex

@@ -14,10 +14,12 @@ import (
 // refusing other names and anything that is not JSON.
 func TestHostModelsAskAndPrivateData(t *testing.T) {
 	var asked extension.AskInput
+	var spent []string
 	m := New(t.TempDir(), Hooks{
 		Models: func(context.Context) ([]extension.Model, error) {
 			return []extension.Model{{Provider: "invented", Model: "small", Name: "Small", Unit: "tokens", Local: true}}, nil
 		},
+		Spend: func(_ context.Context, id, provider string) { spent = append(spent, id+" "+provider) },
 		Ask: func(_ context.Context, in extension.AskInput) extension.AskResult {
 			asked = in
 			return extension.AskResult{Provider: in.Provider, Model: in.Model, Cost: extension.Cost{Unit: "tokens", In: 7, Out: 2}, Error: "the invented model stopped"}
@@ -43,6 +45,9 @@ func TestHostModelsAskAndPrivateData(t *testing.T) {
 	answer, ok := result.(extension.AskResult)
 	if err != nil || !ok || answer.Cost.In != 7 || answer.Error == "" || asked.MaxTokens != 400 || !asked.JSON {
 		t.Fatalf("a failed ask lost its cost or error: %+v %v (asked %+v)", result, err, asked)
+	}
+	if len(spent) != 1 || spent[0] != "test.games invented" {
+		t.Fatalf("the window was told of the spend as %v", spent)
 	}
 	if _, err := call(ask, "host.ask", extension.AskInput{System: "x"}); err == nil {
 		t.Fatal("an ask naming no model was accepted")
