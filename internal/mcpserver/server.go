@@ -20,7 +20,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"studio/internal/bus"
-	"studio/internal/communication"
 	"studio/internal/profile"
 )
 
@@ -52,11 +51,15 @@ In a session started with "{cmd} claude", a <channel source="dinah"> event says 
 const inboxDelivery = `Messages for you wait on the bus until you collect them with inbox. Check it at the start of each turn, and between steps of long work.
 `
 
-// How messages reach a chat in Dinah's window, which sends them itself.
+// How messages reach a chat in Dinah's window, which sends them itself. The
+// full rules for talking with other chats (communication.Window) come with
+// the chat's standing instructions, once per session
+// (docs/design/layered-instructions.md), so they are not repeated here.
 func windowDelivery(person string) string {
 	return fill(`{name}'s window passes messages to you as prompts. Action requests start idle chats and are queued or steered to busy chats. Informational group notices wait for an independently initiated turn. Do not poll the inbox or sleep while waiting for replies.
 Asking another chat with dinah.chat/ask@2 uses this same bus: the question is a bus message from your chat to that one, and its answer comes back to you by itself. Use send and reply for every other message, group chats included; replies to those arrive as prompts too.
-`, person) + communication.Window(person) + "\n"
+The rest of the rules for talking with other chats are in your standing instructions from {name}.
+`, person)
 }
 
 // What an agent in Dinah's window is told by the copy of this server that
