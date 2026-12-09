@@ -14,7 +14,7 @@ const { launch } = require('./lib/page');
         queued: [], chatState: { life: 'open', window: true, exec: { state: working ? 'working' : 'idle', why: working ? 'Turn in progress' : 'No work in progress' } } });
       return {
         OpenSessionAt: async () => __session(false),
-        Cancel: async () => {}, CanSteer: async () => true, LogQueueDefault: async () => {},
+        Cancel: async () => {}, CanSteer: async () => window.__carries !== false, LogQueueDefault: async () => {},
         StopAndSteer: async (id, text) => { __calls.push(['StopAndSteer', id, text]); },
         Steer: async (id, text) => { __calls.push(['Steer', id, text]); },
         SkillsForProviderAt: async () => [], SkillsAt: async () => []
@@ -64,5 +64,19 @@ const { launch } = require('./lib/page');
     await page.waitForFunction(() => __calls.length > 1);
     ok('Steer still steers, and its row says it waits for the subagent', (await page.evaluate(() => __calls[1][0])) === 'Steer' &&
       await win.getByText('You, steering (waiting for the subagent to finish)', { exact: true }).count() === 1);
+
+    // A steer that cannot carry the message waits for the turn to end, and
+    // says so; Stop and Send is offered then too, with no subagent running.
+    await subagent('completed');
+    await stopSend.waitFor({ state: 'hidden' });
+    await page.evaluate(() => { window.__carries = false; });
+    await box.fill('A message steering cannot carry.');
+    await stopSend.waitFor({ state: 'visible' });
+    ok('when a steer cannot carry the message, Stop and Send is offered', await offered());
+    ok('and Steer says the message waits for the turn to end', /waits for the turn to end/.test(await steer.getAttribute('title')));
+    await steer.click();
+    await page.waitForFunction(() => __calls.length > 2);
+    ok('a steer that cannot be carried is not silent: its row says it waits for the turn',
+      await win.getByText('You, steering (waits for the turn to end)', { exact: true }).count() === 1);
   } finally { await t.close(); }
 })();

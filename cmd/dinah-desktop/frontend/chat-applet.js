@@ -974,6 +974,7 @@
     function subscriptionFor(s) { var account = providerAccounts[sessionProvider(s)]; return account && account.subscription ? account.label || providerName(sessionProvider(s)) : ''; }
     var STEER_LABELS = window.dinahChatViewModel.steerLabels;
     var STEER_WAITS_FOR_SUBAGENT = 'You, steering (waiting for the subagent to finish)';
+    var STEER_WAITS_FOR_TURN = 'You, steering (waits for the turn to end)';
     var hostOn = on;
     function chatKey(id, ws) { return id ? window.dinahWorkbench.key({ kind: 'chat-session', workspace: ws, path: id }) : 'chat'; }
     function currentChat() {
@@ -3549,7 +3550,7 @@
       if (!m) { var li = s.log && s.log.querySelector('[data-steer-id="' + CSS.escape(String(e.steer)) + '"]'); m = li && li._msg; }
       if (!m) return;
       var label = m.li.querySelector('.msg-label');
-      label.textContent = e.state === 'pending' && runningSubagents(s) > 0 ? STEER_WAITS_FOR_SUBAGENT : STEER_LABELS[e.state] || label.textContent;
+      label.textContent = e.state === 'pending' && m.waitLabel ? m.waitLabel : e.state === 'pending' && runningSubagents(s) > 0 ? STEER_WAITS_FOR_SUBAGENT : STEER_LABELS[e.state] || label.textContent;
       m.li.dataset.steerId = String(e.steer);
       m.deliveryUnconfirmed = e.state === "failed";
       if (m.deliveryUnconfirmed && m.restorePayload) recoveryButton(m, m.restorePayload);
@@ -3584,7 +3585,9 @@
        Provider adapters or hooks deliver it at their next supported boundary.
        Stop and Steer remains the explicit interruption command. Stop sits
        at the end of the bar. The typing buttons stay off while the box is empty. */
-    var working = false, primaryRequest = 0, lastQueueDecision = '';
+    // steerCarries is whether a steer can carry the box's message now, as
+    // CanSteer last said for this chat, or null before it has said.
+    var working = false, primaryRequest = 0, lastQueueDecision = '', steerCarries = null;
     function indicatePrimaryAction() {
       var request = ++primaryRequest, id = active;
       function record(can, failure, superseded) {
@@ -3600,9 +3603,12 @@
         if (superseded) { record(steer, failure || '', true); return; }
         $('send').classList.toggle('btn-primary', !steer);
         $('steer-send').classList.toggle('btn-primary', steer);
+        steerCarries = working && app().CanSteer ? steer : null;
+        drawSteerChoice();
         if (steer || !working) lastQueueDecision = '';
         else record(steer, failure || '', false);
       }
+      steerCarries = null;
       if (!working || !id || !app().CanSteer) { paint(false); return; }
       Promise.resolve().then(function () { return app().CanSteer(id, collectAttachments($('prompt').value)); }).then(function (can) { paint(!!can); }, function (error) { paint(false, String(error)); });
     }
@@ -3641,20 +3647,30 @@
       drawSuggestion();
     }
     $('prompt').addEventListener('input', typed);
-    /* While a subagent runs, the agent's hooks hand a steer over only when
-       its last subagent stops (internal/bus/subagents.go), so Steer says it
-       waits, and Stop and Send in the bar's Turn group, beside the Subagents
-       button that appears with the subagent, offers to stop the turn and send
-       the message as the next prompt instead. */
-    function steerWaits() { return working && runningSubagents(active && sessions[active]) > 0; }
+    /* Steer says when its message will wait, and Stop and Send in the bar's
+       Turn group offers to stop the turn and send the message as the next
+       prompt instead. A steer waits for the turn to end when it cannot carry
+       the message, as with pictures and files the agent cannot take as
+       steering (CanSteer, steering_io.go), and waits for the subagent while
+       one runs, since the agent's hooks hand nothing over until its last
+       subagent stops (internal/bus/subagents.go). */
+    // Only a message in the box can wait, so an empty box offers nothing.
+    function steerWaitsForTurn() { return working && steerCarries === false && !$('steer-send').disabled; }
+    function steerWaitsForSubagent() { return working && runningSubagents(active && sessions[active]) > 0; }
+    function stopAndSendOffered() { return steerWaitsForTurn() || steerWaitsForSubagent(); }
     var steerChoice = '';
     function drawSteerChoice() {
       // The bar is redrawn when Stop and Send appears, goes, or turns on or off.
-      var waits = steerWaits(), choice = waits ? (waits && $('steer-send').disabled ? 'off' : 'on') : '';
+      var offered = stopAndSendOffered(), choice = offered ? ($('steer-send').disabled ? 'off' : 'on') : '';
+      // Steer is off while the box is empty, so the cannot-carry case only
+      // arises with a message; a subagent's case shows Stop and Send off.
       if (choice !== steerChoice) { steerChoice = choice; if (window.pudlCommands) window.pudlCommands.changed(); }
-      var title = waits
-        ? 'Give the agent this message when its subagent finishes. It waits until then (Ctrl+Shift+Enter).'
-        : 'Give the agent this message now, while it keeps working (Ctrl+Shift+Enter)';
+      var files = typeof attachments !== 'undefined' && attachments.length > 0;
+      var title = steerWaitsForTurn()
+        ? (files ? "Pictures and files can't be sent as steering, so this message waits for the turn to end (Ctrl+Shift+Enter)." : "Steering can't reach the agent now, so this message waits for the turn to end (Ctrl+Shift+Enter).")
+        : steerWaitsForSubagent()
+          ? 'Give the agent this message when its subagent finishes. It waits until then (Ctrl+Shift+Enter).'
+          : 'Give the agent this message now, while it keeps working (Ctrl+Shift+Enter)';
       if ($('steer-send').title !== title) $('steer-send').title = title;
     }
     // A subagent starting or ending changes what Steer does, without typing.
@@ -3898,7 +3914,12 @@
         else if (how === 'queue') call = app().Queue(s.id, text, doc, atts);
         else if (how === 'stop-steer') { m = message(s, 'you', shown, 'You, stopping the step to steer'); call = app().StopAndSteer(s.id, text, doc, atts); }
         else {
-          m = message(s, 'you', shown, runningSubagents(s) > 0 ? STEER_WAITS_FOR_SUBAGENT : 'You, steering');
+          // The row says at once when the steer will wait, and for what.
+          var carries = true;
+          try { carries = !app().CanSteer || !!(await app().CanSteer(s.id, atts)); } catch (_) { carries = false; }
+          var waitLabel = !carries ? STEER_WAITS_FOR_TURN : runningSubagents(s) > 0 ? STEER_WAITS_FOR_SUBAGENT : '';
+          m = message(s, 'you', shown, waitLabel || 'You, steering');
+          m.waitLabel = waitLabel;
           m.li.dataset.steerSubmission = String(++steerSubmissionSerial);
           m.restorePayload = keep;
           // A steer the agent's hooks will hand over is reported as pending,
@@ -4833,7 +4854,7 @@
           { id: 'stop-and-steer', label: 'Stop and Steer', hidden: !working, disabled: $('steer-send').disabled, run: function () { send('stop-steer'); } },
           // While a subagent runs a steer waits for it; this stops the turn
           // and sends the message as the next prompt instead.
-          { id: 'stop-and-send', actions: true, label: 'Stop and Send', glyph: 'stop-send', hidden: !steerWaits(), disabled: $('steer-send').disabled,
+          { id: 'stop-and-send', actions: true, label: 'Stop and Send', glyph: 'stop-send', hidden: !stopAndSendOffered(), disabled: $('steer-send').disabled,
             reason: $('steer-send').disabled ? 'The message is empty.' : null, run: function () { send('stop-steer'); } },
           { id: 'drop-queue', actions: true, label: 'Drop the Queued Messages', glyph: 'close', hidden: $('queue').hidden, run: function () { if (active) app().Unqueue(active); } },
           { id: 'clear-document', label: 'Clear the Document', hidden: $('context').hidden, run: function () { $('context-clear').click(); } }
