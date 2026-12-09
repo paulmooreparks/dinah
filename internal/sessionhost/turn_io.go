@@ -111,12 +111,15 @@ type TurnHost struct {
 	FinishTranscript    func(*Conversation, error, string)
 	// CommitTurn appends the turn's event to the chat's log and writes the saved
 	// copy in one critical section (transcript_capture.go).
-	CommitTurn                 func(*Conversation, map[string]any) *LoggedEvent
-	DisconnectSubagents        func(*Conversation)
-	CancelQuestions            func(string)
-	Emit                       func(string, any)
-	PrepareProviderApplets     func(string, string) error
-	AppletPromptContext        func(string) (string, error)
+	CommitTurn             func(*Conversation, map[string]any) *LoggedEvent
+	DisconnectSubagents    func(*Conversation)
+	CancelQuestions        func(string)
+	Emit                   func(string, any)
+	PrepareProviderApplets func(string, string) error
+	AppletPromptContext    func(string) (string, error)
+	// StandingForTurn is the chat's standing text to go before a prompt, for
+	// the first prompt of a session whose agent took no systemPrompt, or "".
+	StandingForTurn            func(*Conversation) string
 	PendingContinuationContext func(*Conversation) (string, error)
 	PendingContinuationBlocks  func(*Conversation) ([]acp.ContentBlock, error)
 	ConsumeContinuationContext func(*Conversation)
@@ -615,6 +618,13 @@ func (t *TurnIO) run(s *Conversation, next *Prompt) {
 				if err == nil {
 					blocks = append(blocks, handoff...)
 					blocks = append(blocks, acp.ContentBlock{Type: "text", Text: appletContext})
+					// The standing text, for the first prompt of a session whose
+					// agent took no systemPrompt (standing_instructions.go).
+					if t.host.StandingForTurn != nil {
+						if standing := t.host.StandingForTurn(s); standing != "" {
+							blocks = append(blocks, acp.ContentBlock{Type: "text", Text: standing})
+						}
+					}
 					// The marker that lets the agent's hooks find this chat, to
 					// hand over a steer mid-turn (steers.go).
 					if marker := SteerMarker(s); marker != "" {

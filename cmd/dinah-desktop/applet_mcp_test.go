@@ -456,10 +456,8 @@ func TestAppletDiscoverFilters(t *testing.T) {
 func TestAppletContextListsTheApplets(t *testing.T) {
 	a := withTestApplets(t, NewApp())
 	testAppletBridge(t, a, t.TempDir(), "chat")
-	text, err := a.appletPromptContext("chat")
-	if err != nil {
-		t.Fatal(err)
-	}
+	// The list is standing text, given once per session.
+	text := a.appletStanding()
 	registry, err := a.appletRegistry()
 	if err != nil {
 		t.Fatal(err)

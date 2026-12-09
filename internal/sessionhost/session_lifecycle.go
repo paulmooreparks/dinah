@@ -63,7 +63,10 @@ type SessionLifecycleHost struct {
 	EndBusSession  func(string)
 	Call           func(Connection, string, any, any) error
 	CallWithin     func(Connection, time.Duration, string, any, any) error
-	SessionParams  func(string, string, string, []any) any
+	// SessionParams are a session request's parameters, for a provider, the
+	// session's native ID (empty for a new one), its folder, its chat on the
+	// bus and its tool servers.
+	SessionParams  func(string, string, string, string, []any) any
 	InitTranscript func(*Conversation, bool)
 	// ResumeTranscript opens the chat's saved copy for a reopen without a
 	// replay, and says why it could not, or "" when it did (history.go).
@@ -370,7 +373,7 @@ func (l *SessionLifecycle) newSession(ws, provider string, continuing bool, adop
 		}
 		return nil
 	}
-	params := l.host.SessionParams(provider, "", ws, servers)
+	params := l.host.SessionParams(provider, "", ws, busID, servers)
 	if l.host.Allocate != nil {
 		ns, err = l.host.Allocate(conn, params, received)
 	} else {
@@ -848,7 +851,7 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 			l.host.BeforeLoad(conn, provider, id)
 		}
 		stop := l.host.WatchReopen(id, method)
-		err = l.boundedLoad(conn, id, method, l.host.SessionParams(provider, l.nativeID(id), cwd, servers), &res, closable)
+		err = l.boundedLoad(conn, id, method, l.host.SessionParams(provider, l.nativeID(id), cwd, busID, servers), &res, closable)
 		stop()
 		// A resume the agent refuses falls back to a load once, unless the
 		// refusal is that it has no such session, which a load would meet too.
@@ -862,7 +865,7 @@ func (l *SessionLifecycle) openAt(ws, id string, override map[string]json.RawMes
 			s.SetReplayToPage(full)
 			l.host.InitTranscript(s, true)
 			stop = l.host.WatchReopen(id, "session/load")
-			err = l.boundedLoad(conn, id, "session/load", l.host.SessionParams(provider, l.nativeID(id), cwd, servers), &res, closable)
+			err = l.boundedLoad(conn, id, "session/load", l.host.SessionParams(provider, l.nativeID(id), cwd, busID, servers), &res, closable)
 			stop()
 		}
 		nativeMissing = notFound(err)

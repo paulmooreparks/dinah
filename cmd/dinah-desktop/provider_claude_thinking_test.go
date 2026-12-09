@@ -64,7 +64,7 @@ func TestClaudeConfiguredAttachmentUsesItsChosenModel(t *testing.T) {
 		want  bool
 	}{{"claude-haiku-4-5-20251001", false}, {"claude-sonnet-5-5-medium", true}} {
 		raw, _ := json.Marshal(tc.model)
-		params := a.configuredProviderSessionParams("claude", "C:/Fixture", nil, map[string]json.RawMessage{"model": raw})
+		params := a.configuredProviderSessionParams("claude", "C:/Fixture", "", nil, map[string]json.RawMessage{"model": raw})
 		encoded, err := json.Marshal(params)
 		if err != nil {
 			t.Fatal(err)

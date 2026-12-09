@@ -329,7 +329,7 @@ func (a *App) foundationSwitchHost(ctx context.Context, id string, chosen map[st
 			return foundation.ProviderSession{}, err
 		}
 		var ns acp.NewSessionResult
-		err = callNativeAllocation(allocateCtx, conn, allocationRequest{params: a.configuredProviderSessionParams(target.Provider, target.Chat.Workspace, servers, chosen), received: func(native string) error {
+		err = callNativeAllocation(allocateCtx, conn, allocationRequest{params: a.configuredProviderSessionParams(target.Provider, target.Chat.Workspace, a.busSessionID(id), servers, chosen), received: func(native string) error {
 			if native == "" {
 				return errors.New("provider returned an empty native session")
 			}

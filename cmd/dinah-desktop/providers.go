@@ -202,22 +202,25 @@ func (a *App) SetDefaultProvider(id string) error {
 
 // providerSessionParams are the parameters of a session of a provider: its own
 // module's when it has them, and otherwise the protocol's.
-func (a *App) providerSessionParams(provider, id, cwd string, servers []any) any {
-	p := acp.LoadSessionParams{SessionID: id, Cwd: cwd, McpServers: servers}
+// providerSessionParams are a session request's parameters. They carry the
+// chat's standing instructions as the systemPrompt when the agent advertises
+// one, on new sessions and, as ACP asks, again on load and resume.
+func (a *App) providerSessionParams(provider, id, cwd, busID string, servers []any) any {
+	p := acp.LoadSessionParams{SessionID: id, Cwd: cwd, McpServers: servers, SystemPrompt: a.standingSystemPrompt(provider, busID)}
 	if m, ok := a.providerModuleTable()[provider]; ok && m.SessionParams != nil {
 		return m.SessionParams(a, p)
 	}
 	if id == "" {
-		return acp.NewSessionParams{Cwd: cwd, McpServers: servers}
+		return acp.NewSessionParams{Cwd: cwd, McpServers: servers, SystemPrompt: p.SystemPrompt}
 	}
 	return p
 }
 
-func (a *App) configuredProviderSessionParams(provider, cwd string, servers []any, options map[string]json.RawMessage) any {
+func (a *App) configuredProviderSessionParams(provider, cwd, busID string, servers []any, options map[string]json.RawMessage) any {
 	if m, ok := a.providerModuleTable()[provider]; ok && m.ConfiguredSessionParams != nil {
-		return m.ConfiguredSessionParams(a, acp.LoadSessionParams{Cwd: cwd, McpServers: servers}, options)
+		return m.ConfiguredSessionParams(a, acp.LoadSessionParams{Cwd: cwd, McpServers: servers, SystemPrompt: a.standingSystemPrompt(provider, busID)}, options)
 	}
-	return a.providerSessionParams(provider, "", cwd, servers)
+	return a.providerSessionParams(provider, "", cwd, busID, servers)
 }
 
 func (a *App) sessionConn(s *Session) agentConnection {

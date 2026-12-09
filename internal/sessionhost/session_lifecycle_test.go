@@ -53,7 +53,7 @@ func TestSessionLifecycleNewPublicationAndRollbackOrder(t *testing.T) {
 					configured = true
 					return []any{"restricted-fixture"}, nil
 				},
-				EndBusSession: func(string) { order = append(order, "bus-end") }, SessionParams: func(provider, id, workspace string, servers []any) any {
+				EndBusSession: func(string) { order = append(order, "bus-end") }, SessionParams: func(provider, id, workspace, _ string, servers []any) any {
 					if !configured || !reflect.DeepEqual(servers, []any{"restricted-fixture"}) {
 						t.Fatal("managed addition was dropped before session parameters")
 					}
@@ -175,7 +175,7 @@ func TestAdoptingANewSessionUsesTheChatsBusIdentityAndNeverEndsIt(t *testing.T) 
 					}
 					return servers, nil
 				},
-				EndBusSession: func(id string) { order = append(order, "bus-end-"+id) }, SessionParams: func(string, string, string, []any) any { return nil },
+				EndBusSession: func(id string) { order = append(order, "bus-end-"+id) }, SessionParams: func(string, string, string, string, []any) any { return nil },
 				Call: func(_ Connection, method string, _ any, out any) error {
 					order = append(order, "new")
 					out.(*acp.NewSessionResult).SessionID = "chat"

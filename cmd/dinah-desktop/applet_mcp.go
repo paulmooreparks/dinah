@@ -26,7 +26,6 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"studio/internal/appletcontext"
-	"studio/internal/communication"
 	"studio/internal/helpercompat"
 )
 
@@ -172,9 +171,23 @@ func (a *App) appletDirectory() string {
 		"They offer actions to agents; before choosing a workaround, read an applet's actions with applet_discover and its provider argument.\n"
 }
 
+// appletStanding is the applet guidance that holds for a whole session, given
+// with the chat's standing instructions (standing_instructions.go).
+func (a *App) appletStanding() string {
+	return product.Name + " supplies the internal " + product.AppletServer + " MCP server automatically. " +
+		"Use its applet_discover, applet_invoke, applet_status and applet_artifact tools for bundled applets. " +
+		"For every applet tool call, pass exactly the context argument given in the latest " + strings.TrimSpace(appletContextHeading) + " of your prompts. " +
+		"It is a private authorization for this chat. Do not repeat it in replies, files or other tools. " +
+		"A newer one replaces any older one. Discover the action schema and digest before invoking. " +
+		"dinah.chat/ask@2 sends its question to the other chat over the bus, and its completion arrives automatically as a later prompt; invoke it once, and do not poll or sleep. For other actions, poll the returned invocation ID instead of starting the same action again. " +
+		"Human requests must be answered by the person in Notifications. " +
+		"If the service fails, report an internal integration error; never ask the person to configure or reconnect it.\n" + a.appletDirectory() + "\n"
+}
+
+// appletPromptContext is what goes with every prompt: the turn's context
+// argument for applet calls, which chat the agent is in, and any notice about
+// diagram pictures. The guidance on using them is standing text.
 func (a *App) appletPromptContext(session string) (string, error) {
-	directory := a.appletDirectory()
-	person := a.agentPerson()
 	a.bridgeMu.Lock()
 	defer a.bridgeMu.Unlock()
 	b := a.appletBridge
@@ -184,14 +197,7 @@ func (a *App) appletPromptContext(session string) (string, error) {
 		for _, c := range b.channels {
 			if c.bound && c.session == session {
 				c.expires = time.Now().Add(24 * time.Hour)
-				return appletContextHeading + product.Name + " supplies the internal " + product.AppletServer + " MCP server automatically. " +
-					"Use its applet_discover, applet_invoke, applet_status and applet_artifact tools for bundled applets. " +
-					"For every applet tool call, pass this turn's context argument exactly: " + appletContextPrefix + b.instance + "." + c.token +
-					"\nThis is a private authorization for this chat. Do not repeat it in replies, files or other tools. " +
-					"It replaces any older applet context in the conversation. Discover the action schema and digest before invoking. " +
-					"dinah.chat/ask@2 sends its question to the other chat over the bus, and its completion arrives automatically as a later prompt; invoke it once, and do not poll or sleep. For other actions, poll the returned invocation ID instead of starting the same action again. " +
-					"Human requests must be answered by the person in Notifications. " +
-					"If the service fails, report an internal integration error; never ask the person to configure or reconnect it.\n" + a.chatIdentityLine(session) + directory + "\n" + c.diagramNotice() + communication.Window(person), nil
+				return appletContextHeading + "Context argument for applet tool calls: " + appletContextPrefix + b.instance + "." + c.token + "\n" + a.chatIdentityLine(session) + c.diagramNotice(), nil
 			}
 		}
 	}

@@ -126,14 +126,14 @@ func newVisibleConversationText() *sessionhost.VisibleTextStream {
 	return &sessionhost.VisibleTextStream{
 		Filter:            visibleConversationText,
 		Overlap:           appletcontext.MaxTokenBytes,
-		Prefixes:          []string{appletcontext.Prefix, "[Dinah chat: ", "[Dinah turn: ", appletContextHeading, continuationContextHeading},
-		Stops:             []string{appletContextHeading, continuationContextHeading},
+		Prefixes:          []string{appletcontext.Prefix, "[Dinah chat: ", "[Dinah turn: ", appletContextHeading, continuationContextHeading, standingHeading},
+		Stops:             []string{appletContextHeading, continuationContextHeading, standingHeading},
 		CompositePrefixes: []string{"[Dinah chat: ", "[Dinah turn: "},
 	}
 }
 
 func visibleConversationText(text string) string {
-	for _, marker := range []string{appletContextHeading, continuationContextHeading} {
+	for _, marker := range []string{appletContextHeading, continuationContextHeading, standingHeading} {
 		if at := strings.Index(text, marker); at >= 0 {
 			text = text[:at]
 		}

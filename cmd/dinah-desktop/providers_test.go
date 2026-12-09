@@ -390,7 +390,7 @@ func TestCodexSessionRoutingAndManagedApplets(t *testing.T) {
 		switch call.method {
 		case "session/prompt":
 			p := call.params.(acp.PromptParams)
-			foundPrompt = p.SessionID == info.ID && len(p.Prompt) == 2 && strings.Contains(p.Prompt[1].Text, appletContextPrefix)
+			foundPrompt = p.SessionID == info.ID && len(p.Prompt) >= 2 && strings.Contains(p.Prompt[1].Text, appletContextPrefix)
 		case "session/cancel":
 			foundCancel = call.params.(acp.CancelParams).SessionID == info.ID
 		}

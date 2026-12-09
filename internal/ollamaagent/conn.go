@@ -148,6 +148,9 @@ type session struct {
 	// warned is whether the person has been told the window is nearly full
 	// since it last was not.
 	warned bool
+	// appended is the session's systemPrompt text, added to the system
+	// message.
+	appended string
 }
 
 // Conn is a connection to Ollama with the conversations it holds.
@@ -260,6 +263,9 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 		r.AgentCapabilities.SessionCapabilities.List = &struct{}{}
 		r.AgentCapabilities.SessionCapabilities.Delete = &struct{}{}
 		r.AgentCapabilities.SessionCapabilities.Close = &struct{}{}
+		// A session's systemPrompt, in append mode, joins the system message
+		// this adapter writes for every request (system).
+		r.AgentCapabilities.SessionCapabilities.SystemPrompt = &acp.SystemPromptCapability{}
 		return acp.Result(r, out)
 	case "session/close":
 		return c.closeSession(params)
@@ -666,7 +672,7 @@ func (c *Conn) open(ctx context.Context, method string, params, out any) error {
 		allowed = kept
 	}
 	delete(c.kept, rec.ID)
-	c.sessions[rec.ID] = &session{rec: rec, approvals: p.AppletApprovals, commands: commandsPolicy(p.CommandApprovals), servers: servers, allowed: allowed}
+	c.sessions[rec.ID] = &session{rec: rec, approvals: p.AppletApprovals, commands: commandsPolicy(p.CommandApprovals), servers: servers, allowed: allowed, appended: appendedText(p.SystemPrompt)}
 	c.mu.Unlock()
 	opts := c.options(rec)
 	if method == "session/load" {
@@ -820,6 +826,28 @@ func (c *Conn) SetApprovals(mode string) {
 	}
 }
 
+// appendedText is the text of a systemPrompt in append mode, the only mode
+// this adapter advertises.
+func appendedText(p *acp.SystemPrompt) string {
+	if p == nil || p.Mode != "append" {
+		return ""
+	}
+	var parts []string
+	for _, b := range p.Content {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
+}
+
+func withAppended(system, appended string) string {
+	if appended == "" {
+		return system
+	}
+	return system + "\n\n" + appended
+}
+
 // system is the instruction an Ollama model works under in the workspace.
 func system(cwd string, tools bool, approvals string) string {
 	b := "You are an agent working with a person in " + profile.Current().Name + ". The workspace folder is " + cwd + ", on " + runtime.GOOS + ". Today is " + time.Now().Format("2 January 2006") + ". Answer in Markdown."
@@ -953,7 +981,7 @@ func (c *Conn) promptWithDispatch(ctx context.Context, params, out any, dispatch
 		if _, err := insertSteers(false); err != nil {
 			return err
 		}
-		req := chatRequest{Model: rec.Model, Messages: append([]message{{Role: "system", Content: system(rec.Cwd, useTools, commands)}}, visibleMessages(rec.Messages)...), Tools: tools, Think: think(rec.Think)}
+		req := chatRequest{Model: rec.Model, Messages: append([]message{{Role: "system", Content: withAppended(system(rec.Cwd, useTools, commands), s.appended)}}, visibleMessages(rec.Messages)...), Tools: tools, Think: think(rec.Think)}
 		requestSize, _, requestKnown := c.window(turnCtx, rec)
 		if !isCloudModel(rec.Model) || rec.Context > 0 {
 			req.Options = map[string]any{"num_ctx": requestSize}

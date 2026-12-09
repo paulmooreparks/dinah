@@ -491,7 +491,7 @@ func claudeSessionParamsWithThinking(p acp.LoadSessionParams, ask bool) any {
 		meta = claudeagent.SummariesMeta()
 	}
 	if p.SessionID == "" {
-		return claudeNewSession{NewSessionParams: acp.NewSessionParams{Cwd: p.Cwd, McpServers: p.McpServers}, Meta: meta}
+		return claudeNewSession{NewSessionParams: acp.NewSessionParams{Cwd: p.Cwd, McpServers: p.McpServers, SystemPrompt: p.SystemPrompt}, Meta: meta}
 	}
 	return claudeOpenSession{LoadSessionParams: p, Meta: meta}
 }

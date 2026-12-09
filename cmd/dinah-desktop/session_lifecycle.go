@@ -62,6 +62,8 @@ func (a *App) sessionsLifecycle() *sessionhost.SessionLifecycle {
 			Call: a.call, CallWithin: a.callWithin, SessionParams: a.providerSessionParams, InitTranscript: func(s *Session, replay bool) { a.transcriptCapture().Initialize(s, replay) }, ResumeTranscript: func(s *Session) string { return a.transcriptCapture().Resume(s) }, StartWaiting: func(s *Session) { a.turnIO().StartWaiting(s) }, RestoreQueue: func(s *Session) { a.queueRestorer().Restore(s) }, AfterOpen: func(s *Session) {
 				a.loadContextChoice(s)
 				a.restartChatOpened(s.ID(), s.Cwd(), nil)
+				// A reopened session is given its standing text again.
+				a.forgetStandingSent(s.ID())
 				a.chatThreadOpened(s)
 			}, BeforeLoad: a.unarchiveBeforeLoad, ResolveContinuation: a.ResolveSessionContinuation,
 			BeginLog: func(id, provider, ws, title string) { a.chatLogs().Begin(id, provider, ws, title) }, NoteLog: func(id, note string) { a.chatLogs().Note(id, note) },

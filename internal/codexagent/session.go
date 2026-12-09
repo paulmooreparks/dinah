@@ -161,6 +161,9 @@ func (c *Conn) Call(ctx context.Context, method string, params, out any) error {
 		r.AgentCapabilities.SessionCapabilities.List = &struct{}{}
 		r.AgentCapabilities.SessionCapabilities.Close = &struct{}{}
 		r.AgentCapabilities.SessionCapabilities.Delete = &struct{}{}
+		// A session's systemPrompt, in append mode, becomes Codex's
+		// developer_instructions (systemPromptText).
+		r.AgentCapabilities.SessionCapabilities.SystemPrompt = &acp.SystemPromptCapability{}
 		return acp.Result(r, out)
 	case "session/new", "session/load":
 		return c.open(ctx, method, params, out)
@@ -371,6 +374,12 @@ func (c *Conn) openWithReceipt(ctx context.Context, method string, params, out a
 	}
 	if err = c.catalog(ctx); err != nil {
 		return err
+	}
+	// The session's standing instructions go in Codex's documented
+	// developer_instructions configuration key ("Additional developer
+	// instructions injected into the session"), on start and on resume.
+	if text := systemPromptText(p.SystemPrompt); text != "" && !p.Bare {
+		config["developer_instructions"] = text
 	}
 	sandbox, approval := sandboxFor(policy)
 	q := map[string]any{"cwd": p.Cwd, "config": config, "sandbox": sandbox, "approvalPolicy": approval, "approvalsReviewer": "user"}
@@ -853,4 +862,19 @@ func promptInputs(p acp.PromptParams) ([]map[string]any, error) {
 		}
 	}
 	return inputs, nil
+}
+
+// systemPromptText is the text of a systemPrompt given to Codex, which takes
+// it as developer instructions.
+func systemPromptText(p *acp.SystemPrompt) string {
+	if p == nil {
+		return ""
+	}
+	var parts []string
+	for _, b := range p.Content {
+		if b.Type == "text" && b.Text != "" {
+			parts = append(parts, b.Text)
+		}
+	}
+	return strings.Join(parts, "\n\n")
 }

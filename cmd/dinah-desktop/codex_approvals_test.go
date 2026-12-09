@@ -59,7 +59,7 @@ func TestCodexAppletApprovalsPersistIndependently(t *testing.T) {
 	if !found {
 		t.Fatal("native resume did not receive saved preference")
 	}
-	if _, ok := a.providerSessionParams("devin", "", ws, nil).(acp.NewSessionParams); !ok {
+	if _, ok := a.providerSessionParams("devin", "", ws, "", nil).(acp.NewSessionParams); !ok {
 		t.Fatal("Codex preferences leaked into ACP parameters")
 	}
 }
@@ -83,7 +83,7 @@ func TestApproveEverythingPreferencesAndAppletBoundary(t *testing.T) {
 			if provider == "codex" && state.CodexAppletApprovals != "all" || provider == "ollama" && state.OllamaApprovals != "all" {
 				t.Fatal("Approve Everything did not persist")
 			}
-			params := a.providerSessionParams(provider, "", t.TempDir(), nil)
+			params := a.providerSessionParams(provider, "", t.TempDir(), "", nil)
 			if provider == "codex" {
 				if params.(codexagent.SessionParams).AppletApprovals != "all" {
 					t.Fatal("missing Codex policy")

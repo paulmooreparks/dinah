@@ -112,7 +112,7 @@ func TestContinuationCreatesLinkedChatWithoutPrompt(t *testing.T) {
 			sent = call.params.(acp.PromptParams)
 		}
 	}
-	if len(sent.Prompt) != 3 || sent.Prompt[1].Text != preview.Context {
+	if len(sent.Prompt) < 3 || sent.Prompt[1].Text != preview.Context {
 		t.Fatalf("first prompt lost handoff: %+v", sent)
 	}
 	if pending, _ := a.continuations().PendingContext(next); pending != "" {

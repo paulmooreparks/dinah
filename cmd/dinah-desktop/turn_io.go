@@ -33,7 +33,7 @@ func (a *App) turnIO() *sessionhost.TurnIO {
 				return a.transcriptCapture().CommitTurn(s, turn)
 			}, DisconnectSubagents: a.turnSubagentsEnded,
 			CancelQuestions: func(session string) { a.permissions().CancelSession(session) }, Emit: a.emit, PrepareProviderApplets: a.prepareProviderApplets,
-			AppletPromptContext: a.appletPromptContext, PendingContinuationBlocks: func(s *Session) ([]acp.ContentBlock, error) {
+			AppletPromptContext: a.appletPromptContext, StandingForTurn: a.standingForTurn, PendingContinuationBlocks: func(s *Session) ([]acp.ContentBlock, error) {
 				if a.foundation != nil {
 					return nil, nil
 				}

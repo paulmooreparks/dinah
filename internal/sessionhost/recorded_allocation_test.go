@@ -82,7 +82,7 @@ func TestRecordedAllocationPersistsBeforeSetupAndRetainsEveryOutcome(t *testing.
 				BusSessionID:   func(string) string { return "new-recipient" },
 				WithBusServer:  func(_ ChannelCapability, _ string, _ string, _ string, servers []any) []any { return servers },
 				EndBusSession:  func(string) {},
-				SessionParams:  func(string, string, string, []any) any { return nil },
+				SessionParams:  func(string, string, string, string, []any) any { return nil },
 				Call: func(_ Connection, method string, _ any, out any) error {
 					calls++
 					if method != "session/new" {

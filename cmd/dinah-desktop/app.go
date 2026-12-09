@@ -48,6 +48,9 @@ import (
 //	agent:sent        {sessionId, text, kind}          a queued or steering message went to the agent
 //	agent:options     {sessionId, options}             the session's config options
 type App struct {
+	// standingFirst records the sessions whose standing text went with a
+	// prompt (standing_instructions.go).
+	standingFirst   standingSent
 	foundation      *foundation.Store
 	nativeStartup   *nativeStartupProbe
 	startupProgress *nativeStartupProbe

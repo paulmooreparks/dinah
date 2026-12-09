@@ -80,7 +80,7 @@ func TestPersistenceReceiptPreservesHostContinuationAndRecoveryTransactions(t *t
 						return servers, nil
 					},
 					EndBusSession: func(string) { t.Fatal("ended existing team identity") },
-					SessionParams: func(_, _, workspace string, _ []any) any { return acp.NewSessionParams{Cwd: workspace} },
+					SessionParams: func(_, _, workspace, _ string, _ []any) any { return acp.NewSessionParams{Cwd: workspace} },
 					Call:          func(c sessionhost.Connection, method string, p, out any) error { return c.Call(ctx, method, p, out) },
 					InitTranscript: func(s *sessionhost.Conversation, replay bool) {
 						transcriptMu.Lock()

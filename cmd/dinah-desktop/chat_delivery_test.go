@@ -310,23 +310,17 @@ func TestAsyncCancelledQuestionIsReportedWithoutRunningQueuedRecipient(t *testin
 	}
 }
 
-func TestEveryProviderTurnReceivesCommunicationProtocol(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "devin", "ollama"} {
+// Every chat's agent receives the communication rules once per session, with
+// the rest of its standing instructions (standing_instructions.go). An agent
+// that takes no systemPrompt gets them with the session's first prompt and
+// not again, while every prompt keeps the short applet context.
+func TestEveryProviderSessionReceivesCommunicationProtocolOnce(t *testing.T) {
+	for _, provider := range []string{"codex", "claude", "ollama"} {
 		t.Run(provider, func(t *testing.T) {
 			a, c, s, _, turns := busChat(t)
 			runtime := a.runtime.ProviderLocked("codex")
 			a.runtime.PutProviderLocked(provider, runtime)
 			s = replaceTestIdentity(a, s, "Provider", provider)
-			if provider == "devin" {
-				// Devin's transport is a concrete ACP subprocess rather than
-				// the injectable connection used by the other adapters. Check
-				// the shared prompt context here without starting a real agent.
-				text, err := a.appletPromptContext(s.ID())
-				if err != nil || !strings.Contains(text, communication.Window(bus.PersonFallback)) {
-					t.Fatalf("Devin lost its communication instructions: %v", err)
-				}
-				return
-			}
 			for _, text := range []string{"First turn", "After a model change"} {
 				if err := a.Send(s.ID(), text, nil, nil); err != nil {
 					t.Fatal(err)
@@ -337,9 +331,16 @@ func TestEveryProviderTurnReceivesCommunicationProtocol(t *testing.T) {
 			if len(got) != 2 {
 				t.Fatalf("provider did not receive both turns: %q", got)
 			}
+			window := communication.Window(bus.PersonFallback)
+			if !strings.Contains(got[0], standingHeading) || !strings.Contains(got[0], window) {
+				t.Fatal("the session's first prompt lacks the standing instructions")
+			}
+			if strings.Contains(got[1], window) || strings.Contains(got[1], standingHeading) {
+				t.Fatal("a later prompt repeated the standing instructions")
+			}
 			for _, text := range got {
-				if !strings.Contains(text, communication.Window(bus.PersonFallback)) {
-					t.Fatal("the provider lost its communication instructions")
+				if !strings.Contains(text, appletContextHeading) || !strings.Contains(text, appletContextPrefix) {
+					t.Fatal("a prompt lacks its applet context")
 				}
 			}
 		})
