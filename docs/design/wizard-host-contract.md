@@ -740,6 +740,8 @@ A previous package is accepted only when its `id` equals `templateId`. Otherwise
 
 Each item in the new inventory is matched against the previous package's items of the same kind, and a matched item takes the previous item's ID (Table 21). An item with no match keeps the ID the host would otherwise give it. Each previous ID is given to at most one new item, and a match is made only when it is unambiguous. When two new items could take the same previous ID, neither takes it.
 
+Before any rule in Table 21, a source, role or group whose own ID already equals one of the previous package's IDs keeps it. That happens when both revisions are prepared in one run of the program, where the host gives the same item the same ID each time, and it stops a match by title from handing that ID to a different item.
+
 **Table 21** *Matching Rules for Item IDs Kept From a Previous Package*
 
 | Kind | Matched by | Not matched |
@@ -748,7 +750,7 @@ Each item in the new inventory is matched against the previous package's items o
 | Directory | Nothing to carry. A directory's plan item ID is `directory:` and its path, which is already stable. | |
 | Source | First the same kind and an equal locator, compared as canonical JSON. Then, among sources still unmatched, the same kind and name, when exactly one previous and one new source share them. | A source whose kind changed, or whose locator and name both changed. |
 | Lead role | The previous package's lead. A team has one lead, so the lead always keeps its ID. | |
-| Member role | Matched from the lead downwards. First a member with the same title under a lead that was itself matched to that member's previous lead. Then, under a matched lead with exactly one unmatched member on each side, those two members, which covers a rename in place. Then the same title anywhere in the team, when that title is unique on both sides, which covers a move. | A member that was renamed and moved to a different lead at once. |
+| Member role | Matched from the lead downwards. First a member with the same title under a lead that was itself matched to that member's previous lead. Then the same title anywhere in the team, when that title is unique on both sides, which covers a move. Then, under a matched lead with exactly one unmatched member on each side, those two members, which covers a rename in place. The three rules repeat until none matches anything more, so a matched member's own members can then match. | A member that was renamed and moved to a different lead at once. |
 | Group | The same title, when unique on both sides. | A group whose title changed. |
 | Allowance set | Nothing to carry. Its `@budget:<n>` ID is its position, as Portable Plan Item Identifiers says. | |
 
@@ -760,4 +762,4 @@ An item of the previous package that matches nothing in the new inventory is not
 
 ### What Does Not Change
 
-The template format, validation, planning and the update categories are unchanged. An inventory started without a previous package behaves as before. The matched IDs are portable IDs that the previous package already contained, so no local identity enters the new package. A product that has carried IDs over in its own package builder can stop once its Dinah base contains this addition.
+The template format, validation, planning and the update categories are unchanged. The preparation roles port (List, Evidence and SaveRemit) keeps its own role IDs, which are how it finds each role's chat. Those IDs and the role IDs in an inventory's team are separate, and a caller must not pass one where the other is expected. An inventory started without a previous package behaves as before. The matched IDs are portable IDs that the previous package already contained, so no local identity enters the new package. A product that has carried IDs over in its own package builder can stop once its Dinah base contains this addition.

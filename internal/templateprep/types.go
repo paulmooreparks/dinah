@@ -15,6 +15,11 @@ type TemplateInventoryRequest struct {
 	FolderCursor  string   `json:"folderCursor,omitempty"`
 	PageSize      int      `json:"pageSize,omitempty"`
 	PrepareFiles  []string `json:"prepareFiles,omitempty"`
+	// TemplateID and PreviousPackage are given together on the call that
+	// starts an inventory: the starter's ID and the package of the revision
+	// being replaced, whose item IDs the inventory keeps where items match.
+	TemplateID      string `json:"templateId,omitempty"`
+	PreviousPackage []byte `json:"previousPackage,omitempty"`
 }
 
 type TemplateInventory struct {

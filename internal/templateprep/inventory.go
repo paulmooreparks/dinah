@@ -60,8 +60,11 @@ type inventoryState struct {
 	SourceKeys, TeamKeys map[string]string
 	TeamBodies           map[string]workspaces.TemplateTeam
 	TeamFindings         map[string][]TemplateInventoryFinding
-	Charge               int64 `json:"-"`
-	Reads                int   `json:"-"`
+	// Previous is what the inventory keeps of the revision being replaced,
+	// or nil when none was given.
+	Previous *PreviousItems
+	Charge   int64 `json:"-"`
+	Reads    int   `json:"-"`
 }
 
 type Service struct {
@@ -160,6 +163,18 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 	if in.InventoryID == "" && (in.Freshness != "" || len(in.PrepareFiles) > 0 || len(in.SourceHandles) > 0 || in.LeadHandle != "") {
 		return TemplateInventory{}, problem("stale_inventory", "Start with an inventory of the explicit workspace.")
 	}
+	var previous *PreviousItems
+	if in.TemplateID != "" || len(in.PreviousPackage) > 0 {
+		if in.InventoryID != "" {
+			return TemplateInventory{}, problem("previous_package_fixed", "The previous package is given when an inventory starts. Start a new inventory to use another.")
+		}
+		if in.TemplateID == "" || len(in.PreviousPackage) == 0 {
+			return TemplateInventory{}, problem("invalid_request", "Give the starter's ID and the previous package together.")
+		}
+		if previous, err = readPrevious(in.TemplateID, in.PreviousPackage); err != nil {
+			return TemplateInventory{}, err
+		}
+	}
 	s.mu.Lock()
 	id := in.InventoryID
 	old := s.inventories[id]
@@ -211,6 +226,8 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		}
 		st.View.PreparedFiles = []TemplateInventoryFile{}
 		st.View.Findings = []TemplateInventoryFinding{}
+	} else {
+		st.Previous = previous
 	}
 	st.View.Findings = append(st.View.Findings, observation.Findings...)
 	stale := old != nil && (old.Mapping != observation.Mapping || old.Metadata != observation.MetadataRevision || in.Freshness != old.View.Freshness)
@@ -232,11 +249,12 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 			st.SourceKeys[handle] = candidate.Key
 			st.View.Sources = append(st.View.Sources, TemplateInventorySource{Handle: handle, Source: candidate.Source})
 		}
+		st.Previous.sources(st.View.Sources)
 		for _, candidate := range observation.Teams {
 			handle := rand.Text()
 			st.TeamKeys[handle] = candidate.Key
 			if len(candidate.Findings) == 0 {
-				st.TeamBodies[handle] = candidate.Team
+				st.TeamBodies[handle] = st.Previous.team(candidate.Team)
 			} else {
 				for _, finding := range candidate.Findings {
 					finding.ItemID = handle
@@ -278,6 +296,9 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 		} else {
 			row.Handle = rand.Text()
 			row.ItemID = fileItemID(row.RelativePath, row.Directory)
+			if id, ok := st.Previous.fileID(row.RelativePath, row.Directory); ok {
+				row.ItemID = id
+			}
 		}
 	}
 	revision := folderRevision(observation.Mapping, rows, truncated)
