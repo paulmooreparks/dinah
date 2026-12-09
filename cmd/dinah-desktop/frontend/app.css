@@ -613,7 +613,15 @@ body:not(.show-thoughts) .thought-row { display: none; }
 .agents-toolbar .toolbar-group[data-toolbar-end] { margin-inline-start: auto; }
 .agents-toolbar .form-label { margin: 0; }
 .settings-body > #settings-agents > .agents-status { max-width: none; min-height: 1.5em; margin: 0; }
-.settings-body > #settings-agents > .agent-cards { max-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); align-items: start; gap: var(--space-3); }
+/* The cards take only the columns they need, each at most 32rem wide, so two agents share the
+   width and one never stretches across a wide window (Paul, 9 December 2026). */
+.settings-body > #settings-agents > .agent-cards { max-width: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(19rem, 32rem)); justify-content: center; align-items: start; gap: var(--space-3); }
+/* An agent's own settings module sits in its card, so its sections are drawn flat there,
+   divided by a line, rather than as cards inside the card. */
+.agent-module:empty { display: none; }
+.agent-module > [data-provider-module] > .card { margin: 0; padding: var(--space-3) 0 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; background: none; box-shadow: none; }
+.agent-module > [data-provider-module] > .card > .card-title { font-size: var(--text-sm); }
+.settings-body > #settings-agents > #provider-modules:empty { display: none; }
 .agent-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); }
 .agent-card-head > .card-title { margin: 0; margin-inline-end: auto; }
 .settings-panel .agent-card-status { min-height: 1.4em; margin: 0; }

@@ -22,6 +22,18 @@
     mounted.forEach(function (entry) { if (entry.view && entry.view.apply) entry.view.apply(state); });
   }
 
+  /* A provider's module goes in that provider's card under Settings, Agents, below its model
+     settings (Paul, 9 December 2026), in the card's slot for it. Before the cards are drawn it
+     waits in the list's own container. */
+  function slotFor(id) {
+    return document.querySelector('#agent-providers [data-provider="' + CSS.escape(id) + '"] [data-provider-module-slot]');
+  }
+  // Puts a mounted module in its card's slot again, after the card was drawn anew.
+  function place(slot, id) {
+    var entry = mounted.get(id);
+    if (entry && slot) slot.appendChild(entry.root);
+  }
+
   /* Mounts the module of each listed provider that has one, once, in the list's order, and
      takes away one whose provider is no longer listed. */
   function draw(providers) {
@@ -41,7 +53,7 @@
         if (lastState && entry.view && entry.view.apply) entry.view.apply(lastState);
         if (entry.view && entry.view.shown) entry.view.shown(shown);
       }
-      host.appendChild(entry.root);
+      (slotFor(p.id) || host).appendChild(entry.root);
     });
   }
 
@@ -52,5 +64,5 @@
     if (module && module.row && api) module.row(container, provider, Object.assign({}, api, ctx));
   }
 
-  window.dinahProviderSettings = { register: register, configure: configure, apply: apply, draw: draw, drawRow: drawRow };
+  window.dinahProviderSettings = { register: register, configure: configure, apply: apply, draw: draw, drawRow: drawRow, place: place };
 })();
