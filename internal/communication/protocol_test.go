@@ -5,6 +5,22 @@ import (
 	"testing"
 )
 
+// A chat waiting on a subagent in the foreground makes no tool calls, so a
+// steer from the person waits until the subagent finishes. Every chat is told
+// to run subagents in the background where its tools offer that.
+func TestChatsAreToldToRunSubagentsInTheBackground(t *testing.T) {
+	text := Window("Paul")
+	for _, want := range []string{
+		"run it in the background when your tools offer that, so Paul can steer you while it works",
+		"the Agent tool's run_in_background, left at its default of true",
+		"only when your very next step depends on its result and nothing else could happen meanwhile",
+	} {
+		if !strings.Contains(text, want) {
+			t.Errorf("the window text lacks %q", want)
+		}
+	}
+}
+
 // Every chat distinguishes person decisions from results and notices.
 func TestChatsAreToldHowToAskForPersonDecisions(t *testing.T) {
 	text := Window("Paul")
