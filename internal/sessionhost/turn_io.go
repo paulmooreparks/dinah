@@ -125,13 +125,16 @@ type TurnHost struct {
 	BusAfterTurn               func(*Conversation) *Prompt
 	HooksReach                 func(string) (bool, error)
 	QueueHookSteer             func(string, string) (int64, error)
-	WithdrawHookSteer          func(int64) (bool, error)
-	BeginHookTurn              func(string, string) error
-	EndHookTurn                func(string, string) error
-	SaveSteering               func(*Conversation, string, *DocRef, []Attachment, Prompt) (int64, error)
-	SteeringState              func(string, int64, string)
-	LogError                   func(string, string, ...any)
-	VisibleConversationText    func(string) string
+	// SaveSteerFile keeps a steer's attached file where the chat keeps its
+	// other attachments and says where it is.
+	SaveSteerFile           func(*Conversation, string, []byte) (string, error)
+	WithdrawHookSteer       func(int64) (bool, error)
+	BeginHookTurn           func(string, string) error
+	EndHookTurn             func(string, string) error
+	SaveSteering            func(*Conversation, string, *DocRef, []Attachment, Prompt) (int64, error)
+	SteeringState           func(string, int64, string)
+	LogError                func(string, string, ...any)
+	VisibleConversationText func(string) string
 	// ContextGate says a prompt that is about to start a turn is held, having
 	// put it back in the chat's queue, because the chat's window is full.
 	ContextGate func(*Conversation, *Prompt) bool

@@ -62,6 +62,11 @@ type Row struct {
 	// HookSteering says a chat can be steered through the provider's hooks once
 	// the hooks have tied the agent's session to it.
 	HookSteering bool
+	// HookSteerFiles says a steer handed over through the hooks may carry
+	// pictures, PDFs and text files as absolute paths for the agent to read,
+	// because the agent's file-reading tool is documented to read those kinds
+	// (Claude Code's Read tool: https://code.claude.com/docs/en/tools-reference#read-tool-behavior).
+	HookSteerFiles bool
 	// InvocationHooks says the provider runs Dinah's command steering hook on
 	// its PreInvocation and Stop events, with the conversation's ID in the
 	// hook's input, and its session prefix begins those agents' session IDs
@@ -162,7 +167,7 @@ var Registry = map[string]Row{
 			Source: "OpenAI's images and vision guide allows up to 1,500 images and 512 MB in one request. The default of 20 is Paul's own choice, lower than that ceiling.",
 			URL:    "https://developers.openai.com/api/docs/guides/images-vision"}},
 	"claude": {Name: "Claude", BudgetUnit: "tokens", JudgeCallCost: 1_000, ImageInput: "initialize", Removal: "deletes", Usage: "none", Executable: "Node.js", ChooseExecutable: true,
-		InstallPage: "https://code.claude.com/docs/en/setup", SessionPrefix: "claude:", ManagedServers: true, OwnPreferences: true, HookSteering: true, SubagentHooks: true, MergedToolCalls: true, MatchesModelsByName: true,
+		InstallPage: "https://code.claude.com/docs/en/setup", SessionPrefix: "claude:", ManagedServers: true, OwnPreferences: true, HookSteering: true, HookSteerFiles: true, SubagentHooks: true, MergedToolCalls: true, MatchesModelsByName: true,
 		// "default" is the mode Claude Code's documentation calls default and the
 		// agent shows as Manual: Claude asks before each action that needs
 		// permission. Paul chose it on 10 November 2026.

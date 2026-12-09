@@ -66,6 +66,7 @@ func (a *App) turnIO() *sessionhost.TurnIO {
 			BeginHookTurn: func(id, token string) error {
 				return a.busHost().With(func(b *bus.Bus) error { return b.BeginHookTurn(context.Background(), id, token) })
 			},
+			SaveSteerFile: a.saveAttachment,
 			EndHookTurn: func(id, token string) error {
 				return a.busHost().With(func(b *bus.Bus) error { return b.EndHookTurn(context.Background(), id, token) })
 			},

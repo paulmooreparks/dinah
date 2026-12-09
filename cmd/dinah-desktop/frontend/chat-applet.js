@@ -3665,9 +3665,14 @@
       // Steer is off while the box is empty, so the cannot-carry case only
       // arises with a message; a subagent's case shows Stop and Send off.
       if (choice !== steerChoice) { steerChoice = choice; if (window.pudlCommands) window.pudlCommands.changed(); }
-      var files = typeof attachments !== 'undefined' && attachments.length > 0;
+      var files = typeof attachments !== 'undefined' ? attachments : [];
+      // A steer carries only pictures, PDFs and text files, and only to an
+      // agent documented to read them (steer_files.go).
+      var steerable = function (a) { var t = String(a.mimeType || '').toLowerCase(); return a.kind === 'file' && (/^image\/(png|jpeg|gif|webp)$/.test(t) || t === 'application/pdf' || /^text\//.test(t) || t === 'application/json'); };
       var title = steerWaitsForTurn()
-        ? (files ? "Pictures and files can't be sent as steering, so this message waits for the turn to end (Ctrl+Shift+Enter)." : "Steering can't reach the agent now, so this message waits for the turn to end (Ctrl+Shift+Enter).")
+        ? (!files.length ? "Steering can't reach the agent now, so this message waits for the turn to end (Ctrl+Shift+Enter)."
+          : files.every(steerable) ? "This agent can't take pictures or files as steering, so this message waits for the turn to end (Ctrl+Shift+Enter)."
+          : "Only pictures, PDFs and text files can be sent as steering, so this message waits for the turn to end (Ctrl+Shift+Enter).")
         : steerWaitsForSubagent()
           ? 'Give the agent this message when its subagent finishes. It waits until then (Ctrl+Shift+Enter).'
           : 'Give the agent this message now, while it keeps working (Ctrl+Shift+Enter)';

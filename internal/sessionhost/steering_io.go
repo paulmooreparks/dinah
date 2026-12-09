@@ -49,8 +49,12 @@ func SteerMarker(s *Conversation) string {
 	return bus.SteerMarker(id)
 }
 
-func (t *TurnIO) steerByHook(s *Conversation, submission *Submission, text string, doc *DocRef, pr Prompt, ledgerID int64) error {
-	body := t.promptText(&pr)
+// steerByHook queues a steer for the agent's hooks. body is the text they
+// hand over, or "" for the prompt's own text.
+func (t *TurnIO) steerByHook(s *Conversation, submission *Submission, text string, doc *DocRef, pr Prompt, ledgerID int64, body string) error {
+	if body == "" {
+		body = t.promptText(&pr)
+	}
 	busID := s.BusID()
 	id, err := t.host.QueueHookSteer(busID, body)
 	if err != nil {
@@ -182,6 +186,15 @@ func (t *TurnIO) CanSteer(id string, atts []Attachment) bool {
 	if s == nil {
 		return false
 	}
+	if t.nativeCanSteer(s, atts) {
+		return true
+	}
+	return (len(atts) == 0 || t.hookCarriesFiles(s, atts)) && t.HooksReach(s)
+}
+
+// nativeCanSteer says the agent program itself takes a steer with these
+// attachments mid-turn.
+func (t *TurnIO) nativeCanSteer(s *Conversation, atts []Attachment) bool {
 	conn := t.host.SessionConnection(s)
 	if capability, ok := conn.(acp.SteeringCapability); ok {
 		if _, delivers := conn.(acp.Steerer); delivers {
@@ -209,7 +222,7 @@ func (t *TurnIO) CanSteer(id string, atts []Attachment) bool {
 			}
 		}
 	}
-	return len(atts) == 0 && t.HooksReach(s)
+	return false
 }
 
 func (t *TurnIO) SteerActive(id, text string, doc *DocRef, atts []Attachment) error {
@@ -258,13 +271,27 @@ func (t *TurnIO) SubmitSteer(s *Conversation, submission *Submission, p Prompt, 
 		return err
 	}
 	if len(atts) == 0 && text != "" && t.HooksReach(s) {
-		return t.steerByHook(s, submission, text, doc, p, ledgerID)
+		return t.steerByHook(s, submission, text, doc, p, ledgerID, "")
+	}
+	// Pictures, PDFs and text files the agent program cannot take as
+	// steering go through the hooks as paths, for an agent documented to
+	// read them; the prompt with the files themselves is kept for the
+	// transcript and goes as the next prompt if no hook takes the steer.
+	if len(atts) > 0 && !t.nativeCanSteer(s, atts) && t.hookCarriesFiles(s, atts) && t.HooksReach(s) {
+		body, err := t.steerFilesBody(s, text, doc, atts)
+		if err != nil {
+			t.host.SteeringState(id, ledgerID, "failed")
+			EmitChat(t.host.Emit, s, EventSteer, map[string]any{"sessionId": id, "steer": -ledgerID, "state": "pending"})
+			EmitChat(t.host.Emit, s, EventSteer, map[string]any{"sessionId": id, "steer": -ledgerID, "state": "failed"})
+			return err
+		}
+		return t.steerByHook(s, submission, text, doc, p, ledgerID, body)
 	}
 	key := -ledgerID
 	p = p.WithSteering(key, ledgerID)
 	receipt := submission.RegisterNative(key, ledgerID, p)
 	EmitChat(t.host.Emit, s, EventSteer, map[string]any{"sessionId": id, "steer": key, "state": "pending"})
-	if conn, ok := t.host.SessionConnection(s).(acp.Steerer); ok && (len(atts) == 0 || t.CanSteer(id, atts)) {
+	if conn, ok := t.host.SessionConnection(s).(acp.Steerer); ok && (len(atts) == 0 || t.nativeCanSteer(s, atts)) {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		err = conn.Steer(ctx, acp.PromptParams{SessionID: s.NativeID(), Prompt: p.Blocks()}, func() {
