@@ -73,7 +73,7 @@ const { launch } = require('./lib/page');
       await p.waitForTimeout(400);
       const fromChat = await front(chatKey), fromList = await front('chat-browser'), fromNotes = await front('needs-you'), fromPane = await front('bus');
       await p.evaluate(k => pudlWindows.raise(k), groupKey); await p.waitForTimeout(300);
-      await group.getByRole('button', { name: /^Members/ }).click();
+      await group.getByRole('button', { name: /^Chats/ }).click();
       await p.locator('.members-menu:popover-open').waitFor();
       const fromGroup = await read(chatKey, groupKey);
       await p.keyboard.press('Escape');

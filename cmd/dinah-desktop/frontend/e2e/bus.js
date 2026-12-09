@@ -161,9 +161,9 @@ const { launch } = require('./lib/page');
     ok('a group opens in its own window, titled with its name', await room.count() === 1);
     // Members is a dropdown listing the group's chats; the person has no row
     // and is not counted (f22f9b5, 8bc2cc0).
-    const membersButton = room.getByRole('button', { name: /^Members/ });
+    const membersButton = room.getByRole('button', { name: /^Chats/ });
     const chips = await room.locator('.members-menu .member-row').evaluateAll(rows => rows.map(row => row.querySelector('.member-name')?.textContent || row.textContent));
-    ok('the members are rows: each chat by its title, and the person has none', JSON.stringify(chips.map(t => t.trim())) === JSON.stringify(['Parser Release', 'Docs Pass']) && (await membersButton.textContent()).trim() === 'Members (2)', JSON.stringify(chips));
+    ok('the members are rows: each chat by its title, and the person has none', JSON.stringify(chips.map(t => t.trim())) === JSON.stringify(['Parser Release', 'Docs Pass']) && (await membersButton.textContent()).trim() === 'Chats (2)', JSON.stringify(chips));
     // A row shows a chat in the window as the window has it, so Docs Pass,
     // which the bus has as open, is working, as the window was told above.
     ok('each chat chip shares the execution or lifecycle word', await room.locator('[data-group-member="window-p1"] .chat-lifecycle:not(.chat-state-reserve)').count() === 1 &&

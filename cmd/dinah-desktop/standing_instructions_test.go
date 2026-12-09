@@ -63,3 +63,69 @@ func TestStandingInstructionsGoInTheSystemPromptWhereAdvertised(t *testing.T) {
 		}
 	}
 }
+
+// A chat's standing instructions hold the person's layers in order: every
+// chat, then the instructions of every team it belongs to, outermost first,
+// then its role. A lead's own team counts as one of its teams.
+func TestStandingInstructionsLayerEveryChatTeamsAndRole(t *testing.T) {
+	a, _ := providerTestApp(t)
+	ctx := context.Background()
+	ws := t.TempDir()
+	if err := a.SetInstructionsForEveryChat("  Answer in British English.  "); err != nil {
+		t.Fatal(err)
+	}
+	var director, lead, member string
+	err := a.busHost().With(func(b *bus.Bus) error {
+		for _, c := range []struct {
+			name string
+			id   *string
+		}{{"window-director", &director}, {"window-lead", &lead}, {"window-member", &member}} {
+			s, err := b.RegisterSession(ctx, c.name, ws, c.name)
+			if err != nil {
+				return err
+			}
+			*c.id = s.ID
+		}
+		if _, err := b.SetLeadWithRemit(ctx, lead, director, "Lead the parser work."); err != nil {
+			return err
+		}
+		if _, err := b.SetLeadWithRemit(ctx, member, lead, "Review every change to the parser."); err != nil {
+			return err
+		}
+		if err := b.SetTeamInstructions(ctx, director, "Post results in the team group."); err != nil {
+			return err
+		}
+		return b.SetTeamInstructions(ctx, lead, "Ask the lead before changing a shared file.")
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	order := func(text string, parts ...string) bool {
+		at := 0
+		for _, p := range parts {
+			i := strings.Index(text[at:], p)
+			if i < 0 {
+				return false
+			}
+			at += i + len(p)
+		}
+		return true
+	}
+	if got := a.standingInstructions(member); !order(got, "[Instructions from the person for every chat]\nAnswer in British English.",
+		"[Instructions for your team]\nPost results in the team group.", "[Instructions for your team]\nAsk the lead before changing a shared file.",
+		"[Your role in your team]\nReview every change to the parser.") {
+		t.Errorf("the chat's layers are out of order or missing:\n%s", got)
+	}
+	if got := a.standingInstructions(lead); !order(got, "Post results in the team group.", "Ask the lead before changing a shared file.", "Lead the parser work.") {
+		t.Errorf("the lead lost its own team's or its role's layer:\n%s", got)
+	}
+	if got := a.standingInstructions(director); strings.Contains(got, "Ask the lead before") || !strings.Contains(got, "Post results in the team group.") {
+		t.Errorf("the director got a lower team's instructions or lost its own:\n%s", got)
+	}
+	if err := a.SetInstructionsForEveryChat(strings.Repeat("x", 8001)); err == nil {
+		t.Error("instructions over 8,000 characters were taken")
+	}
+	if err := a.SetTeamInstructions("not-a-known-chat", "Anything."); err == nil {
+		t.Error("instructions were set for a lead the bus does not know")
+	}
+}

@@ -29,10 +29,10 @@ const { launch } = require('./lib/page');
   try {
     // The team's group chat.
     await p.evaluate(() => dinahBus.openGroup('team-a', { message: 0 }));
-    const group = p.locator('.win[data-win-kind="bus-room"]'), members = group.getByRole('button', { name: /^Members/ });
+    const group = p.locator('.win[data-win-kind="bus-room"]'), members = group.getByRole('button', { name: /^Chats/ });
     await members.waitFor();
     const order = await group.evaluate(g => [...g.querySelectorAll('.group-toolbar button')].filter(b => b.getClientRects().length && !b.closest('[popover]')).map(b => b.textContent.trim()));
-    ok('group: Last Read first, then Members counting the chats alone, then the team commands', /Last Read/.test(order[0]) && /^Members \(3\)/.test(order[1]) && order.some(x => /Team Report/.test(x)) && order.some(x => /Team Allowances/.test(x)), JSON.stringify(order));
+    ok('group: Last Read first, then Members counting the chats alone, then the team commands', /Last Read/.test(order[0]) && /^Chats \(3\)/.test(order[1]) && order.some(x => /Team Report/.test(x)) && order.some(x => /Team Allowances/.test(x)), JSON.stringify(order));
     const draft = group.locator('textarea');
     await draft.fill('Please check this today');
     await draft.evaluate(t => t.setSelectionRange(13, 18));
@@ -83,10 +83,10 @@ const { launch } = require('./lib/page');
     await t.shot('members-group');
     // The lead's chat.
     const key = await p.evaluate(() => dinahWorkbench.open({ kind: 'chat-session', workspace: 'C:/Fixture', path: 'lead' }));
-    const win = p.locator('[data-win="' + key + '"]'), leadMembers = win.locator('.chat-team-toolbar').getByRole('button', { name: /^Members/ });
+    const win = p.locator('[data-win="' + key + '"]'), leadMembers = win.locator('.chat-team-toolbar').getByRole('button', { name: /^Chats/ });
     await leadMembers.waitFor();
     const leadOrder = await win.evaluate(w => [...w.querySelectorAll('.chat-team-toolbar button')].filter(b => b.getClientRects().length && !b.closest('[popover]')).map(b => b.textContent.trim()));
-    ok('lead: Last Read first, then Members, then Open Team', /Last Read/.test(leadOrder[0]) && /^Members \(2\)/.test(leadOrder[1]) && leadOrder[2] === 'Open Team', JSON.stringify(leadOrder));
+    ok('lead: Last Read first, then Members, then Open Team', /Last Read/.test(leadOrder[0]) && /^Chats \(2\)/.test(leadOrder[1]) && leadOrder[2] === 'Open Team', JSON.stringify(leadOrder));
     await leadMembers.click();
     const leadPanel = win.locator('.members-menu:popover-open');
     await leadPanel.waitFor();

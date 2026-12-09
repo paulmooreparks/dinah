@@ -43,6 +43,8 @@ const { launch } = require('./lib/page');
       ClearTeamLead: async id => { __teamCalls.push(['clear-lead', id]); __memberLead = false; },
       MakeGroupATeam: async (group, lead) => { __teamCalls.push(['make-team', group, lead]); return { group, lead, made: [], leftOut: [] }; },
       SetTeamBudget: async (id, rows) => { __teamCalls.push(['budget', id, rows]); return __team.budget; },
+      TeamInstructions: async id => { __teamCalls.push(['instructions-read', id]); return window.__teamInstructions || ''; },
+      SetTeamInstructions: async (id, text) => { __teamCalls.push(['instructions', id, text]); window.__teamInstructions = text; },
       Send: async () => { __teamCalls.push(['send']); }, Queue: async () => { __teamCalls.push(['queue']); }, Steer: async () => { __teamCalls.push(['steer']); },
       Cancel: async id => { __teamCalls.push(['stop', id]); }, CloseSession: async id => { __teamCalls.push(['close-session', id]); },
       BusOverview: async () => ({ inbox: [], unread: 0, rooms: [__teamRoom], workspaces: [{ name: 'Fixture', label: 'Fixture', chats }], links: [], defaultHops: 10, defaultMax: 3, noHopLimit: -1 }),
@@ -71,7 +73,7 @@ const { launch } = require('./lib/page');
     await openMembers();
     await lead.locator('.team-members [data-team-member="bus-builder"]').waitFor();
     ok('the lead sees its direct reports\' named state glyphs and reasons, and retired members apart', /Working/.test(await leadChip('bus-builder').getAttribute('aria-label')) && /Context full/.test(await leadChip('bus-held').getAttribute('aria-label'))
-      && await lead.locator('.team-members .member-list[aria-label="Members"] [data-team-member]').count() === 3 && await lead.locator('.team-members [data-team-member="bus-child"]').count() === 0
+      && await lead.locator('.team-members .member-list[aria-label="Chats"] [data-team-member]').count() === 3 && await lead.locator('.team-members [data-team-member="bus-child"]').count() === 0
       && await lead.locator('.team-members .member-list[aria-label="Retired members"] [data-team-member="bus-retired"]').count() === 1);
     const reason = 'Its chat is not open, and a message waits for it: all 64 places for chats open in the background are taken by chats that are working';
     const compact = lead.locator('.team-members [data-team-member="bus-held"] .member-open');
@@ -139,6 +141,29 @@ const { launch } = require('./lib/page');
     await allowances.getByRole('button', { name: 'Save', exact: true }).click();
     await allowances.waitFor({ state: 'detached' });
     ok('an empty allowance removes the limit', await p.evaluate(() => !__teamCalls.filter(c => c[0] === 'budget').at(-1)[2].some(r => r.provider === 'codex')));
+
+    // Team Instructions sits beside Team Allowances: a box with its help line,
+    // and Save off until the text changes (docs/design/layered-instructions.md).
+    await p.evaluate(() => { window.__teamInstructions = 'Post results in the team group.'; });
+    const instructionsButton = group.getByRole('button', { name: 'Team Instructions…', exact: true });
+    await instructionsButton.click();
+    const instructions = p.locator('.team-instructions-dialog');
+    await instructions.waitFor();
+    const instructionsBox = instructions.getByRole('textbox', { name: 'Team Instructions', exact: true });
+    const instructionsSave = instructions.getByRole('button', { name: 'Save', exact: true });
+    ok('the instructions dialog has its accessible name and shows the saved text', await p.getByRole('dialog', { name: 'Team Instructions', exact: true }).count() === 1 && await instructionsBox.inputValue() === 'Post results in the team group.');
+    ok('the instructions dialog says a change reaches each chat at its next start', await instructions.getByText('Each chat in this team uses a change from its next start.', { exact: true }).count() === 1);
+    ok('Save is off until the text changes', await instructionsSave.isDisabled());
+    await instructionsBox.fill('Post results in the team group.\nAsk the lead before changing a shared file.  ');
+    ok('Save turns on when the text changes', await instructionsSave.isEnabled());
+    await instructionsSave.click();
+    await instructions.waitFor({ state: 'detached' });
+    ok('the team\'s instructions are saved for its lead, trimmed', await p.evaluate(() => { const c = __teamCalls.filter(c => c[0] === 'instructions').at(-1); return c && c[1] === 'lead' && c[2] === 'Post results in the team group.\nAsk the lead before changing a shared file.'; }));
+    await instructionsButton.click();
+    await instructions.waitFor();
+    await instructions.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await instructions.waitFor({ state: 'detached' });
+    ok('Cancel saves nothing', await p.evaluate(() => __teamCalls.filter(c => c[0] === 'instructions').length === 1));
 
     await report.click();
     await panel.locator('.team-budget').scrollIntoViewIfNeeded();

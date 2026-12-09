@@ -32,7 +32,7 @@ const { launch } = require('./lib/page');
     const lead = page.locator('[data-win="' + key + '"]');
     // The lead's direct reports are its Members dropdown (f22f9b5); a row's
     // button opens the member's chat.
-    await lead.locator('.chat-team-toolbar').getByRole('button', { name: /^Members/ }).click();
+    await lead.locator('.chat-team-toolbar').getByRole('button', { name: /^Chats/ }).click();
     await lead.locator('.members-menu:popover-open [data-team-member="bus-member"] > .member-open').click();
     const member = page.locator('.win[data-chat-current]');
     await member.getByText('SAVED-MEMBER-ANSWER', { exact: true }).first().waitFor();

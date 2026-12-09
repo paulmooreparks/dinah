@@ -58,7 +58,7 @@ const { launch } = require('./lib/page');
     // The group's Members dropdown.
     const group = p.locator('.win.active[data-win-kind="bus-room"]');
     await p.evaluate(() => dinahBus.openGroup('team-a', { message: 0 }));
-    await group.getByRole('button', { name: /^Members/ }).click();
+    await group.getByRole('button', { name: /^Chats/ }).click();
     const groupPanel = '.win.active[data-win-kind="bus-room"] .members-menu:popover-open';
     await p.locator(groupPanel).waitFor();
     const g = await measure(groupPanel);
@@ -75,7 +75,7 @@ const { launch } = require('./lib/page');
     await p.keyboard.press('Escape'); await p.keyboard.press('Escape');
     // The lead's Members dropdown.
     await p.evaluate(() => dinahWorkbench.open({ kind: 'chat-session', path: 'lead', workspace: 'w1' }));
-    const lead = p.locator('.win[data-chat-current] .chat-team-toolbar').getByRole('button', { name: /^Members/ });
+    const lead = p.locator('.win[data-chat-current] .chat-team-toolbar').getByRole('button', { name: /^Chats/ });
     await lead.first().click();
     const leadPanel = '.members-menu:popover-open';
     await p.locator(leadPanel).waitFor();

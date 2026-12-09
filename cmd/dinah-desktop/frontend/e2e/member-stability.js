@@ -27,7 +27,7 @@ const path = require('path');
   const win=p.locator('[data-win="'+key+'"]');
   // The members are rows of the group's Members dropdown (f22f9b5): each row
   // has the button that opens the chat and the … button that opens its menu.
-  const members=win.getByRole('button',{name:/^Members/}), panel=win.locator('.members-menu:popover-open');
+  const members=win.getByRole('button',{name: /^Chats/}), panel=win.locator('.members-menu:popover-open');
   await members.waitFor();
   await win.locator('[data-win-action="maximize"]').click();
   const tokens=await p.evaluate(()=>['2xs','xs','sm','md','base','lg','xl','2xl','3xl'].map(s=>['--text-'+s,getComputedStyle(document.documentElement).getPropertyValue('--text-'+s)]));

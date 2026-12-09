@@ -104,7 +104,7 @@ const { launch } = require('./lib/page');
     await pane.locator('[data-bus-room="release-review"]').click();
     const room = p.locator('.win[data-win-kind="bus-room"]');
     // The group's members are rows of its Members dropdown (f22f9b5).
-    await room.getByRole('button', { name: /^Members/ }).click();
+    await room.getByRole('button', { name: /^Chats/ }).click();
     const memberChip = room.locator('.members-menu:popover-open [data-group-member="window-p1"] .chat-state-idle:not(.chat-state-reserve)');
     await memberChip.waitFor();
     ok('a group member chip shows Idle', await memberChip.count() === 1);

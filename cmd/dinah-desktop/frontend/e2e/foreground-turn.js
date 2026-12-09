@@ -49,7 +49,7 @@ const { launch } = require('./lib/page');
     const members = async () => {
       const g = p.locator('.win.active[data-win-kind="bus-room"]');
       await p.evaluate(() => dinahBus.openGroup('team-a', { message: 0 }));
-      await g.getByRole('button', { name: /^Members/ }).click();
+      await g.getByRole('button', { name: /^Chats/ }).click();
       const panel = g.locator('.members-menu:popover-open');
       await panel.waitFor();
       const chip = (await panel.locator('[data-group-member="bus-lead"] .badge.chat-state:not(.chat-state-reserve)').textContent()).trim();

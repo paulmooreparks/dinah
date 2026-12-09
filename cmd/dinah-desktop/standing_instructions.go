@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 
@@ -53,16 +54,99 @@ func (a *App) personLayers(busID string) []standingLayer {
 			out = append(out, standingLayer{title, text})
 		}
 	}
+	a.mu.Lock()
+	everyChat := a.settings.InstructionsForEveryChat
+	a.mu.Unlock()
+	add("Instructions from the person for every chat", everyChat)
 	if busID == "" {
 		return out
 	}
 	var remit string
+	var teams []string
 	_, _ = a.busHost().IfOpen(func(b *bus.Bus) error {
-		remit, _ = b.Remit(context.Background(), busID)
+		ctx := context.Background()
+		remit, _ = b.Remit(ctx, busID)
+		teams = teamInstructionsChain(ctx, b, busID)
 		return nil
 	})
+	for _, text := range teams {
+		add("Instructions for your team", text)
+	}
 	add("Your role in your team", remit)
 	return out
+}
+
+// teamInstructionsChain is the instructions of every team the chat belongs
+// to, outermost first, as Paul decided on 9 December 2026: the team it leads,
+// the team its lead leads, and so on up. A team without instructions is
+// left out. The walk stops at a chat already seen, should the bus ever hold
+// a cycle.
+func teamInstructionsChain(ctx context.Context, b *bus.Bus, chat string) []string {
+	var leads []string
+	seen := map[string]bool{}
+	if lead, _ := b.IsLead(ctx, chat); lead {
+		leads = append(leads, chat)
+	}
+	seen[chat] = true
+	for cur := chat; ; {
+		lead, _, err := b.LeadOf(ctx, cur)
+		if err != nil || lead == "" || seen[lead] {
+			break
+		}
+		seen[lead] = true
+		leads = append(leads, lead)
+		cur = lead
+	}
+	var out []string
+	for i := len(leads) - 1; i >= 0; i-- {
+		if text, err := b.TeamInstructions(ctx, leads[i]); err == nil && text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+// SetInstructionsForEveryChat sets the person's standing text for every
+// chat, which each chat receives when its session next starts.
+func (a *App) SetInstructionsForEveryChat(text string) error {
+	text = strings.TrimSpace(text)
+	if len([]rune(text)) > standingLayerLimit {
+		return errors.New("instructions for every chat can be at most 8,000 characters")
+	}
+	if err := a.updateSettings(func(s *Settings) error {
+		s.InstructionsForEveryChat = text
+		return nil
+	}); err != nil {
+		return err
+	}
+	a.emitSettingsChanged()
+	return nil
+}
+
+// TeamInstructions are the instructions for the team the chat leadChat leads.
+func (a *App) TeamInstructions(leadChat string) (string, error) {
+	lead := a.knownBusID(leadChat)
+	if lead == "" {
+		return "", errors.New("the lead must be a chat that " + product.Name + " knows on the bus")
+	}
+	var text string
+	err := a.busHost().With(func(b *bus.Bus) error {
+		var err error
+		text, err = b.TeamInstructions(context.Background(), lead)
+		return err
+	})
+	return text, err
+}
+
+// SetTeamInstructions sets the instructions for the team the chat leadChat
+// leads; each chat in the team, and in the teams below it, receives them
+// when its session next starts.
+func (a *App) SetTeamInstructions(leadChat, text string) error {
+	lead := a.knownBusID(leadChat)
+	if lead == "" {
+		return errors.New("the lead must be a chat that " + product.Name + " knows on the bus")
+	}
+	return a.busHost().With(func(b *bus.Bus) error { return b.SetTeamInstructions(context.Background(), lead, text) })
 }
 
 func limitLayer(text string) string {

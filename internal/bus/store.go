@@ -387,7 +387,7 @@ func prepareBusSchema(db *sql.DB) error {
 		return err
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(schema + subagentSchema); err != nil {
+	if _, err := tx.Exec(schema + subagentSchema + teamInstructionsSchema); err != nil {
 		return err
 	}
 	return tx.Commit()

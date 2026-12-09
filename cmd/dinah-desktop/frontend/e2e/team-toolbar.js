@@ -36,7 +36,7 @@ const { launch } = require('./lib/page');
     await open.waitFor();
     ok('a lead\'s toolbar has Last Read first, then Members and Open Team', await win.evaluate(w => {
       const shown = [...w.querySelectorAll('.chat-team-toolbar button')].filter(b => b.getClientRects().length && !b.closest('.toolbar-fold') && !b.closest('[popover]'));
-      return /Last Read/.test(shown[0].textContent) && shown.some(b => /^Members/.test(b.textContent.trim())) && shown.some(b => b.textContent.trim() === 'Open Team' || b.getAttribute('aria-label') === 'Open Team');
+      return /Last Read/.test(shown[0].textContent) && shown.some(b => /^Chats/.test(b.textContent.trim())) && shown.some(b => b.textContent.trim() === 'Open Team' || b.getAttribute('aria-label') === 'Open Team');
     }));
     // The Team list: names and standard chips alone.
     await win.locator('.chat-team .team-toggle').click();

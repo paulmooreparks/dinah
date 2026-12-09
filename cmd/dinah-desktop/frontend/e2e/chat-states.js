@@ -51,7 +51,7 @@ const { launch } = require('./lib/page');
        reserve. The chip is PUDL's execution-state badge, whose glyph is its
        ::before (70e4a94), and shows the short word, with the reason or counts
        in its name and tooltip (2d0f96d). */
-    const membersButton = group.getByRole('button', { name: /^Members/ }), panel = group.locator('.members-menu:popover-open');
+    const membersButton = group.getByRole('button', { name: /^Chats/ }), panel = group.locator('.members-menu:popover-open');
     const shown = (member, cls) => group.locator('[data-group-member="' + member + '"] .badge' + cls + ':not(.chat-state-reserve)');
     const glyphOf = badge => badge.evaluate(b => { const g = getComputedStyle(b, '::before'); return { state: b.dataset.state || '', drawn: g.content !== 'none' && parseFloat(g.width) > 0 }; });
     await membersButton.click();
@@ -154,7 +154,7 @@ const { launch } = require('./lib/page');
     await page.setViewportSize({ width: 1920, height: 1100 });
     await page.evaluate(({ chatKey, groupKey }) => { pudlWindows.snap(chatKey, 'left'); pudlWindows.snap(groupKey, 'right'); }, { chatKey, groupKey });
     for (const expanded of [false, true]) {
-      const teamToggle = chat.locator('.chat-team .team-toggle'), memberToggle = group.getByRole('button', { name: /^Members/ });
+      const teamToggle = chat.locator('.chat-team .team-toggle'), memberToggle = group.getByRole('button', { name: /^Chats/ });
       if ((await teamToggle.getAttribute('aria-expanded') === 'true') !== expanded) await teamToggle.click();
       if ((await memberToggle.getAttribute('aria-expanded') === 'true') !== expanded) await memberToggle.click();
       for (const theme of ['light', 'dark']) {

@@ -1285,12 +1285,12 @@
        and updated in place, so a state change leaves an open dropdown, its
        focus and the composer's caret as they are. */
     var memberShell = node('section', 'group-member-shell');
-    var bar = node('nav', 'menu-panel members-menu'); bar.setAttribute('popover', ''); bar.setAttribute('aria-label', 'Members');
+    var bar = node('nav', 'menu-panel members-menu'); bar.setAttribute('popover', ''); bar.setAttribute('aria-label', 'Chats');
     bar.id = 'group-members-' + (++groupSerial);
-    var memberList = node('div', 'member-list'); memberList.setAttribute('role', 'list'); memberList.setAttribute('aria-label', 'Members');
+    var memberList = node('div', 'member-list'); memberList.setAttribute('role', 'list'); memberList.setAttribute('aria-label', 'Chats');
     bar.appendChild(memberList);
     var memberToggle = node('button', 'btn btn-sm menu-btn group-members-toggle'); memberToggle.type = 'button';
-    var memberWords = window.dinahHelpers.toolbarLabel(memberToggle, 'account', 'Members');
+    var memberWords = window.dinahHelpers.toolbarLabel(memberToggle, 'account', 'Chats');
     memberToggle.id = bar.id + '-button'; memberToggle.setAttribute('popovertarget', bar.id);
     var memberMenu = node('div', 'menu'); memberMenu.append(memberToggle, bar);
     var commandBar = node('div', 'toolbar group-toolbar'); commandBar.setAttribute('role', 'toolbar'); commandBar.setAttribute('aria-label', 'Group commands');
@@ -1302,7 +1302,7 @@
       g.setAttribute('data-toolbar-group', name); g.setAttribute('data-toolbar-glyph', glyph); g.setAttribute('data-toolbar-priority', String(priority));
       return g;
     }
-    var readingGroup = toolbarGroup('Reading', 'history', 30), membersGroup = toolbarGroup('Members', 'account', 20), commandGroup = toolbarGroup('Group', 'comments', 10);
+    var readingGroup = toolbarGroup('Reading', 'history', 30), membersGroup = toolbarGroup('Chats', 'account', 20), commandGroup = toolbarGroup('Group', 'comments', 10);
     function command(label, glyph, cls, run) {
       var button = node('button', 'btn btn-sm ' + cls); button.type = 'button'; button.setAttribute('aria-label', label);
       var icon = node('span', 'glyph'); icon.style.setProperty('--glyph', 'var(--glyph-' + glyph + ')'); icon.setAttribute('aria-hidden', 'true');
@@ -1323,7 +1323,7 @@
       var lead = room && room.lead && (room.members || []).filter(function (m) { return m.id === room.lead; })[0];
       return lead && lead.chat || '';
     }
-    var teamReport = command('Team Report', 'board', 'group-team-report', null), teamAllowances = null;
+    var teamReport = command('Team Report', 'board', 'group-team-report', null), teamAllowances = null, teamInstructions = null;
     teamReport.hidden = true;
     if (window.dinahTeams && window.dinahTeams.reportPanel) {
       var reportPanel = window.dinahTeams.reportPanel(teamLead, function (chat) { return window.dinahChats.open(chat); });
@@ -1339,6 +1339,11 @@
         if (lead) window.dinahTeams.editAllowances(lead).catch(host().fail);
       });
       teamAllowances.hidden = true;
+      teamInstructions = command('Team Instructions…', 'document', 'group-team-instructions', function () {
+        var lead = teamLead();
+        if (lead) window.dinahTeams.editInstructions(lead).catch(host().fail);
+      });
+      teamInstructions.hidden = true;
     }
     commandBar.append(readingGroup, membersGroup, commandGroup); memberShell.appendChild(commandBar);
     var separator = node('hr', 'group-transcript-separator');
@@ -1418,6 +1423,7 @@
       var isTeam = !!teamLead();
       if (teamReport.hidden === isTeam) teamReport.hidden = !isTeam;
       if (teamAllowances && teamAllowances.hidden === isTeam) teamAllowances.hidden = !isTeam;
+      if (teamInstructions && teamInstructions.hidden === isTeam) teamInstructions.hidden = !isTeam;
       var win = root.closest('[data-win]');
       if (room && win && window.pudlWindows) {
         var t = win.querySelector('.win-title');
@@ -1442,7 +1448,7 @@
            and stays one for routing, but has no row: it is plain who they
            are, and a row of theirs would have nothing to do. */
         var chats = members().filter(function (m) { return m.state !== 'person'; });
-        var count = 'Members (' + chats.length + ')';
+        var count = 'Chats (' + chats.length + ')';
         if (memberWords.textContent !== count) memberWords.textContent = count;
         // A member's menu closes with its row.
         if (menuMember && menu.matches(':popover-open') && !chats.some(function (m) { return m.id === menuMember; })) menu.hidePopover();

@@ -201,11 +201,11 @@
        standard state chip, which opens its chat. Each member that leads a
        team of its own has its own Members. Rows are kept and updated in
        place, so a state change leaves an open dropdown and its focus. */
-    var content = node('nav', 'menu-panel members-menu team-members'); content.setAttribute('popover', ''); content.setAttribute('aria-label', 'Members');
+    var content = node('nav', 'menu-panel members-menu team-members'); content.setAttribute('popover', ''); content.setAttribute('aria-label', 'Chats');
     content.id = prefix + '-members';
     var toggle = node('button', 'btn btn-sm menu-btn team-toggle'); toggle.type = 'button'; toggle.hidden = true;
     toggle.id = content.id + '-button'; toggle.setAttribute('popovertarget', content.id);
-    var toggleWords = H.toolbarLabel(toggle, 'account', 'Members');
+    var toggleWords = H.toolbarLabel(toggle, 'account', 'Chats');
     var membersMenu = node('div', 'menu'); membersMenu.append(toggle, content);
     var openTeamButton = node('button', 'btn btn-sm team-open'); openTeamButton.type = 'button'; openTeamButton.hidden = true;
     H.toolbarLabel(openTeamButton, 'open', 'Open Team');
@@ -240,14 +240,14 @@
       g.setAttribute('data-toolbar-group', name); g.setAttribute('data-toolbar-glyph', glyph); g.setAttribute('data-toolbar-priority', String(priority));
       return g;
     }
-    var readingGroup = toolbarGroup('Reading', 'history', 30), membersGroup = toolbarGroup('Members', 'account', 20), teamGroupBar = toolbarGroup('Team', 'open', 10);
+    var readingGroup = toolbarGroup('Reading', 'history', 30), membersGroup = toolbarGroup('Chats', 'account', 20), teamGroupBar = toolbarGroup('Team', 'open', 10);
     if (lastRead) readingGroup.appendChild(lastRead);
     membersGroup.appendChild(membersMenu);
     teamGroupBar.append(openTeamButton, ownTeamButton);
     bar.append(readingGroup, membersGroup, teamGroupBar);
     section.appendChild(bar);
     o.root.querySelector('.chat-output').before(section);
-    var memberList = node('div', 'member-list'); memberList.setAttribute('role', 'list'); memberList.setAttribute('aria-label', 'Members');
+    var memberList = node('div', 'member-list'); memberList.setAttribute('role', 'list'); memberList.setAttribute('aria-label', 'Chats');
     var retiredLabel = node('p', 'md-section-label members-section', 'Retired');
     var retiredList = node('div', 'member-list'); retiredList.setAttribute('role', 'list'); retiredList.setAttribute('aria-label', 'Retired members');
     content.append(memberList, retiredLabel, retiredList);
@@ -364,7 +364,7 @@
         toggle.hidden = !v.group && !members.length;
         syncOpen();
         showSection();
-        if (toggleWords.textContent !== 'Members (' + activeMembers.length + ')') toggleWords.textContent = 'Members (' + activeMembers.length + ')';
+        if (toggleWords.textContent !== 'Chats (' + activeMembers.length + ')') toggleWords.textContent = 'Chats (' + activeMembers.length + ')';
         drawMembersMenu(activeMembers, retired);
       });
       refreshTraffic();
@@ -533,9 +533,38 @@
     });
     return panel;
   }
+  /* Team Instructions (docs/design/layered-instructions.md): standing text
+     for every chat in the team leadChat leads, and in the teams below it,
+     which each chat receives when its session next starts. Save stays off
+     until the text changes, as the allowances dialog's does. */
+  function editInstructions(leadChat) {
+    return Promise.resolve(api().TeamInstructions ? api().TeamInstructions(leadChat) : '').then(function (saved) {
+      saved = saved || '';
+      return new Promise(function (resolve) {
+        var dlg = node('dialog', 'dialog team-instructions-dialog'), form = node('form');
+        var body = node('div', 'dialog-body vstack gap-3');
+        var box = node('textarea', 'form-textarea team-instructions-text'); box.id = 'team-instructions-' + (++serial); box.maxLength = 8000; box.rows = 6; box.value = saved;
+        var label = node('label', 'visually-hidden', 'Team Instructions'); label.htmlFor = box.id;
+        var help = node('p', 'form-help', 'Each chat in this team uses a change from its next start.'); help.id = box.id + '-help'; box.setAttribute('aria-describedby', help.id);
+        var error = node('div', 'notice danger'); error.hidden = true;
+        body.append(label, box, help, error);
+        var actions = node('div', 'dialog-actions'), cancel = node('button', 'btn', 'Cancel'), save = node('button', 'btn btn-primary', 'Save'); cancel.type = 'button'; save.type = 'submit'; save.disabled = true;
+        box.addEventListener('input', function () { save.disabled = box.value.trim() === saved.trim(); });
+        cancel.addEventListener('click', function () { dlg.close(); });
+        form.addEventListener('submit', function (e) {
+          e.preventDefault(); if (save.disabled) return;
+          save.disabled = true;
+          Promise.resolve(api().SetTeamInstructions(leadChat, box.value.trim())).then(function () { dlg.close(); })
+            .catch(function (err) { notice(error, 'The Instructions Could Not Be Saved', H.message(err, 'sentence'), 'danger'); save.disabled = false; });
+        });
+        var heading = node('h2', 'dialog-title', 'Team Instructions'); heading.id = 'team-dialog-title-' + (++serial); dlg.setAttribute('aria-labelledby', heading.id);
+        dlg.addEventListener('close', function () { dlg.remove(); resolve(); }); actions.append(cancel, save); form.append(heading, body, actions); dlg.appendChild(form); document.body.appendChild(dlg); dlg.showModal();
+      });
+    });
+  }
   /* The allowance editor for the team leadChat leads, with its state now. */
   function editAllowances(leadChat) {
     return Promise.resolve(api().Team(leadChat)).then(function (v) { return editBudget(leadChat, v); });
   }
-  window.dinahTeams = { mount: mount, convertGroup: convertGroup, groupLink: groupLink, reportPanel: reportPanel, editAllowances: editAllowances, aggregate: function (id) { var state = snapshots.get(id); return state && state.counts && (state.group || (state.members || []).length) ? state.counts : null; } };
+  window.dinahTeams = { mount: mount, convertGroup: convertGroup, groupLink: groupLink, reportPanel: reportPanel, editAllowances: editAllowances, editInstructions: editInstructions, aggregate: function (id) { var state = snapshots.get(id); return state && state.counts && (state.group || (state.members || []).length) ? state.counts : null; } };
 })();

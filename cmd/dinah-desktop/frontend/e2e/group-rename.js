@@ -34,7 +34,7 @@ const { launch } = require('./lib/page');
     const room = p.locator('.win[data-win-kind="bus-room"]');
     await room.locator('textarea').waitFor();
     // Members are rows in the Members dropdown (f22f9b5, 8bc2cc0), counted on its button.
-    await room.getByRole('button', { name: /^Members/ }).filter({ hasText: 'Members (1)' }).waitFor();
+    await room.getByRole('button', { name: /^Chats/ }).filter({ hasText: 'Chats (1)' }).waitFor();
     /* The room window's commands answer from its own menu, Group Chat; the bar's own
        focus discipline at the last hop is PUDL's domain, so the suite presses
        the row's command as the bar's act() would, with the panel open and

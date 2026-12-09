@@ -43,6 +43,9 @@ type Settings struct {
 	// with Enter starting a new line, or empty for Enter, with Shift+Enter
 	// starting a new line (prompt_keys.go).
 	PromptSendKey string `json:"promptSendKey,omitempty"`
+	// InstructionsForEveryChat is standing text the person writes for every
+	// chat, given to each when its session starts (standing_instructions.go).
+	InstructionsForEveryChat string `json:"instructionsForEveryChat,omitempty"`
 	// LegacyPersonName is where earlier releases kept the person's name. The
 	// name now lives in the bus (person_name.go); this is read once, to carry
 	// it over, and cleared so that a save no longer writes it.

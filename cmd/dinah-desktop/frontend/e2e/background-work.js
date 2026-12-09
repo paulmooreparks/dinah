@@ -91,7 +91,7 @@ const { launch } = require('./lib/page');
     await t.shot('background-work-title', { clip: await win.locator('.win-head').boundingBox() });
     await t.shot('background-work-list', { clip: await p.locator('#chat-browser-view').boundingBox() });
     // 3. Concurrent work, with the member menu open and focused.
-    await group.getByRole('button', { name: /^Members/ }).click();
+    await group.getByRole('button', { name: /^Chats/ }).click();
     const menuRow = p.locator('[popover]:popover-open [data-group-member="bus-quiet"] button').first();
     await menuRow.waitFor();
     await menuRow.focus();
