@@ -18,6 +18,19 @@ import (
 	"studio/internal/workspaces"
 )
 
+// fileItemID is a file or folder's template item ID, worked out from its
+// relative path and kind alone. A starter's item IDs must be kept across its
+// revisions, and the path is already in the package, so every inventory of
+// the same folder, in any run of the program, gives the same ID.
+func fileItemID(relativePath string, directory bool) string {
+	kind := "file"
+	if directory {
+		kind = "folder"
+	}
+	sum := sha256.Sum256([]byte(kind + "\x00" + relativePath))
+	return kind + "_" + hex.EncodeToString(sum[:16])
+}
+
 type SourceCandidate struct {
 	Key    string
 	Source workspaces.TemplateSource
@@ -264,7 +277,7 @@ func (s *Service) Inventory(caller context.Context, in TemplateInventoryRequest)
 			row.Prepared, row.Revision = was.Prepared, was.Revision
 		} else {
 			row.Handle = rand.Text()
-			row.ItemID = "file" + rand.Text()
+			row.ItemID = fileItemID(row.RelativePath, row.Directory)
 		}
 	}
 	revision := folderRevision(observation.Mapping, rows, truncated)

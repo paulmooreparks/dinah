@@ -52,6 +52,33 @@ func TestInventorySelectionPreservesListingCursorAndIdentities(t *testing.T) {
 	}
 }
 
+// A starter's file item IDs are kept across its revisions, so a later
+// inventory, even in another run of the program, gives a file at the same
+// path the same item ID.
+func TestInventoryFileItemIDsAreStableAcrossInventories(t *testing.T) {
+	ids := func(s *Service) map[string]string {
+		view, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace"})
+		if err != nil || len(view.Files) != 5 {
+			t.Fatalf("inventory: %+v %v", view, err)
+		}
+		out := map[string]string{}
+		for _, row := range view.Files {
+			out[row.RelativePath] = row.ItemID
+		}
+		return out
+	}
+	s, observation := inventoryFixture(t)
+	first := ids(s)
+	again := NewService(context.Background(), func(context.Context, string) (Observation, error) { return *observation, nil })
+	t.Cleanup(func() { _ = again.Shutdown(context.Background()) })
+	second := ids(again)
+	for path, id := range first {
+		if second[path] != id {
+			t.Errorf("%s: item ID %q became %q", path, id, second[path])
+		}
+	}
+}
+
 func TestInventoryForeignCursorRecoversOnlyExplicitWorkspace(t *testing.T) {
 	s, _ := inventoryFixture(t)
 	first, err := s.Inventory(context.Background(), TemplateInventoryRequest{WorkspaceID: "workspace", PageSize: 2})
