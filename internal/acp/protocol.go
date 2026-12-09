@@ -134,7 +134,51 @@ type AgentCapabilities struct {
 		// session without returning its previous messages
 		// (https://agentclientprotocol.com/protocol/session-setup).
 		Resume *struct{} `json:"resume,omitempty"`
+		// SystemPrompt says the agent takes a systemPrompt on session/new,
+		// session/load and session/resume, in append mode, and in override
+		// mode when Mode.Override is present. A client must send one only
+		// when this is advertised, and override only when that is
+		// (https://agentclientprotocol.com/protocol/v1/session-setup, System
+		// Prompt).
+		SystemPrompt *SystemPromptCapability `json:"systemPrompt,omitempty"`
 	} `json:"sessionCapabilities"`
+}
+
+type SystemPromptCapability struct {
+	Mode struct {
+		Override *struct{} `json:"override,omitempty"`
+	} `json:"mode"`
+}
+
+// SystemPromptAppend says the agent takes text to add to its own system
+// prompt, and SystemPromptOverride text to use in its place.
+func (c AgentCapabilities) SystemPromptAppend() bool {
+	return c.SessionCapabilities.SystemPrompt != nil
+}
+
+func (c AgentCapabilities) SystemPromptOverride() bool {
+	return c.SessionCapabilities.SystemPrompt != nil && c.SessionCapabilities.SystemPrompt.Mode.Override != nil
+}
+
+// SystemPrompt is a session's systemPrompt: text blocks the agent adds to its
+// own instructions (mode "append") or uses in their place ("override"). The
+// content is never empty.
+type SystemPrompt struct {
+	Mode    string         `json:"mode"`
+	Content []ContentBlock `json:"content"`
+}
+
+// AppendedSystemPrompt and OverridingSystemPrompt are a systemPrompt of one
+// text, or nil for empty text, which is never sent.
+func AppendedSystemPrompt(text string) *SystemPrompt { return systemPrompt("append", text) }
+
+func OverridingSystemPrompt(text string) *SystemPrompt { return systemPrompt("override", text) }
+
+func systemPrompt(mode, text string) *SystemPrompt {
+	if text == "" {
+		return nil
+	}
+	return &SystemPrompt{Mode: mode, Content: []ContentBlock{{Type: "text", Text: text}}}
 }
 
 type DeleteSessionParams struct {
@@ -151,6 +195,9 @@ type LoadSessionParams struct {
 	SessionID  string `json:"sessionId"`
 	Cwd        string `json:"cwd"`
 	McpServers []any  `json:"mcpServers"`
+	// SystemPrompt is sent only to an agent that advertises it, and again
+	// on load and resume as when the session was created.
+	SystemPrompt *SystemPrompt `json:"systemPrompt,omitempty"`
 }
 
 type LoadSessionResult struct {
@@ -192,8 +239,9 @@ type AuthenticateParams struct {
 }
 
 type NewSessionParams struct {
-	Cwd        string `json:"cwd"`
-	McpServers []any  `json:"mcpServers"`
+	Cwd          string        `json:"cwd"`
+	McpServers   []any         `json:"mcpServers"`
+	SystemPrompt *SystemPrompt `json:"systemPrompt,omitempty"`
 }
 
 type NewSessionResult struct {

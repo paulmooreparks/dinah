@@ -1,5 +1,7 @@
 package claudeagent
 
+import "studio/internal/acp"
+
 // A bare session.
 //
 // A judgement is one small question, and Claude Code gave it what it gives
@@ -7,13 +9,15 @@ package claudeagent
 // tools, and the person's own settings with their instructions, servers and
 // hooks. A judgement through Claude cost about 42,800 tokens whatever was
 // asked (the judgement records, November 2026). A bare session leaves that
-// out with two options of the Agent SDK, which the adapter takes from a
-// session request's _meta.claudeCode.options as its README says:
-// systemPrompt as a text of its own, which the SDK's documentation says
-// replaces the default entirely, and settingSources as an empty list, which
-// it says disables user, project and local settings
-// (https://code.claude.com/docs/en/agent-sdk/typescript, Options, and
-// https://code.claude.com/docs/en/agent-sdk/modifying-system-prompts).
+// out. Its instructions replace Claude Code's through ACP's documented
+// systemPrompt in override mode, sent when the adapter advertises it
+// (BareSystemPrompt; https://agentclientprotocol.com/protocol/v1/session-setup,
+// System Prompt). Two options of the Agent SDK go in the session request's
+// _meta.claudeCode.options: settingSources as an empty list, which the SDK
+// documents as disabling user, project and local settings
+// (https://code.claude.com/docs/en/agent-sdk/typescript, Options), and tools.
+// The system prompt went there as well until 9 December 2026, when Dinah
+// found that the adapter's README does not document it.
 //
 // An empty list of tools removes the tools' schemas, which were about
 // 34,000 of the tokens: with it the same question cost 911. The
@@ -30,8 +34,21 @@ const bareInstructions = "Answer the one message you are given, in the form it a
 // answered from the question alone.
 func BareMeta() map[string]any {
 	return map[string]any{"claudeCode": map[string]any{"options": map[string]any{
-		"systemPrompt":   bareInstructions,
 		"tools":          []string{},
 		"settingSources": []string{},
 	}}}
+}
+
+// BareSystemPrompt is the systemPrompt of that request: the bare
+// instructions in place of Claude Code's when the adapter advertises
+// override mode, added to them when it advertises only append, and nil when
+// it advertises neither.
+func BareSystemPrompt(caps acp.AgentCapabilities) *acp.SystemPrompt {
+	switch {
+	case caps.SystemPromptOverride():
+		return acp.OverridingSystemPrompt(bareInstructions)
+	case caps.SystemPromptAppend():
+		return acp.AppendedSystemPrompt(bareInstructions)
+	}
+	return nil
 }

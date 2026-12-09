@@ -127,7 +127,7 @@ func (j *acpJudge) Ask(ctx context.Context, r judge.Request) (judge.Response, er
 		return judge.Response{}, err
 	}
 	defer os.RemoveAll(dir)
-	ns, err := newJudgeSession(ctx, conn, sessions, dir)
+	ns, err := newJudgeSession(ctx, conn, init, sessions, dir)
 	if err != nil {
 		return judge.Response{}, err
 	}
@@ -207,7 +207,7 @@ func (j *acpJudge) chooseModel(ctx context.Context, conn agentConnection, ns acp
 // newJudgeSession creates a call's session in dir, with no tool servers. The caller
 // registers it at once with sessions.Register, which ends the time in which the
 // session's first updates are held, because they may arrive before its id is known.
-func newJudgeSession(ctx context.Context, conn agentConnection, sessions *sessionhost.JudgeSessions, dir string) (acp.NewSessionResult, error) {
+func newJudgeSession(ctx context.Context, conn agentConnection, init acp.InitializeResult, sessions *sessionhost.JudgeSessions, dir string) (acp.NewSessionResult, error) {
 	var ns acp.NewSessionResult
 	sessions.Begin()
 	var params any = acp.NewSessionParams{Cwd: dir, McpServers: []any{}}
@@ -218,7 +218,7 @@ func newJudgeSession(ctx context.Context, conn agentConnection, sessions *sessio
 		params = codexagent.SessionParams{LoadSessionParams: acp.LoadSessionParams{Cwd: dir, McpServers: []any{}}, Bare: true}
 	case *claudeagent.Conn:
 		// Claude Code does the same (claudeagent/bare.go).
-		params = claudeNewSession{NewSessionParams: acp.NewSessionParams{Cwd: dir, McpServers: []any{}}, Meta: claudeagent.BareMeta()}
+		params = claudeNewSession{NewSessionParams: acp.NewSessionParams{Cwd: dir, McpServers: []any{}, SystemPrompt: claudeagent.BareSystemPrompt(init.AgentCapabilities)}, Meta: claudeagent.BareMeta()}
 	}
 	if err := conn.Call(ctx, "session/new", params, &ns); err != nil {
 		sessions.Abandon()
@@ -328,7 +328,7 @@ func acpJudgeModels(a *App, ctx context.Context, provider string, open func(a *A
 		return nil, err
 	}
 	defer os.RemoveAll(dir)
-	ns, err := newJudgeSession(ctx, conn, sessions, dir)
+	ns, err := newJudgeSession(ctx, conn, init, sessions, dir)
 	if err != nil {
 		return nil, err
 	}
