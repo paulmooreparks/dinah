@@ -31,5 +31,5 @@ func (a *App) LogQueueDefault(chat string, canSteer bool, failure string, supers
 	if failure != "" {
 		result = "CanSteer failed: " + failure
 	}
-	logf("chat", "info", "chat %s shows Queue as the default: %s, superseded %t; %s", chat, result, superseded, facts)
+	logf("chat", "warning", "chat %s shows Queue as the default: %s, superseded %t; %s", chat, result, superseded, facts)
 }

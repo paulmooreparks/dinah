@@ -4833,8 +4833,8 @@
           { id: 'stop-and-steer', label: 'Stop and Steer', hidden: !working, disabled: $('steer-send').disabled, run: function () { send('stop-steer'); } },
           // While a subagent runs a steer waits for it; this stops the turn
           // and sends the message as the next prompt instead.
-          { id: 'stop-and-send', actions: true, label: 'Stop and Send', glyph: 'forward', hidden: !steerWaits(), disabled: $('steer-send').disabled,
-            reason: $('steer-send').disabled ? 'The message is empty.' : null, detail: 'Stop the turn and send this message now, instead of waiting for the subagent.', run: function () { send('stop-steer'); } },
+          { id: 'stop-and-send', actions: true, label: 'Stop and Send', glyph: 'stop-send', hidden: !steerWaits(), disabled: $('steer-send').disabled,
+            reason: $('steer-send').disabled ? 'The message is empty.' : null, run: function () { send('stop-steer'); } },
           { id: 'drop-queue', actions: true, label: 'Drop the Queued Messages', glyph: 'close', hidden: $('queue').hidden, run: function () { if (active) app().Unqueue(active); } },
           { id: 'clear-document', label: 'Clear the Document', hidden: $('context').hidden, run: function () { $('context-clear').click(); } }
         ].map(function (command) {

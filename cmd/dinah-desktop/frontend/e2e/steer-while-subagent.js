@@ -42,6 +42,8 @@ const { launch } = require('./lib/page');
     await subagent('running');
     await stopSend.waitFor({ state: 'visible' });
     ok('with a subagent running, Stop and Send is offered in the bar', await offered() && await win.getByRole('button', { name: 'Stop and Send', exact: true }).count() === 1);
+    const look = await stopSend.evaluate(el => ({ title: el.title, glyph: (el.querySelector('.glyph') || {}).getAttribute ? el.querySelector('.glyph').getAttribute('style') : '' }));
+    ok('Stop and Send has its own glyph and says its name when folded', /stop-send/.test(look.glyph) && look.title === 'Stop and Send', JSON.stringify(look));
     ok('with a subagent running, Steer says the message waits for it', /when its subagent finishes\. It waits until then/.test(await steer.getAttribute('title')));
     ok('nothing moves when a subagent starts', await places() === before, before + ' / ' + await places());
     await subagent('completed');
