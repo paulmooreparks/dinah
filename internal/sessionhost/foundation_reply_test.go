@@ -203,3 +203,53 @@ func TestFoundationLargeLiveCaptureKeepsReplyReferences(t *testing.T) {
 		t.Fatal("Wait retained a whole-turn builder")
 	}
 }
+
+func TestFoundationUsageUpdateEmitsUsagePayload(t *testing.T) {
+	s, c, _ := foundationReplyFixture(t)
+	var emitted []struct {
+		name    string
+		payload string
+	}
+	h := NewHandler(HandlerHost{
+		RedactContexts:           func(text string) string { return text },
+		VisibleConversationText:  func(text string) string { return text },
+		SubagentUpdate:           func(string, json.RawMessage) bool { return false },
+		LookupConversation:       func(string) *Conversation { return s },
+		ReplayBoundary:           func(*Conversation, string) {},
+		RecordConversationUpdate: c.RecordUpdateLogged,
+		LogUpdate:                func(string, json.RawMessage) {},
+		Journal:                  func(string, string) {},
+		Emit: func(name string, value any) {
+			raw, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			emitted = append(emitted, struct {
+				name    string
+				payload string
+			}{name: name, payload: string(raw)})
+		},
+		ReplayBatch: 200,
+		ProductName: "Dinah",
+	})
+	h.Notify("session/update", json.RawMessage(`{"sessionId":"stable-chat","update":{"sessionUpdate":"usage_update","used":4200,"size":200000,"cost":{"amount":0.25,"currency":"USD"}}}`))
+
+	if len(emitted) != 1 || emitted[0].name != EventUpdate {
+		t.Fatalf("emitted = %+v, want 1 %s event", emitted, EventUpdate)
+	}
+	got := emitted[0].payload
+	if strings.Contains(got, `"foundation_changed"`) {
+		t.Fatalf("usage_update was swallowed into foundation_changed: %s", got)
+	}
+	for _, want := range []string{
+		`"sessionUpdate":"usage_update"`,
+		`"used":4200`,
+		`"size":200000`,
+		`"windowKnown":true`,
+		`"cost":{"amount":0.25,"currency":"USD"}`,
+	} {
+		if !strings.Contains(got, want) {
+			t.Fatalf("emitted payload %s missing %s", got, want)
+		}
+	}
+}

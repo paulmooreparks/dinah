@@ -176,6 +176,20 @@ func (c *TranscriptCapture) RecordUpdate(s *Conversation, update json.RawMessage
 // event to emit once the section is left, or nil when nothing was logged.
 // Updates of a replay are recorded and numbered by their own path.
 func (c *TranscriptCapture) RecordUpdateLogged(s *Conversation, update json.RawMessage, logIt bool) *LoggedEvent {
+	var kind struct {
+		Type string `json:"sessionUpdate"`
+	}
+	if json.Unmarshal(update, &kind) == nil && metadataOnlyUpdate(kind.Type) {
+		// Metadata belongs to the conversation's small state. It changes no
+		// transcript row and must not make a released history resident or be
+		// replaced with foundation_changed.
+		if logIt && s != nil {
+			c.mu.Lock()
+			defer c.mu.Unlock()
+			return AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": update})
+		}
+		return nil
+	}
 	if c.host.Foundation != nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -194,19 +208,6 @@ func (c *TranscriptCapture) RecordUpdateLogged(s *Conversation, update json.RawM
 			logged := AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": map[string]string{"sessionUpdate": "foundation_changed"}})
 			logged.replyRef = ref
 			return logged
-		}
-		return nil
-	}
-	var kind struct {
-		Type string `json:"sessionUpdate"`
-	}
-	if json.Unmarshal(update, &kind) == nil && metadataOnlyUpdate(kind.Type) {
-		// Metadata belongs to the conversation's small state. It changes no
-		// transcript row and must not make a released history resident.
-		if logIt && s != nil {
-			c.mu.Lock()
-			defer c.mu.Unlock()
-			return AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": update})
 		}
 		return nil
 	}
@@ -622,7 +623,7 @@ func (c *TranscriptCapture) Tombstone(id string) error {
 // be silently treated as metadata.
 func metadataOnlyUpdate(kind string) bool {
 	switch kind {
-	case "config_option_update", "available_commands_update", "session_info_update":
+	case "config_option_update", "available_commands_update", "session_info_update", "usage_update":
 		return true
 	}
 	return false
