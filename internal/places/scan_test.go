@@ -1,6 +1,9 @@
 package places
 
 import (
+	"encoding/json"
+	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -67,6 +70,63 @@ var systemTools = map[string]bool{
 
 // skipped says whether a folder is not scanned: what is not source, tools/,
 // which is not shipped, and this package.
+// A product that builds on this repository keeps the allowance for its own files in a file called places-allow.json in
+// a folder of its own, so that this list holds only what the platform itself does. The file is a JSON array of
+// {"file", "what", "reason", "requires"} objects, with the same meanings as the entries of allowed above, and
+// "file" is a path from the repository root that lies inside the folder that holds the file. An entry for a file
+// outside that folder, an entry with no reason, and a field the scan does not know are refused, so a product can
+// allow only its own files and must say why.
+type allowance struct{ what, reason, requires string }
+
+func productAllowance(root string) (map[string]allowance, error) {
+	out := map[string]allowance{}
+	err := filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() {
+			if skipped(root, file) {
+				return filepath.SkipDir
+			}
+			return nil
+		}
+		if d.Name() != "places-allow.json" {
+			return nil
+		}
+		data, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		var entries []struct {
+			File     string `json:"file"`
+			What     string `json:"what"`
+			Reason   string `json:"reason"`
+			Requires string `json:"requires"`
+		}
+		dec := json.NewDecoder(strings.NewReader(string(data)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&entries); err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		folder, _ := filepath.Rel(root, filepath.Dir(file))
+		folder = filepath.ToSlash(folder)
+		for _, e := range entries {
+			if e.File == "" || e.What == "" || e.Reason == "" {
+				return fmt.Errorf("%s: an entry needs a file, what it does and a reason", file)
+			}
+			if filepath.ToSlash(filepath.Clean(e.File)) != e.File || folder != "." && !strings.HasPrefix(e.File, folder+"/") {
+				return fmt.Errorf("%s: %s is not inside the folder that holds the list", file, e.File)
+			}
+			if _, dup := out[e.File]; dup {
+				return errors.New(file + ": " + e.File + " is allowed twice")
+			}
+			out[e.File] = allowance{e.What, e.Reason, e.Requires}
+		}
+		return nil
+	})
+	return out, err
+}
+
 func skipped(root, path string) bool {
 	switch filepath.Base(path) {
 	case ".git", "vendor", "node_modules", ".dinah":
@@ -87,6 +147,17 @@ func TestNoOneBesidesPlacesWorksOutAFolder(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
 		t.Fatal(err)
+	}
+	extra, err := productAllowance(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	allowedFor := func(rel string) (allowance, bool) {
+		if a, ok := allowed[rel]; ok {
+			return allowance{a.what, a.reason, a.requires}, true
+		}
+		a, ok := extra[rel]
+		return a, ok
 	}
 	var found []string
 	err = filepath.WalkDir(root, func(file string, d fs.DirEntry, err error) error {
@@ -111,7 +182,7 @@ func TestNoOneBesidesPlacesWorksOutAFolder(t *testing.T) {
 		rel = filepath.ToSlash(rel)
 		names := importNames(source)
 		flag := func(pos token.Pos, what string) {
-			if a, ok := allowed[rel]; ok && strings.HasPrefix(what, a.what) {
+			if a, ok := allowedFor(rel); ok && strings.HasPrefix(what, a.what) {
 				return
 			}
 			found = append(found, rel+":"+strconv.Itoa(fset.Position(pos).Line)+" "+what)
@@ -160,7 +231,7 @@ func TestNoOneBesidesPlacesWorksOutAFolder(t *testing.T) {
 			}
 			return true
 		})
-		if a, ok := allowed[rel]; ok && a.requires != "" {
+		if a, ok := allowedFor(rel); ok && a.requires != "" {
 			if data, err := os.ReadFile(file); err != nil || !strings.Contains(string(data), a.requires) {
 				found = append(found, rel+" must call "+a.requires+") before it reads the account")
 			}
@@ -206,4 +277,37 @@ func unquoted(literal string) string {
 		return ""
 	}
 	return s
+}
+
+// A product keeps the allowance for its own files in a places-allow.json in a folder of its own, and the scan reads it.
+func TestAProductAllowsItsOwnFilesInAListInItsOwnFolder(t *testing.T) {
+	write := func(root, rel, body string) {
+		path := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	root := t.TempDir()
+	write(root, "kit/places-allow.json", `[{"file":"kit/tools/shell.go","what":"os/exec.LookPath","reason":"looks for the system shell","requires":""}]`)
+	got, err := productAllowance(root)
+	if err != nil || len(got) != 1 || got["kit/tools/shell.go"].what != "os/exec.LookPath" || got["kit/tools/shell.go"].reason == "" {
+		t.Fatalf("a list in a product folder was not read: %+v, %v", got, err)
+	}
+	refused := map[string]string{
+		"a file outside the folder": `[{"file":"internal/agents/x.go","what":"registry","reason":"because"}]`,
+		"an entry with no reason":   `[{"file":"kit/x.go","what":"registry","reason":""}]`,
+		"a field the scan lacks":    `[{"file":"kit/x.go","what":"registry","reason":"because","other":1}]`,
+		"a file allowed twice":      `[{"file":"kit/x.go","what":"registry","reason":"a"},{"file":"kit/x.go","what":"registry","reason":"b"}]`,
+		"a path that climbs out":    `[{"file":"kit/../internal/x.go","what":"registry","reason":"because"}]`,
+	}
+	for name, body := range refused {
+		dir := t.TempDir()
+		write(dir, "kit/places-allow.json", body)
+		if _, err := productAllowance(dir); err == nil {
+			t.Errorf("%s was accepted", name)
+		}
+	}
 }

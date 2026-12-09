@@ -1103,8 +1103,7 @@ func (e *nativeReopenMissingError) Unwrap() error { return e.error }
 
 // notFound says the agent answered that the session does not exist.
 func notFound(err error) bool {
-	var e *acp.Error
-	return errors.As(err, &e) && e.Code == acp.CodeResourceNotFound
+	return acp.IsResourceNotFound(err)
 }
 
 var ErrNoDelete = errors.New("this agent does not support removing sessions")

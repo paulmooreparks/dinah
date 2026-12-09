@@ -59,6 +59,7 @@ func TestProviderDiscoverySettingAbsentAndPresentEmpty(t *testing.T) {
 
 // With the key absent every provider is searched for, unscoped.
 func TestProviderDiscoveryAbsentSearchesEveryProviderUnscoped(t *testing.T) {
+	t.Setenv(product.ShellEntryVar(), "")
 	a, searches, scopes := providerDiscoveryApp(t, nil)
 	rows := a.AgentProviders()
 	if len(rows) != len(product.Providers) {
@@ -202,5 +203,35 @@ func TestProviderDiscoveryNetworkProbeOnlyWhenOffered(t *testing.T) {
 	}
 	if hits.Load() == 0 {
 		t.Fatal("an offered Ollama never reached its endpoint, so the zero above shows nothing")
+	}
+}
+
+// A window under test, which says so with the shell-entry variable, treats an
+// absent key as a key with empty lists: no provider is offered, none is searched
+// for, and no path outside the given folders is read. The person's install folders
+// and the account's search path are never reached unless a key lists them.
+func TestAWindowUnderTestWithNoDiscoverySettingSearchesNothing(t *testing.T) {
+	t.Setenv(product.ShellEntryVar(), filepath.Join(t.TempDir(), "entry"))
+	a, searches, _ := providerDiscoveryApp(t, nil)
+	if d := a.providerDiscovery(); d == nil || d.Offers("devin") || d.Scope() == nil || len(d.Scope().Folders) != 0 {
+		t.Fatalf("an absent key under test must be an empty limit: %+v", d)
+	}
+	for _, p := range a.AgentProviders() {
+		if p.Installed || p.Path != "" || p.Status != "disabled" {
+			t.Fatalf("%s was found under test with no setting: %+v", p.ID, p)
+		}
+	}
+	for id, n := range searches {
+		if n != 0 {
+			t.Fatalf("%s was searched for %d times under test with no setting", id, n)
+		}
+	}
+	// A deliberate setting that lists a folder is the only way to reach a provider.
+	folder := t.TempDir()
+	a.mu.Lock()
+	a.settings.ProviderDiscovery = &ProviderDiscovery{Folders: []string{folder}, Providers: []string{"devin"}}
+	a.mu.Unlock()
+	if d := a.providerDiscovery(); !d.Offers("devin") || len(d.Scope().Folders) != 1 || d.Scope().Folders[0] != folder {
+		t.Fatalf("a listed setting must limit the search to its folders: %+v", d)
 	}
 }

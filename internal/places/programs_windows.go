@@ -12,8 +12,16 @@ func userProgramFolder() (string, error) {
 
 // StartMenuPrograms is the Programs folder of the person's Start menu,
 // FOLDERID_Programs.
-func StartMenuPrograms() (string, error) {
+func StartMenuPrograms() (string, error) { return startMenuPrograms(0) }
+
+// StartMenuProgramsCreating is StartMenuPrograms, with the folder made when it
+// is not there yet (KF_FLAG_CREATE).
+func StartMenuProgramsCreating() (string, error) {
+	return startMenuPrograms(windows.KF_FLAG_CREATE)
+}
+
+func startMenuPrograms(flags uint32) (string, error) {
 	return placeFixed("the Start menu's Programs folder", func() (string, error) {
-		return windows.KnownFolderPath(windows.FOLDERID_Programs, 0)
+		return windows.KnownFolderPath(windows.FOLDERID_Programs, flags)
 	})
 }

@@ -34,6 +34,9 @@ func (a *App) saveSessionOptions(s *Session, opts []acp.ConfigOption, kept map[s
 		if err = json.Unmarshal(p.Options, &values); err != nil {
 			return err
 		}
+		if values == nil {
+			values = make(map[string]json.RawMessage)
+		}
 		model := p.Model
 		for _, option := range opts {
 			v := option.CurrentValue

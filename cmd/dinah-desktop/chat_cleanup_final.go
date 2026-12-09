@@ -32,8 +32,7 @@ func (a *App) cleanupDeleteProvider(member LogicalChatMember) (bool, error) {
 		return false, nil
 	}
 	err = conn.Call(ctx, "session/delete", acp.DeleteSessionParams{SessionID: member.NativeID}, nil)
-	var missing *acp.Error
-	if errors.As(err, &missing) && missing.Code == acp.CodeResourceNotFound {
+	if acp.IsResourceNotFound(err) {
 		return true, nil
 	}
 	// An agent may refuse to delete a session it no longer has with an error

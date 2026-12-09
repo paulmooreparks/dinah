@@ -43,10 +43,13 @@ func (l Layout) Managed(path string) bool {
 // write.
 func (l Layout) RunDir(workspace string) string {
 	if l.Managed(workspace) {
-		return filepath.Join(filepath.Dir(workspace), "runs")
+		return filepath.Join(filepath.Dir(workspace), RunsFolder)
 	}
-	return filepath.Join(workspace, profile.Current().WorkspaceFolder, "runs")
+	return filepath.Join(workspace, profile.Current().WorkspaceFolder, RunsFolder)
 }
+
+// RunsFolder is the name of the folder of a workspace's runs.
+const RunsFolder = "runs"
 
 // Runs is the store of a workspace's runs.
 func (l Layout) Runs(workspace string) records.Store { return records.Store{Dir: l.RunDir(workspace)} }

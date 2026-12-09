@@ -100,9 +100,36 @@
         row.remove();
       });
     }
+    function dropFromDirectories(id) {
+      [$('sessions'), $('workspace-chats')].forEach(function (host) {
+        var view = host && listViews.get(host);
+        if (!view || !view.directory) return;
+        view.directory.ids = (view.directory.ids || []).filter(function (x) { return x !== id; });
+        view.directory.retainedIds = (view.directory.retainedIds || []).filter(function (x) { return x !== id; });
+        if (view.directory.dropped) view.directory.dropped.add(id);
+      });
+    }
+    function matchesDirectoryHost(host, session) {
+      if (!host || !session || !session.info) return false;
+      var query = directoryQuery(host);
+      if (query.workspace && normalizedWorkspace(session.info.cwd) !== normalizedWorkspace(query.workspace)) return false;
+      if (query.filter && !title(session).toLowerCase().includes(query.filter.toLowerCase())) return false;
+      return true;
+    }
+    function includeInDirectories(id, session) {
+      [$('sessions'), $('workspace-chats')].forEach(function (host) {
+        var view = host && listViews.get(host);
+        if (!view || !view.directory) return;
+        if (view.directory.dropped) view.directory.dropped.delete(id);
+        if (!matchesDirectoryHost(host, session)) return;
+        if (!view.directory.ids.includes(id)) view.directory.ids.push(id);
+        if (view.directory.retainedIds && !view.directory.retainedIds.includes(id)) view.directory.retainedIds.push(id);
+      });
+    }
     function removed(id) {
       ++sessionListGeneration;
       dropRows(id);
+      dropFromDirectories(id);
       var s = sessions[id];
       adapter.disposeChat(s);
       if (s && s.log) s.log.remove();
@@ -215,8 +242,8 @@
        picker asks for one before it can join a group. */
     function knownChats() {
       var ids = listed.map(function (x) { return x.sessionId; });
-      Object.keys(sessions).forEach(function (k) { if (ids.indexOf(k) < 0 && sessions[k].info.open) ids.push(k); });
-      return Array.from(new Set(ids)).filter(function (id) { return sessions[id] && sessions[id].info.resolution !== 'repair' && !sessions[id].info.continuedBy; }).map(chatRef);
+      Object.keys(sessions).forEach(function (k) { if (ids.indexOf(k) < 0 && sessions[k] && sessions[k].info && sessions[k].info.open) ids.push(k); });
+      return Array.from(new Set(ids)).filter(function (id) { return sessions[id] && sessions[id].info && sessions[id].info.resolution !== 'repair' && !sessions[id].info.continuedBy; }).map(chatRef);
     }
     function chatRef(id) {
       var s = sessions[id], state = window.dinahChatState.read(s.info), named = (titles[id] || s.info.title || '').trim(), cwd = s.info.cwd || '';
@@ -243,6 +270,7 @@
         var session = S(info.sessionId); applyInfo(session, info, true);
         var at = listed.findIndex(function (entry) { return entry.sessionId === info.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
+        includeInDirectories(info.sessionId, session);
         drawSessions(); return openSession(info.sessionId);
       },
       restore: function (row) {
@@ -251,7 +279,9 @@
         var session = S(row.sessionId); applyInfo(session, info, true);
         var at = listed.findIndex(function (entry) { return entry.sessionId === row.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
+        includeInDirectories(row.sessionId, session);
         drawSessions();
+        if (app().ReadChatDirectory) refreshSessionInventory().catch(fail);
       },
       ref: function (id) { return sessions[id] ? chatRef(id) : null; },
       open: function (id) { return openSession(id); },
@@ -285,7 +315,7 @@
       var view = listView(host), query = directoryQuery(host), key = JSON.stringify([query.workspace, query.filter]);
       if (reset || !view.directory || view.directory.key !== key) {
         var previous = view.directory;
-        view.directory = { key: key, ids: [], retainedIds: previous && previous.key === key ? (previous.ids.length ? previous.ids : previous.retainedIds || []).slice() : [], after: '', hasMore: true, pending: null };
+        view.directory = { key: key, ids: [], retainedIds: previous && previous.key === key ? (previous.ids.length ? previous.ids : previous.retainedIds || []).slice() : [], dropped: new Set(), after: '', hasMore: true, pending: null };
       }
       var state = view.directory;
       if (state.pending) return state.pending;
@@ -295,6 +325,7 @@
         if (view.directory !== state || JSON.stringify([directoryQuery(host).workspace, directoryQuery(host).filter]) !== key) return;
         if (page.hasMore && (!page.after || page.after === state.after)) throw new Error('The chat directory cursor did not advance.');
         (page.chats || []).forEach(function (row) {
+          if (state.dropped && state.dropped.has(row.sessionId)) return;
           if (!state.ids.includes(row.sessionId)) state.ids.push(row.sessionId);
           var s = S(row.sessionId);
           if (!applyInfo(s, row, true)) return;
@@ -383,10 +414,10 @@
       // Sessions opened in this run that Devin's list does not have yet.
       Object.keys(sessions).forEach(function (k) {
         var s = sessions[k];
-        if (ids.indexOf(k) < 0 && s.info.open && adapter.openPaths().some(function (ws) { return normalizedWorkspace(ws) === normalizedWorkspace(s.info.cwd); })) ids.unshift(k);
+        if (ids.indexOf(k) < 0 && s && s.info && s.info.open && adapter.openPaths().some(function (ws) { return normalizedWorkspace(ws) === normalizedWorkspace(s.info.cwd); })) ids.unshift(k);
       });
       ids = Array.from(new Set(ids));
-      ids = ids.filter(function (id) { var s = sessions[id]; return !s.info.continuedBy && (matched && matched.has(id) || (scope === 'all' || sameWs(s.info.cwd)) && title(s).toLowerCase().includes(query)); });
+      ids = ids.filter(function (id) { var s = sessions[id]; return !!(s && s.info) && !s.info.continuedBy && (matched && matched.has(id) || (scope === 'all' || sameWs(s.info.cwd)) && title(s).toLowerCase().includes(query)); });
       return ids;
     }
     function drawSessionList(host, scope, query, empty, prefix) {

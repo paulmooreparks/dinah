@@ -3,6 +3,7 @@ package main
 import (
 	"io/fs"
 	"regexp"
+	"sort"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -204,11 +205,11 @@ func TestEveryServedPageIsRenderedWhole(t *testing.T) {
 	}
 }
 
-// Dinah's own build ships the product directory with its README and the
-// package's documentation file alone, neither of which the page serves, and
-// every brand file the page refers to is among the page's files, under the
-// product-neutral names a product replaces.
-func TestDinahsBuildHasNoProductFiles(t *testing.T) {
+// A build's product directory holds the names its build expects and nothing else:
+// the list in files.txt when the directory has one, which a product keeps with its
+// files, and otherwise Dinah's, the README and the package's documentation file
+// alone. The page serves neither the README, the Go files nor the list.
+func TestTheProductDirectoryHoldsOnlyWhatItsBuildExpects(t *testing.T) {
 	entries, err := fs.ReadDir(productAssets, "product")
 	if err != nil {
 		t.Fatal(err)
@@ -217,18 +218,32 @@ func TestDinahsBuildHasNoProductFiles(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	if strings.Join(names, ",") != "README.md,product.go" {
-		t.Fatalf("the product directory holds more than its README and package file: %v", names)
+	sort.Strings(names)
+	want := []string{"README.md", "product.go"}
+	if list, err := fs.ReadFile(productAssets, "product/"+productFilesList); err == nil {
+		want = strings.Fields(string(list))
+		sort.Strings(want)
+	}
+	if strings.Join(names, ",") != strings.Join(want, ",") {
+		t.Fatalf("the product directory holds %v, and its build expects %v", names, want)
 	}
 	served, err := productFrontend()
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, name := range names {
+		if name != "README.md" && name != productFilesList && !strings.HasSuffix(name, ".go") {
+			continue
+		}
 		if _, err := fs.Stat(served, name); err == nil {
 			t.Fatalf("the page serves the product directory's %s", name)
 		}
 	}
+}
+
+// Every brand file the page refers to is among the page's files, under the
+// product-neutral names a product replaces, in every build.
+func TestThePageUsesProductNeutralBrandFiles(t *testing.T) {
 	page, err := fs.ReadFile(assets, "frontend/index.html")
 	if err != nil {
 		t.Fatal(err)

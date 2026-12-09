@@ -26,6 +26,11 @@ import (
 var productAssets embed.FS
 
 // productFrontend is the page's files: the product's over Dinah's.
+// productFilesList is the file in the product directory that lists every name the
+// directory holds, one to a line, which a product's build keeps with its files
+// (TestTheProductDirectoryHoldsOnlyWhatItsBuildExpects). Dinah's build has none.
+const productFilesList = "files.txt"
+
 func productFrontend() (fs.FS, error) {
 	base, err := fs.Sub(assets, "frontend")
 	if err != nil {
@@ -211,8 +216,9 @@ func (o overlayFS) Open(name string) (fs.File, error) {
 	if page, ok := o.pages[name]; ok {
 		return memFile{Reader: bytes.NewReader(page), name: name}, nil
 	}
-	// The product directory's Go files and README are not page files.
-	if name != "." && !strings.HasSuffix(name, ".go") && name != "README.md" {
+	// The product directory's Go files, README and list of its files are not page
+	// files.
+	if name != "." && !strings.HasSuffix(name, ".go") && name != "README.md" && name != productFilesList {
 		if f, err := o.over.Open(name); err == nil {
 			if info, statErr := f.Stat(); statErr == nil && !info.IsDir() {
 				return f, nil

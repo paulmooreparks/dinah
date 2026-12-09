@@ -167,6 +167,10 @@ func TestAWindowsKnownFolderIsRefusedBecauseNothingRedirectsIt(t *testing.T) {
 	if _, err := StartMenuPrograms(); !errors.Is(err, ErrNotRedirectable) {
 		t.Fatalf("the Start menu folder: %v", err)
 	}
+	// The same folder asked for with the creating form is refused the same way, before anything is made.
+	if _, err := StartMenuProgramsCreating(); !errors.Is(err, ErrNotRedirectable) {
+		t.Fatalf("the Start menu folder, asked for with creation: %v", err)
+	}
 	t.Setenv(ProgramFolderVar(profile.Current()), "")
 	if _, err := ProgramFolder(profile.Current()); !errors.Is(err, ErrNotRedirectable) {
 		t.Fatalf("the program folder without its variable: %v", err)
