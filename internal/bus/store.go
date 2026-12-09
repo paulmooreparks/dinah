@@ -345,6 +345,20 @@ func OpenAt(path string) (*Bus, error) {
 			db.Close()
 			return nil, err
 		}
+		// Add team_instructions in place while keeping busSchemaVersion at 1 so
+		// an installed binary upgrading bus.db does not lock out an already-running
+		// window's helpers.
+		var hasTeamInstructions int
+		if err := db.QueryRow(`SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'team_instructions'`).Scan(&hasTeamInstructions); err != nil {
+			db.Close()
+			return nil, err
+		}
+		if hasTeamInstructions == 0 {
+			if _, err := db.Exec(teamInstructionsSchema); err != nil {
+				db.Close()
+				return nil, err
+			}
+		}
 		return &Bus{db: db, now: time.Now, dir: filepath.Dir(path)}, nil
 	}
 	if err := prepareBusSchema(db); err != nil {

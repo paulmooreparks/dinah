@@ -1,6 +1,7 @@
 package bus
 
 import (
+	"context"
 	"database/sql"
 	"fmt"
 	"path/filepath"
@@ -120,6 +121,72 @@ func TestBusSchemaVersionRefusalAndMatchingOpen(t *testing.T) {
 	}
 	if err := observer.QueryRow(`PRAGMA user_version`).Scan(&version); err != nil || version != 999 {
 		t.Fatal("unsupported schema version was overwritten", version, err)
+	}
+}
+
+func TestExistingVersionOneDatabaseAddsTeamInstructions(t *testing.T) {
+	name := filepath.Join(t.TempDir(), "bus.db")
+	db, err := sql.Open("sqlite", "file:"+filepath.ToSlash(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(schema + subagentSchema); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := upgrade(db); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := publishBusSchemaVersion(db); err != nil {
+		db.Close()
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	store, err := OpenAt(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "Follow the team rules."
+	if err := store.SetTeamInstructions(context.Background(), "lead-1", want); err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	got, err := store.TeamInstructions(context.Background(), "lead-1")
+	if err != nil {
+		store.Close()
+		t.Fatal(err)
+	}
+	if got != want {
+		store.Close()
+		t.Fatalf("TeamInstructions = %q, want %q", got, want)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	observer, err := sql.Open("sqlite", "file:"+filepath.ToSlash(name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer observer.Close()
+	observer.SetMaxOpenConns(1)
+	var before, after int
+	if err := observer.QueryRow(`PRAGMA data_version`).Scan(&before); err != nil {
+		t.Fatal(err)
+	}
+	store, err = OpenAt(name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := observer.QueryRow(`PRAGMA data_version`).Scan(&after); err != nil || before != after {
+		t.Fatal("subsequent open committed database changes", before, after, err)
 	}
 }
 
