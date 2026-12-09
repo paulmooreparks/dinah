@@ -34,7 +34,7 @@ A chat's standing instructions are made of three layers, given to its agent in a
 | 2 | Instructions for this team | The team group window's toolbar, "Team Instructions", beside Team Allowances | The bus, keyed by the lead's chat, as team allowances are |
 | 3 | The role | The role description given when the chat is started, and editable as today | The bus's `team_members.remit` |
 
-*Note.* Each layer is at most 8,000 characters. An empty layer is left out entirely, so a chat outside any team gets layers 0 and 1 only.
+*Note.* Each layer is at most 8,000 characters. An empty layer is left out entirely, so a chat outside any team gets layers 0 and 1 only. A chat in a nested team receives layer 2 for every team above it as well as its own, outermost first, as Paul decided (Table 4).
 
 Each layer is introduced by a short heading line, so the agent can tell them apart and a later layer can narrow an earlier one: "Instructions from the person for every chat", "Instructions for your team", "Your role in your team". Dinah's own text comes first and is not editable; the person's instructions cannot remove it, and where they conflict with it the agent is told that Dinah's rules about the bus and applets still hold.
 
@@ -84,7 +84,14 @@ The mockup in `docs/mockups/layered-instructions/` shows both new settings. "Ins
 
 The build has four parts, in this order. The first reads ACP's `sessionCapabilities.systemPrompt` at `initialize` and adds the `systemPrompt` field to `session/new`, `session/load` and `session/resume`, and moves judgement calls onto it. The second assembles the layers per chat and delivers them by the routes in Table 3, and cuts the per-turn block down to its three lines. The third adds the two settings and their storage. The fourth removes the repeated communication rules from the window chats' MCP instructions. Each part is tested against a stand-in agent that records what it receives, and the real-path check measures one long chat's context again to confirm the saving in Table 1.
 
-## Questions for Paul
+## Decisions
 
-1. A chat in a nested team belongs to its own team and, through its lead, to the teams above. I recommend it receives the team instructions of every team above it as well as its own, outermost first, so that an instruction written for a whole organisation reaches everyone in it. The alternative is its own team's instructions only. Which do you want?
-2. I recommend 8,000 characters as the limit for each layer, which is enough for a page of instructions while keeping the system prompt small. Is that the right limit?
+Paul approved the design and the mockup on 9 December 2026 and made three decisions (Table 4).
+
+**Table 4** *Paul's Decisions of 9 December 2026*
+
+| Question | Decision |
+| --- | --- |
+| Which team instructions does a chat in a nested team receive? | Those of every team above it as well as its own, outermost first. |
+| How long may each layer be? | At most 8,000 characters. |
+| The team group window's toolbar has a "Members" menu, against `names.md`. | It is renamed "Chats" in this build. |
