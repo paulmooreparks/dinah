@@ -182,3 +182,12 @@ The engine and the mockup proceed in parallel, the host services are built by th
 6. Should the `dinah-games` repository be private or public? Paul decided on 9 December 2026 that it is public, as the showcase for Dinah extensions.
 7. Should the bar have a Games menu? My answer, under Dinah's menu rules, is no: games are in the launcher under Games, and an open table adds its own Table menu (G10).
 
+
+## Window decisions
+
+Paul decided four questions on the mockups on 9 December 2026, and they cover all three games.
+
+1. A table window opens maximised, and the tables list opens at the floating size.
+2. The usage toast's wording stands: "Hold 'Em is using your models. Its players' moves count toward your Claude, Codex and Ollama usage." It shows once per extension in each run of Dinah, until the person ticks "Don't show this again".
+3. Each model seat shows its usage on its plate.
+4. Devin is offered as a player model like any other configured provider. Dinah is a general-purpose application, and other people using Devin may not have the restrictions Paul has.
