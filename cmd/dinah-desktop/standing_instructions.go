@@ -20,8 +20,9 @@ import (
 // first prompt. A change reaches a chat when its session next starts.
 
 // standingHeading begins the standing text, so that the window leaves it out
-// of the transcript when it goes with a prompt (continuation.go).
-const standingHeading = "[Dinah Standing Instructions]\n"
+// of the transcript when it goes with a prompt (continuation.go). It takes the
+// product's name from the profile.
+var standingHeading = "[" + product.Name + " Standing Instructions]\n"
 
 // standingLayerLimit is the most a layer may hold, as Paul decided on 9
 // December 2026.
