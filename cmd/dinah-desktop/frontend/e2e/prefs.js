@@ -1,4 +1,5 @@
-// The default and favorite models, in their own dialog over Settings.
+// The default agent's default model, in its card under Settings, Agents, and
+// the favorite models, in their own dialog over Settings.
 const { launch } = require('./lib/page');
 const windows = require('./lib/windows');
 (async () => {
@@ -28,35 +29,34 @@ const windows = require('./lib/windows');
   try {
     await p.waitForTimeout(400);
     await p.evaluate(() => document.querySelector('[data-cmd="settings"]').click());
+    await p.locator('#settings').getByRole('tab', {name:'Agents',exact:true}).click();
+    const model = p.locator('#agent-default-devin-model');
+    await model.waitFor();
+    ok('Settings has no model list in it', (await p.$('#settings .model-list')) === null);
+    ok('the default agent\'s card shows its default model', (await model.inputValue()) === 'claude-opus-5-5-medium');
+    await model.selectOption('gpt-6-sol-high');
+    await p.waitForFunction(() => window.__calls.some(c => c[0] === 'SetDefault' && c[2] === 'gpt-6-sol-high'));
+    ok('choosing a model in the card makes it the default', JSON.stringify((await p.evaluate(() => window.__calls)).pop()) === '["SetDefault","model","gpt-6-sol-high"]');
+    await model.selectOption('');
+    await p.waitForFunction(() => JSON.stringify(window.__calls[window.__calls.length - 1]) === '["SetDefault","model",null]');
+    ok('Devin\'s own default clears it', (await model.locator('option').first().textContent()) === 'Devin default');
     await p.locator('#settings').getByRole('tab', {name:'Chat',exact:true}).click();
     await p.waitForTimeout(200);
-    ok('Settings has no model list in it', (await p.$('#settings .model-list')) === null);
-    ok('Settings shows the default model on one line', (await p.textContent('#defaults')).includes('Claude Opus 5.5 Medium'));
     ok('Settings lists the favorites on one line', (await p.textContent('#favs-summary')) === 'Claude Opus 5.5 Medium, GPT-6 Sol High', await p.textContent('#favs-summary'));
     await t.shot('prefs-settings');
-    await p.click('#defaults [data-open="model-prefs"]');
+    await p.click('#favs-summary + [data-open="model-prefs"]');
     await p.waitForTimeout(200);
     ok('Choose opens the dialog over Settings', await p.evaluate(() => document.getElementById('model-prefs').open && window.pudlWindows.state().open.includes('settings')));
-    ok('the dialog marks the default', (await p.textContent('#prefs-list [aria-current]')) === 'Claude Opus 5.5 Medium');
     await t.shot('prefs-dialog');
-    await p.click('#prefs-list a:has-text("GPT-6 Sol High")');
-    await p.waitForTimeout(200);
-    ok('pressing a model makes it the default', JSON.stringify((await p.evaluate(() => window.__calls)).pop()) === '["SetDefault","model","gpt-6-sol-high"]' && (await p.textContent('#prefs-default')).includes('GPT-6 Sol High'));
-    await p.click('#prefs-list .model-row:has-text("SWE-1.6") .model-pin');
+    await p.click('#prefs-list .model-row:has-text("SWE-1.6") input[type=checkbox]');
     await p.waitForTimeout(200);
     ok('the pin adds a favorite', JSON.stringify((await p.evaluate(() => window.__calls)).pop()) === '["SetPinned","swe-1-6",true]');
     await p.fill('#prefs-filter', 'adap');
     await p.waitForTimeout(100);
     ok('the filter narrows the list', (await p.$$('#prefs-list .model-row')).length === 1);
-    await p.click('#prefs-own-default');
-    await p.waitForTimeout(200);
-    ok('Devin\'s own default clears it', JSON.stringify((await p.evaluate(() => window.__calls)).pop()) === '["SetDefault","model",null]' && await p.isDisabled('#prefs-own-default'));
     await p.click('#model-prefs .dialog-actions .btn');
     await p.waitForTimeout(200);
     ok('closing goes back to Settings', await p.evaluate(() => !document.getElementById('model-prefs').open && window.pudlWindows.state().open.includes('settings')));
-    ok('Settings shows the changes', (await p.textContent('#defaults')).includes('Devin\'s own default') && (await p.textContent('#favs-summary')).includes('SWE-1.6'));
-    await p.click('#favs-summary + [data-open="model-prefs"]');
-    await p.waitForTimeout(150);
-    ok('the favorites button opens the same dialog', await p.evaluate(() => document.getElementById('model-prefs').open));
+    ok('Settings shows the new favorite', (await p.textContent('#favs-summary')).includes('SWE-1.6'));
   } finally { await t.close(); }
 })();

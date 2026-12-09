@@ -1,0 +1,39 @@
+/* Only the review page and the window frame are styled here. Everything
+   inside the window uses the shipped PUDL and app classes. */
+* { box-sizing: border-box; }
+body { margin: 0; color: var(--text); background: var(--bg); font-family: var(--font); font-size: var(--text-base); }
+.review-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); padding: var(--space-2) var(--space-4); background: var(--surface); border-bottom: 1px solid var(--border); }
+.review-bar h1 { margin: 0; font-size: var(--text-md); font-weight: 700; }
+.review-note { margin: 0 var(--space-5) var(--space-5); max-width: 52rem; font-size: var(--text-sm); color: var(--text-muted); }
+.desk { padding: var(--space-4); }
+
+/* The Settings window: the whole desk when maximized, a floating window's
+   size otherwise. */
+.mock-window { display: flex; flex-direction: column; height: calc(100vh - 11rem); min-height: 34rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.mock-window[data-size="float"] { width: 760px; height: 640px; min-height: 0; box-shadow: var(--shadow-lg, 0 8px 24px rgb(0 0 0 / .18)); }
+.mock-window-head { flex: none; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--border); background: var(--surface-alt); }
+.mock-window-head h2 { margin: 0; font-size: var(--text-sm); font-weight: 600; }
+.mock-panel { display: flex; flex-direction: column; flex: 1; min-height: 0; }
+
+/* The toolbar runs edge to edge across the panel. */
+.mock-toolbar { flex: none; padding: var(--space-2) var(--space-3); background: var(--surface); border-bottom: 1px solid var(--border); }
+.mock-toolbar .toolbar { display: flex; align-items: center; gap: var(--space-3); }
+.mock-toolbar .toolbar-group { display: flex; align-items: center; gap: var(--space-2); }
+.mock-toolbar .toolbar-group[data-toolbar-end] { margin-inline-start: auto; }
+.mock-toolbar-label { font-size: var(--text-sm); font-weight: 600; }
+
+/* One line, always there, so a message never moves the cards. */
+.mock-said { flex: none; margin: 0; padding: var(--space-1) var(--space-3); min-height: 1.75em; font-size: var(--text-sm); color: var(--text-muted); }
+
+.mock-cards { flex: 1; min-height: 0; overflow: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); align-content: start; gap: var(--space-3); padding: 0 var(--space-3) var(--space-3); }
+.mock-card-head { display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.mock-card-head .card-title { margin: 0; margin-inline-end: auto; }
+.mock-fields { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-2) var(--space-3); }
+.mock-fields .form-label { margin: 0; }
+.mock-fields .form-select-wrap { min-width: 0; }
+.mock-fields select { width: 100%; }
+.mock-missing { grid-column: 1 / -1; margin: 0; }
+.mock-card .settings-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.mock-program { font-size: var(--text-sm); }
+.mock-program > summary { cursor: pointer; font-weight: 600; }
+.mock-program p { margin: var(--space-2) 0; overflow-wrap: anywhere; }

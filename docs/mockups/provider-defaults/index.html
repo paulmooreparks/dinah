@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Agent defaults: mockup</title>
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/pudl/pudl.css">
+<link rel="stylesheet" href="../../../cmd/dinah-desktop/frontend/app.css">
+<link rel="stylesheet" href="mockup.css">
+<script src="../../../cmd/dinah-desktop/frontend/pudl/pudl-toolbar.js" defer></script>
+<script src="mockup.js" defer></script>
+</head>
+<body>
+<header class="review-bar">
+  <h1>Agent Defaults</h1>
+  <span class="form-help">Mockup · Invented content</span>
+  <label for="mock-size">Size</label>
+  <span class="form-select-wrap"><select id="mock-size" class="form-select"><option value="max">Maximized</option><option value="float">Floating window</option></select></span>
+  <button type="button" id="mock-theme" class="btn btn-sm">Dark</button>
+  <button type="button" id="mock-reset" class="btn btn-sm">Start Again</button>
+</header>
+
+<main class="desk">
+  <section class="mock-window" id="mock-window" aria-labelledby="settings-title">
+    <header class="mock-window-head"><h2 id="settings-title">Settings</h2></header>
+    <div class="settings-applet">
+      <div class="settings-tabs tablist doc-tabs" role="tablist" aria-label="Settings Sections">
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Appearance</button>
+        <button type="button" role="tab" aria-selected="true" aria-controls="settings-agents">Agents</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Agent File Access</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Judgements</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Chat</button>
+        <button type="button" role="tab" aria-selected="false" tabindex="-1">Terminal</button>
+      </div>
+
+      <div class="mock-panel" id="settings-agents" role="tabpanel" aria-label="Agents">
+        <div class="mock-toolbar">
+          <div class="toolbar" role="toolbar" aria-label="Agents" data-toolbar-captions="none">
+            <div class="toolbar-group" role="group" aria-label="Default" data-toolbar-group="Default">
+              <label class="mock-toolbar-label" for="mock-default">Default</label>
+              <span class="form-select-wrap"><select id="mock-default" class="form-select"></select></span>
+            </div>
+            <div class="toolbar-group" role="group" aria-label="Agents" data-toolbar-group="Agents" data-toolbar-end>
+              <button type="button" class="btn btn-sm" id="mock-scan"><span class="glyph" style="--glyph: var(--glyph-reload)" aria-hidden="true"></span><span class="toolbar-words">Scan</span></button>
+              <button type="button" class="btn btn-sm" id="mock-test-all"><span class="glyph" style="--glyph: var(--glyph-tick)" aria-hidden="true"></span><span class="toolbar-words">Test All</span></button>
+            </div>
+          </div>
+        </div>
+        <p class="mock-said" id="mock-said" role="status" aria-live="polite"></p>
+        <div class="mock-cards" id="mock-cards"></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<ul class="review-note">
+  <li>Every agent has its own Model and options. A new chat on that agent starts with them.</li>
+  <li>Change a model or an option, make another agent the default, or Test the agent whose models are not loaded.</li>
+  <li>Program opens the executable choice that is in each agent's card today.</li>
+  <li>Switch Size to see the floating window, where the cards stack.</li>
+</ul>
+</body>
+</html>
