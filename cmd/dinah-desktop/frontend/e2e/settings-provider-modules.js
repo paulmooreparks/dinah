@@ -33,8 +33,9 @@ const { launch } = require('./lib/page');
     await settings.locator('#scan-agents').click();
     await settings.locator('#ollama-approvals').waitFor();
     ok('a provider that joins the list is mounted with the value State gave', await settings.locator('#ollama-approvals [aria-checked="true"]').getAttribute('data-value') === 'all');
-    const order = await settings.locator('#provider-modules > [data-provider-module]').evaluateAll(els => els.map(e => e.dataset.providerModule));
-    ok('the modules follow the list\'s order', order.join(',') === 'ollama,codex', order.join(','));
+    const order = await settings.locator('#agent-providers > .agent-card [data-provider-module]').evaluateAll(els => els.map(e => e.closest('.agent-card').dataset.provider + ':' + e.dataset.providerModule));
+    ok('each module is inside its own agent\'s card, in the list\'s order', order.join(',') === 'ollama:ollama,codex:codex', order.join(','));
+    ok('nothing is left below the cards', await settings.locator('#provider-modules > *').count() === 0);
 
     // One that leaves it is taken away.
     await page.evaluate(() => { window.__providers = [{ id: 'ollama', name: 'Ollama', installed: true, available: true, status: 'detected' }]; });

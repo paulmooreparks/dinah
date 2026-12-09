@@ -340,6 +340,9 @@
         // The agent's own default model and options, which a new chat on it starts with.
         var defaultsHost = document.createElement('div'); defaultsHost.className = 'agent-defaults'; defaultsHost.dataset.agentDefaults = p.id; row.appendChild(defaultsHost);
         fillAgentDefaults(defaultsHost, p);
+        // The agent's own settings module, if it has one, under its model settings.
+        var moduleSlot = document.createElement('div'); moduleSlot.className = 'agent-module'; moduleSlot.dataset.providerModuleSlot = ''; row.appendChild(moduleSlot);
+        window.dinahProviderSettings.place(moduleSlot, p.id);
         // The program, its path and the choice of executable, folded under Program.
         var program = document.createElement('details'); program.className = 'agent-program'; program.open = openPrograms.has(p.id);
         var programTitle = document.createElement('summary'); programTitle.textContent = 'Program'; program.appendChild(programTitle);
