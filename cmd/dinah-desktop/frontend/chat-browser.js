@@ -133,6 +133,7 @@
       var s = sessions[id];
       adapter.disposeChat(s);
       if (s && s.log) s.log.remove();
+      window.dinahChatState.setBusyRemoved(id, true);
       delete sessions[id]; window.dinahStateOrder.forget(id);
       // Its cards go with it, those about it and the recovery cards for it as their original chat.
       notices.list(function (e) { return (e.target && e.target.chat === id) || (e.data && e.data.lead === id); }).forEach(function (e) { notices.remove(e.id); });
@@ -215,12 +216,13 @@
        workspace, whichever the list shows (dinahChatState.busyCount). PUDL
        draws data-win-count on the window's tab as a neutral badge and reads
        "{n} busy" from the label; none busy removes the count, so the tab
-       shows nothing at all. It is written when the engine's states change
-       and when the window opens, and only when its value differs. */
+       shows nothing at all. The count uses both aggregate updates and the
+       accepted session information used by the list. Only a changed value
+       writes the badge. */
     function drawBusyCount() {
       var win = window.dinahHelpers.windowOf('chat-browser');
       if (!win) return;
-      var n = window.dinahChatState.busyCount(), put = window.dinahHelpers.setAttr;
+      var n = window.dinahChatState.busyCount(sessions), put = window.dinahHelpers.setAttr;
       put(win, 'data-win-count-label', 'busy');
       put(win, 'data-win-count', n > 0 ? n : null);
     }
@@ -275,6 +277,7 @@
       },
       restore: function (row) {
         ++sessionListGeneration;
+        window.dinahChatState.setBusyRemoved(row.sessionId, false);
         var info = { sessionId: row.sessionId, title: row.title, cwd: row.workspace, provider: row.provider, updatedAt: row.lastActivity, open: false, working: false, chatState: row.chatState || { life: 'closed' } };
         var session = S(row.sessionId); applyInfo(session, info, true);
         var at = listed.findIndex(function (entry) { return entry.sessionId === row.sessionId; });
@@ -297,6 +300,7 @@
     };
 
     function drawSessions() {
+      drawBusyCount();
       announceChats();
       var chats = $('sessions'), workspaceChats = $('workspace-chats');
       window.dinahRender.enqueue(chats, chats, function () {

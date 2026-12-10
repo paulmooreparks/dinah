@@ -171,5 +171,117 @@ const path = require('node:path');
     const writes = await p.evaluate(() => __countWrites);
     ok('each write changed the value', writes.every((v, i) => i === 0 || v !== writes[i - 1]), JSON.stringify(writes));
     await t.shot('chats-busy-count');
+    // The host publishes fresh per-session information before the coalesced
+    // global snapshot. Both surfaces must use the current session projection.
+    await p.evaluate(() => dinahWorkbench.open('chat-browser'));
+    await p.mouse.move(1, 1);
+    await settle();
+    const ids = ['turn', 'task', 'asks', 'far-turn'];
+    await step(Object.fromEntries(ids.map(id => [id, exec('working')])), '4');
+    await p.waitForFunction(() => document.querySelectorAll('#sessions [data-section="chats-Working"] [data-session-row]').length === 4);
+    const observe = async name => {
+      const state = await read(), tab = await drawn();
+      const working = Object.entries(state.groupOf).filter(([, group]) => group === 'chats-Working').map(([id]) => id).sort();
+      const result = { name, count: state.count, badge: tab.badge && !tab.badge.hidden ? tab.badge.text : null, working, groups: state.groupOf };
+      console.log('OBSERVATION', JSON.stringify(result));
+      await t.shot(name);
+      return result;
+    };
+    let observed = await observe('all-four-working');
+    ok('four working chats are shown and counted', observed.badge === '4' && observed.working.length === 4);
+    const sessionState = async (id, version, state, group, more = {}, extra = {}) => {
+      await p.evaluate(({ id, version, state, more, extra }) => {
+        __emit('agent:session', { sessionId: id, stateGen: 'session-observation-' + id, stateEpoch: '1', stateVer: version,
+          open: true, working: state === 'working', chatState: { life: 'open', window: true, exec: { state, why: state, ...more } }, ...extra });
+      }, { id, version, state, more, extra });
+      await p.waitForFunction(({ id, group }) => { const row = document.querySelector('#sessions [data-session-row="' + id + '"]'); return group ? row && row.closest('[data-section]').dataset.section === 'chats-' + group : !row; }, { id, group });
+      await settle();
+    };
+    await sessionState('turn', 1, 'idle', 'Chats');
+    observed = await observe('session-end-before-aggregate');
+    ok('a finished session drops the global badge before the delayed aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
+    // A newer aggregate publication number is not a newer session observation.
+    await p.evaluate(() => __busy({turn:{state:'working',why:'working'}}));
+    await settle();
+    observed = await observe('late-global-working');
+    ok('a delayed aggregate cannot resurrect the finished session', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
+    await step({turn:exec('idle')}, '3');
+    observed = await observe('aggregate-caught-up');
+    ok('the matching aggregate leaves the count and rows unchanged', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
+    await sessionState('turn', 2, 'working', 'Working');
+    observed = await observe('session-start-before-aggregate');
+    ok('a newly working session counts before aggregate publication', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
+    await step({turn:exec('working')}, '4');
+    await sessionState('turn', 3, 'waiting', 'Needs You', { tasks: 1 });
+    observed = await observe('waiting-with-background');
+    ok('waiting with a background task remains globally busy outside Working', observed.badge === '4' && observed.working.length === 3 && observed.groups.turn === 'chats-Needs You', JSON.stringify(observed));
+    await sessionState('turn', 4, 'waiting', 'Needs You');
+    observed = await observe('waiting-without-background');
+    ok('waiting without running work drops the count independently of aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
+    await p.locator('#chat-filter').fill('far-turn');
+    await p.mouse.move(1, 1);
+    await settle();
+    observed = await observe('filtered-working');
+    ok('search filters rows but leaves the global count', observed.badge === '3' && observed.working.length === 1 && observed.working[0] === 'far-turn', JSON.stringify(observed));
+    await p.locator('#chat-filter').fill('');
+    await p.mouse.move(1, 1);
+    await settle();
+    await sessionState('wake', 1, 'working', 'Working', {}, { cwd: 'C:/Alpha', title: 'Wake fixture', provider: 'codex' });
+    observed = await observe('wake-before-aggregate');
+    ok('a newly opened local chat counts before its first aggregate entry', observed.badge === '4' && observed.working.includes('wake'), JSON.stringify(observed));
+    await step({wake:exec('working')}, '4');
+    observed = await observe('wake-deduplicated');
+    ok('a matching aggregate entry does not count the new chat twice', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
+    await sessionState('wake', 2, 'idle', null, {}, {open: false, chatState: {life:'closed'}});
+    observed = await observe('closed-before-aggregate');
+    ok('an explicit close removes the chat from busy count immediately', observed.badge === '3' && !observed.working.includes('wake'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'session-observation-wake',stateEpoch:'1',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await settle();
+    observed = await observe('stale-session-after-close');
+    ok('a rejected older session observation cannot resurrect busy state', observed.badge === '3' && !observed.working.includes('wake'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('chat:removed', {sessionId:'wake'}));
+    await settle();
+    observed = await observe('removed-before-aggregate');
+    ok('deleting the closed chat cannot resurrect its stale aggregate busy entry', observed.badge === '3' && !Object.hasOwn(observed.groups,'wake'), JSON.stringify(observed));
+    await p.evaluate(() => __busy({wake:{state:'working',why:'working'}}));
+    await settle();
+    observed = await observe('removed-stale-aggregate');
+    ok('a delayed aggregate containing a removed chat remains suppressed', observed.badge === '3', JSON.stringify(observed));
+    await p.evaluate(() => { delete __execs.wake; __busy({}); });
+    await settle();
+    observed = await observe('removed-aggregate-caught-up');
+    ok('aggregate omission of removed chat retains the correct count', observed.badge === '3', JSON.stringify(observed));
+    await p.evaluate(() => __busy({unloaded:{state:'working',why:'working'}}));
+    await settle();
+    observed = await observe('aggregate-only-local');
+    ok('an aggregate-only local busy chat counts before its directory row is loaded', observed.badge === '4' && !Object.hasOwn(observed.groups,'unloaded'), JSON.stringify(observed));
+    await p.evaluate(() => { delete __execs.unloaded; __busy({}); });
+    await settle();
+    await sessionState('task', 1, 'background', 'Working', { subagents: 1 });
+    observed = await observe('session-background-after-turn');
+    ok('background work remains in Working and in the global count without a turn', observed.badge === '3' && observed.working.includes('task'), JSON.stringify(observed));
+    await sessionState('task', 2, 'idle', 'Chats');
+    observed = await observe('background-finished-before-aggregate');
+    ok('the last background task finishing drops its busy count immediately', observed.badge === '2' && !observed.working.includes('task'), JSON.stringify(observed));
+    await sessionState('far-turn', 1, 'idle', 'Chats', {}, {open: false, chatState: {life:'retired'}});
+    observed = await observe('retired-before-aggregate');
+    ok('an explicit retired state is not counted even when the aggregate is old', observed.badge === '1' && !observed.working.includes('far-turn'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'far-turn',stateGen:'replacement-far-turn',stateEpoch:'2',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="far-turn"]').closest('[data-section]').dataset.section === 'chats-Working');
+    await settle();
+    observed = await observe('replacement-epoch-working');
+    ok('a replacement session epoch counts its current work', observed.badge === '2' && observed.working.includes('far-turn'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'far-turn',stateGen:'session-observation-far-turn',stateEpoch:'1',stateVer:2,open:false,working:false,chatState:{life:'retired'}}));
+    await settle();
+    observed = await observe('replacement-rejects-old-epoch');
+    ok('a late old session epoch cannot retire the new owner', observed.badge === '2' && observed.working.includes('far-turn'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'task',stateGen:'session-observation-task',stateEpoch:'1',stateVer:3,open:true,working:false}));
+    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="task"]').closest('[data-section]').dataset.section === 'chats-Working');
+    await settle();
+    observed = await observe('session-without-projection');
+    ok('a session with no explicit projection uses the same aggregate fallback as its row', observed.badge === '3' && observed.working.includes('task'), JSON.stringify(observed));
+
+
+
   } finally { await t.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

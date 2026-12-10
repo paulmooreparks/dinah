@@ -27,7 +27,7 @@
     if (helpers) parts.push(helpers + (helpers === 1 ? ' subagent' : ' subagents'));
     return parts.join(', ');
   }
-  var chats = new Map(), buses = new Map(), groups = new Map();
+  var chats = new Map(), buses = new Map(), groups = new Map(), removedBusy = new Set();
   function read(value) {
     value = value || {};
     // Session snapshots already carry the host's projection for their prompt
@@ -48,10 +48,30 @@
     var exec = entry && entry.life === 'open' && entry.exec;
     return !!exec && (exec.state === 'working' || exec.state === 'background' || exec.tasks > 0 || exec.subagents > 0);
   }
-  function busyCount() {
+  function busyCount(sessions) {
     var n = 0;
-    chats.forEach(function (entry) { if (isBusy(entry)) n++; });
+    sessions = sessions || {};
+    // The global projection supplies chats the directory has not loaded.
+    // For a chat with an accepted session record, use the same observation
+    // as its row. The aggregate can arrive after that session's turn ended.
+    chats.forEach(function (entry, id) {
+      if (removedBusy.has(id)) return;
+      var info = sessions[id] && sessions[id].info;
+      if (isBusy(info ? read(info) : entry)) n++;
+    });
+    // A new local session can start before its first global publication.
+    // Count its explicit host state once; never infer work from local flags.
+    Object.keys(sessions).forEach(function (id) {
+      var info = sessions[id].info;
+      if (!removedBusy.has(id) && !chats.has(id) && info && info.open && isBusy(info.chatState)) n++;
+    });
     return n;
+  }
+  // Removal can be dispatched before an earlier queued agent:chatstate.
+  // Suppress the removed ID until a complete aggregate omits it or the
+  // person restores it. A stale busy entry must not reappear on the badge.
+  function setBusyRemoved(id, removed) {
+    if (removed) removedBusy.add(id); else removedBusy.delete(id);
   }
   /* apply takes a snapshot and says whether it was accepted. It also
      works out which chats' states the snapshot changed, as a Set of
@@ -71,6 +91,7 @@
       if (entry.bus) buses.set(entry.bus, entry);
     });
     before.forEach(function (_, id) { if (!chats.has(id)) changed.add(id); });
+    removedBusy.forEach(function (id) { if (!chats.has(id)) removedBusy.delete(id); });
     var groupsChanged = false;
     (snapshot.groups || []).forEach(function (entry) {
       groups.set(entry.name, entry.counts);
@@ -159,5 +180,5 @@
     }
     return el;
   }
-  window.dinahChatState = { describe: describe, badge: badge, read: read, counts: counts, busyCount: busyCount, apply: apply, connect: connect };
+  window.dinahChatState = { describe: describe, badge: badge, read: read, counts: counts, busyCount: busyCount, setBusyRemoved: setBusyRemoved, apply: apply, connect: connect };
 })();

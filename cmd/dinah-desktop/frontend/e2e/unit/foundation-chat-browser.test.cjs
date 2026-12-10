@@ -201,6 +201,7 @@ function fixture(initialChats) {
       message: e => String(e)
     },
     dinahChatState: {
+      setBusyRemoved() {},
       read: info => ({ exec: { state: 'idle' }, life: info.open ? 'open' : 'closed', window: false, elsewhere: false }),
       describe: () => ({ label: 'Idle' }),
       badge: () => { const b = makeElement('span'); b.classList.add('session-badge'); return b; },
