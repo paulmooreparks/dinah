@@ -90,10 +90,23 @@ const { launch } = require('./lib/page');
     // Raising the covered window draws it, at once, and it takes the keyboard.
     await place({ [under]: SMALL });
     ok('covered again', await covered(under));
-    await place({ [over]: SMALL, [under]: BIG });
+    const prompt = k => p.locator('[data-win="' + k + '"] [data-view-id="prompt"]');
+    // Give each chat its own retained focus target and draft before covering it.
     await p.evaluate(k => pudlWindows.raise(k), under);
-    ok('a raised window is drawn in the same task, and the one it now covers is not', await p.evaluate(([u, o]) => !document.querySelector('[data-win="' + u + '"]').hasAttribute('data-dinah-covered') && document.querySelector('[data-win="' + o + '"]').hasAttribute('data-dinah-covered'), [under, over]));
-    ok('the raised window holds the keyboard focus', await p.evaluate(k => document.querySelector('[data-win="' + k + '"]').contains(document.activeElement), under));
+    await prompt(under).click();
+    await p.keyboard.type('Lower draft');
+    await p.evaluate(k => pudlWindows.raise(k), over);
+    await prompt(over).click();
+    await p.keyboard.type('Upper draft');
+    ok('the lower prompt is covered before raising it', await covered(under) && await drawn(under) === 'hidden');
+    await p.evaluate(k => pudlWindows.raise(k), under);
+    ok('the covered window becomes visible immediately on raising', !await covered(under) && await drawn(under) === 'visible');
+    ok('the raised chat restores its prompt focus before any click', await prompt(under).evaluate(el => el === document.activeElement));
+    await p.keyboard.press('End');
+    await p.keyboard.type(' raised');
+    ok('keyboard input goes only to the raised chat', await prompt(under).inputValue() === 'Lower draft raised' && await prompt(over).inputValue() === 'Upper draft');
+    await place({ [over]: SMALL, [under]: BIG });
+    ok('the upper window stays drawn and the smaller body beneath it is covered', !await covered(under) && await covered(over));
 
     // Text streamed into a covered chat is there, at the end, when the chat is raised.
     await p.evaluate(() => { for (let i = 0; i < 40; i++) __emit('agent:update', { sessionId: 'codex:over', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'Streamed while covered ' + i + '.\n\n' } } }); });
@@ -107,6 +120,14 @@ const { launch } = require('./lib/page');
     // Minimising the window in front draws the one beneath.
     await place({ [under]: SMALL, [over]: BIG });
     ok('the smaller is covered again', await covered(under));
+    await prompt(over).click();
+    await p.keyboard.press('End');
+    const beforePassive = await prompt(under).inputValue();
+    await place({ [under]: '0.26,0.1,0.4,0.6' });
+    ok('passive uncover makes the lower body visible without taking focus', !await covered(under) && await drawn(under) === 'visible' && await prompt(over).evaluate(el => el === document.activeElement));
+    await p.keyboard.type(' passive');
+    ok('passive uncover keeps actual keyboard input with the upper chat', await prompt(over).inputValue() === 'Upper draft passive' && await prompt(under).inputValue() === beforePassive);
+    await place({ [under]: SMALL });
     await p.evaluate(k => pudlWindows.minimize(k), over);
     await frames();
     ok('minimising the window in front draws the one beneath', !await covered(under));

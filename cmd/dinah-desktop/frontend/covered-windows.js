@@ -1,4 +1,4 @@
-/* A window whose content nobody can see is not drawn.
+/* A wholly covered window body keeps its layout with visibility hidden.
 
    Every open window used to be laid out and painted in full on every frame
    in which anything on the page changed, however many windows lay on top of
@@ -8,12 +8,12 @@
    (measured 17 November 2026, docs/design/scaling.md).
 
    This file marks each window whose content area is completely covered by
-   the windows above it with data-dinah-covered, and the stylesheet gives
-   such a window's content content-visibility: hidden (app.css), which the
-   browser documents as skipping the content's rendering while keeping its
-   state, such as its scroll positions:
-   https://developer.mozilla.org/en-US/docs/Web/CSS/content-visibility
-   The window's frame and title bar are always drawn.
+   the windows above it with data-dinah-covered. On screen, app.css gives its
+   body visibility: hidden. The body retains its layout and mounted content,
+   including scroll positions. Its inherited visibility suppresses painting
+   and focus unless a descendant explicitly sets visibility: visible. Those
+   descendants remain behind the covering window. The frame and title bar
+   remain drawn. Printing does not use this rule.
 
    The rule is exact, never a guess, since a wrong answer would show an empty
    window:
@@ -25,7 +25,7 @@
    - A window counts as covering only while it is plainly drawn: shown, fully
      opaque, and not transformed, filtered, clipped or blended.
    - A window sized by its content neither covers nor is covered, since its
-     size would then depend on content that is not laid out.
+     geometry may change with its content.
    - Only the windows that are children of the window layer take part,
      since those are the ones whose stacking order can be compared.
 
@@ -36,8 +36,8 @@
    by a drag, by a key or by anything else is accounted for before the next
    frame is drawn. The window layer also announces each committed change
    (pudl:windows-change) before it moves focus into the window it raised, and
-   the marks are worked out at once then, because the content of a covered
-   window cannot take focus. */
+   the marks are worked out at once then, so the raised window can restore
+   focus to its newly visible content. */
 (function () {
   'use strict';
   var MARK = 'data-dinah-covered';
