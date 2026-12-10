@@ -74,6 +74,9 @@ func TestStandingInstructionsLayerEveryChatTeamsAndRole(t *testing.T) {
 	if err := a.SetInstructionsForEveryChat("  Answer in British English.  "); err != nil {
 		t.Fatal(err)
 	}
+	if err := a.SetInstructionsForEveryTeamLead("  Brief each chat before assigning work.  "); err != nil {
+		t.Fatal(err)
+	}
 	var director, lead, member string
 	err := a.busHost().With(func(b *bus.Bus) error {
 		for _, c := range []struct {
@@ -111,21 +114,69 @@ func TestStandingInstructionsLayerEveryChatTeamsAndRole(t *testing.T) {
 		}
 		return true
 	}
+	const leadHeading = "[Instructions from the person for every team lead]\nBrief each chat before assigning work."
 	if got := a.standingInstructions(member); !order(got, "[Instructions from the person for every chat]\nAnswer in British English.",
 		"[Instructions for your team]\nPost results in the team group.", "[Instructions for your team]\nAsk the lead before changing a shared file.",
-		"[Your role in your team]\nReview every change to the parser.") {
-		t.Errorf("the chat's layers are out of order or missing:\n%s", got)
+		"[Your role in your team]\nReview every change to the parser.") || strings.Contains(got, "[Instructions from the person for every team lead]") || strings.Contains(got, "Brief each chat before assigning work.") {
+		t.Errorf("the non-lead chat's layers are out of order or included team-lead instructions:\n%s", got)
 	}
-	if got := a.standingInstructions(lead); !order(got, "Post results in the team group.", "Ask the lead before changing a shared file.", "Lead the parser work.") {
-		t.Errorf("the lead lost its own team's or its role's layer:\n%s", got)
+	if got := a.standingInstructions(lead); !order(got, "[Instructions from the person for every chat]\nAnswer in British English.",
+		leadHeading,
+		"[Instructions for your team]\nPost results in the team group.", "[Instructions for your team]\nAsk the lead before changing a shared file.",
+		"[Your role in your team]\nLead the parser work.") {
+		t.Errorf("the lead lost its team-lead, team, or role layer:\n%s", got)
 	}
-	if got := a.standingInstructions(director); strings.Contains(got, "Ask the lead before") || !strings.Contains(got, "Post results in the team group.") {
-		t.Errorf("the director got a lower team's instructions or lost its own:\n%s", got)
+	if got := a.standingInstructions(director); !order(got, "[Instructions from the person for every chat]\nAnswer in British English.",
+		leadHeading,
+		"[Instructions for your team]\nPost results in the team group.") || strings.Contains(got, "Ask the lead before") {
+		t.Errorf("the director got a lower team's instructions or lost its team-lead layer:\n%s", got)
 	}
 	if err := a.SetInstructionsForEveryChat(strings.Repeat("x", 8001)); err == nil {
 		t.Error("instructions over 8,000 characters were taken")
 	}
+	if err := a.SetInstructionsForEveryTeamLead(strings.Repeat("x", 8001)); err == nil {
+		t.Error("team-lead instructions over 8,000 characters were taken")
+	}
 	if err := a.SetTeamInstructions("not-a-known-chat", "Anything."); err == nil {
 		t.Error("instructions were set for a lead the bus does not know")
+	}
+
+	const memberChat = "codex:member"
+	if err := a.updateSettings(func(s *Settings) error {
+		if s.BusSessions == nil {
+			s.BusSessions = map[string]string{}
+		}
+		s.BusSessions[memberChat] = member
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	gotRole, err := a.RoleInstructions(memberChat)
+	if err != nil || gotRole != "Review every change to the parser." {
+		t.Fatalf("RoleInstructions = %q, %v", gotRole, err)
+	}
+	if err := a.SetRoleInstructions(memberChat, "  Review parser and lexer changes.  "); err != nil {
+		t.Fatal(err)
+	}
+	if gotRole, err := a.RoleInstructions(memberChat); err != nil || gotRole != "Review parser and lexer changes." {
+		t.Fatalf("updated RoleInstructions = %q, %v", gotRole, err)
+	}
+	if got := a.standingInstructions(member); !strings.Contains(got, "[Your role in your team]\nReview parser and lexer changes.") {
+		t.Errorf("standingInstructions missed updated role instructions:\n%s", got)
+	}
+	if err := a.SetRoleInstructions(memberChat, "   "); err != nil {
+		t.Fatal(err)
+	}
+	if gotRole, err := a.RoleInstructions(memberChat); err != nil || gotRole != "" {
+		t.Fatalf("cleared RoleInstructions = %q, %v", gotRole, err)
+	}
+	if got := a.standingInstructions(member); strings.Contains(got, "[Your role in your team]") {
+		t.Errorf("standingInstructions kept cleared role section:\n%s", got)
+	}
+	if err := a.SetRoleInstructions(memberChat, strings.Repeat("x", 8001)); err == nil {
+		t.Error("role instructions over 8,000 characters were taken")
+	}
+	if err := a.SetRoleInstructions("not-a-known-chat", "Anything."); err == nil {
+		t.Error("role instructions were set for a chat the bus does not know")
 	}
 }

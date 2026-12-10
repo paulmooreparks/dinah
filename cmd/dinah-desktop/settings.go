@@ -46,6 +46,9 @@ type Settings struct {
 	// InstructionsForEveryChat is standing text the person writes for every
 	// chat, given to each when its session starts (standing_instructions.go).
 	InstructionsForEveryChat string `json:"instructionsForEveryChat,omitempty"`
+	// InstructionsForEveryTeamLead is standing text the person writes for
+	// every chat that leads a team, given to each when its session starts.
+	InstructionsForEveryTeamLead string `json:"instructionsForEveryTeamLead,omitempty"`
 	// LegacyPersonName is where earlier releases kept the person's name. The
 	// name now lives in the bus (person_name.go); this is read once, to carry
 	// it over, and cleared so that a save no longer writes it.

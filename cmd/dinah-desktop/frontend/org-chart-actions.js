@@ -27,7 +27,10 @@
     }
     function back() { var p = new URLSearchParams(host.state()); draftKeys.forEach(function (name) { p.delete(name); }); navigate(p, true); }
     function menuRows(value) {
-      var rows = value.chatId ? [{ label: 'Open Chat', run: function () { return host.openChat(value.chatId); } }, '-'] : [];
+      var rows = value.chatId ? [{ label: 'Open Chat', run: function () { return host.openChat(value.chatId); } }] : [];
+      var inTeam = !!(value.chatId && (value.inTeam || root.parentElement && root.parentElement.querySelector('.oc-team [data-org-chat="' + CSS.escape(value.chatId) + '"]')));
+      if (inTeam && window.dinahTeams && window.dinahTeams.editRoleInstructions) rows.push({ label: 'Role Instructions…', run: function () { return window.dinahTeams.editRoleInstructions(value.chatId); } });
+      if (rows.length) rows.push('-');
       return rows.concat((value.actions || []).map(function (a) { return { id: a.kind, label: a.label, run: function () { href(a.href); } }; }), (value.unavailable || []).map(function (a) { return { id: a.kind, label: { assign_team: 'Reports To…', replace_team_lead: 'Make Team Lead…', make_lead: 'Make Lead…', create_team: 'Create Team…', create_group: 'Create Group…', start_chat: 'Start a Chat…', delete_chat: 'Delete Chat…' }[a.kind] || 'Unavailable', disabled: true, reason: a.reason }; }));
     }
     function menu(chatId, mark, detail) {

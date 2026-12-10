@@ -771,17 +771,22 @@
         return refreshSettingsPreferences();
       }).catch(fail);
     });
-    /* Instructions for Every Chat (standing_instructions.go): saved when the
-       box is left, as Your Name is; each chat receives them at its next
-       start. */
-    function setEveryChatInstructions(text) {
-      if (typeof text === 'string' && document.activeElement !== $('set-every-chat-text')) $('set-every-chat-text').value = text;
+    /* Instructions for Every Chat and Every Team Lead (standing_instructions.go):
+       saved when the box is left, as Your Name is; each chat receives them at
+       its next start. */
+    function bindStandingInstructions(id, setMethod) {
+      function apply(text) {
+        if (typeof text === 'string' && document.activeElement !== $(id)) $(id).value = text;
+      }
+      $(id).addEventListener('change', function () {
+        var value = this.value.trim();
+        if (!app()[setMethod]) return;
+        Promise.resolve().then(function () { return app()[setMethod](value); }).then(refreshSettingsPreferences).catch(fail);
+      });
+      return apply;
     }
-    $('set-every-chat-text').addEventListener('change', function () {
-      var value = this.value.trim();
-      if (!app().SetInstructionsForEveryChat) return;
-      Promise.resolve().then(function () { return app().SetInstructionsForEveryChat(value); }).then(refreshSettingsPreferences).catch(fail);
-    });
+    var setEveryChatInstructions = bindStandingInstructions('set-every-chat-text', 'SetInstructionsForEveryChat');
+    var setEveryTeamLeadInstructions = bindStandingInstructions('set-every-team-lead-text', 'SetInstructionsForEveryTeamLead');
     $('set-send-key').addEventListener('change', function () {
       var select = this, before = window.dinahComposer.sendKey(), value = select.value;
       if (!app().SetPromptSendKey) return;
@@ -855,6 +860,7 @@
         setBackgroundChatLimitControl(state.backgroundChatLimit);
         setPersonName(state.personName, state.accountName, state.busHandle);
         setEveryChatInstructions(state.instructionsForEveryChat);
+        setEveryTeamLeadInstructions(state.instructionsForEveryTeamLead);
         window.dinahProviderSettings.apply(state);
         if (state.fileLimits) setFileLimits(state.fileLimits);
         if (state.optionSubstitutions) setOptionSubstitutions(state.optionSubstitutions);
@@ -872,7 +878,7 @@
     on('settings:changed', function () { refreshSettingsPreferences().then(readAllProviderPreferences).catch(fail); });
     window.dinahHost.onResync(function () { return refreshSettingsPreferences().then(readAllProviderPreferences); });
 
-    return { declaredProviders, readProviderPreferences, thinkingState: () => ({ checked: shownThinking, busy: thinkingSaving }), drawDefaults, openSettings, setWindowModeControl, drawWindowKindModes, setFileLimits, setOptionSubstitutions, scanProviders, drawPrefs, setThinking, saveThinking, setNotifyNeeded, reportFocus, setSendKey, sendKeyName, setPersonName, setEveryChatInstructions, setDocumentViews, settingsStatus, setBackgroundChatLimitControl };
+    return { declaredProviders, readProviderPreferences, thinkingState: () => ({ checked: shownThinking, busy: thinkingSaving }), drawDefaults, openSettings, setWindowModeControl, drawWindowKindModes, setFileLimits, setOptionSubstitutions, scanProviders, drawPrefs, setThinking, saveThinking, setNotifyNeeded, reportFocus, setSendKey, sendKeyName, setPersonName, setEveryChatInstructions, setEveryTeamLeadInstructions, setDocumentViews, settingsStatus, setBackgroundChatLimitControl };
   }
 
   window.dinahSettings = { create };

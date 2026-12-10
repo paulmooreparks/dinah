@@ -57,19 +57,25 @@ func (a *App) personLayers(busID string) []standingLayer {
 	}
 	a.mu.Lock()
 	everyChat := a.settings.InstructionsForEveryChat
+	everyTeamLead := a.settings.InstructionsForEveryTeamLead
 	a.mu.Unlock()
 	add("Instructions from the person for every chat", everyChat)
 	if busID == "" {
 		return out
 	}
+	var isLead bool
 	var remit string
 	var teams []string
 	_, _ = a.busHost().IfOpen(func(b *bus.Bus) error {
 		ctx := context.Background()
+		isLead, _ = b.IsLead(ctx, busID)
 		remit, _ = b.Remit(ctx, busID)
 		teams = teamInstructionsChain(ctx, b, busID)
 		return nil
 	})
+	if isLead {
+		add("Instructions from the person for every team lead", everyTeamLead)
+	}
 	for _, text := range teams {
 		add("Instructions for your team", text)
 	}
@@ -110,12 +116,26 @@ func teamInstructionsChain(ctx context.Context, b *bus.Bus, chat string) []strin
 // SetInstructionsForEveryChat sets the person's standing text for every
 // chat, which each chat receives when its session next starts.
 func (a *App) SetInstructionsForEveryChat(text string) error {
+	return a.setStandingSetting("instructions for every chat", text, func(s *Settings, v string) {
+		s.InstructionsForEveryChat = v
+	})
+}
+
+// SetInstructionsForEveryTeamLead sets the person's standing text for every
+// chat that leads a team, which each lead receives when its session next starts.
+func (a *App) SetInstructionsForEveryTeamLead(text string) error {
+	return a.setStandingSetting("instructions for every team lead", text, func(s *Settings, v string) {
+		s.InstructionsForEveryTeamLead = v
+	})
+}
+
+func (a *App) setStandingSetting(label, text string, assign func(*Settings, string)) error {
 	text = strings.TrimSpace(text)
 	if len([]rune(text)) > standingLayerLimit {
-		return errors.New("instructions for every chat can be at most 8,000 characters")
+		return errors.New(label + " can be at most 8,000 characters")
 	}
 	if err := a.updateSettings(func(s *Settings) error {
-		s.InstructionsForEveryChat = text
+		assign(s, text)
 		return nil
 	}); err != nil {
 		return err
@@ -148,6 +168,41 @@ func (a *App) SetTeamInstructions(leadChat, text string) error {
 		return errors.New("the lead must be a chat that " + product.Name + " knows on the bus")
 	}
 	return a.busHost().With(func(b *bus.Bus) error { return b.SetTeamInstructions(context.Background(), lead, text) })
+}
+
+// RoleInstructions are the role instructions for chat, or "".
+func (a *App) RoleInstructions(chat string) (string, error) {
+	busID := a.knownBusID(chat)
+	if busID == "" {
+		return "", errors.New("the chat must be a chat that " + product.Name + " knows on the bus")
+	}
+	var text string
+	err := a.busHost().With(func(b *bus.Bus) error {
+		var err error
+		text, err = b.Remit(context.Background(), busID)
+		return err
+	})
+	return text, err
+}
+
+// SetRoleInstructions sets or clears the role instructions for chat; the chat
+// receives the change when its session next starts.
+func (a *App) SetRoleInstructions(chat, text string) error {
+	busID := a.knownBusID(chat)
+	if busID == "" {
+		return errors.New("the chat must be a chat that " + product.Name + " knows on the bus")
+	}
+	text = strings.TrimSpace(text)
+	if len([]rune(text)) > standingLayerLimit {
+		return errors.New("role instructions can be at most 8,000 characters")
+	}
+	return a.busHost().With(func(b *bus.Bus) error {
+		ctx := context.Background()
+		if text == "" {
+			return b.ClearRoleRemit(ctx, busID)
+		}
+		return b.SetRoleRemit(ctx, busID, busID, text)
+	})
 }
 
 func limitLayer(text string) string {

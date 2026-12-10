@@ -45,6 +45,8 @@ const { launch } = require('./lib/page');
       SetTeamBudget: async (id, rows) => { __teamCalls.push(['budget', id, rows]); return __team.budget; },
       TeamInstructions: async id => { __teamCalls.push(['instructions-read', id]); return window.__teamInstructions || ''; },
       SetTeamInstructions: async (id, text) => { __teamCalls.push(['instructions', id, text]); window.__teamInstructions = text; },
+      RoleInstructions: async id => { __teamCalls.push(['role-instructions-read', id]); return (window.__roleInstructions || {})[id] || ''; },
+      SetRoleInstructions: async (id, text) => { __teamCalls.push(['role-instructions', id, text]); window.__roleInstructions = Object.assign(window.__roleInstructions || {}, { [id]: text }); },
       Send: async () => { __teamCalls.push(['send']); }, Queue: async () => { __teamCalls.push(['queue']); }, Steer: async () => { __teamCalls.push(['steer']); },
       Cancel: async id => { __teamCalls.push(['stop', id]); }, CloseSession: async id => { __teamCalls.push(['close-session', id]); },
       BusOverview: async () => ({ inbox: [], unread: 0, rooms: [__teamRoom], workspaces: [{ name: 'Fixture', label: 'Fixture', chats }], links: [], defaultHops: 10, defaultMax: 3, noHopLimit: -1 }),
@@ -165,6 +167,23 @@ const { launch } = require('./lib/page');
     await instructions.waitFor({ state: 'detached' });
     ok('Cancel saves nothing', await p.evaluate(() => __teamCalls.filter(c => c[0] === 'instructions').length === 1));
 
+    // Role Instructions sits on the chat's team bar and opens the same dialog
+    // for that chat's role description (docs/design/layered-instructions.md).
+    await p.evaluate(() => { window.__roleInstructions = { lead: 'Lead the build work.' }; });
+    const roleButton = lead.locator('.chat-team-toolbar').getByRole('button', { name: 'Role Instructions…', exact: true });
+    await roleButton.click();
+    const roleDialog = p.locator('.team-instructions-dialog');
+    await roleDialog.waitFor();
+    const roleBox = roleDialog.getByRole('textbox', { name: 'Role Instructions', exact: true });
+    const roleSave = roleDialog.getByRole('button', { name: 'Save', exact: true });
+    ok('the role instructions dialog shows the saved role and its help line', await p.getByRole('dialog', { name: 'Role Instructions', exact: true }).count() === 1 && await roleBox.inputValue() === 'Lead the build work.' && await roleDialog.getByText('This chat uses a change from its next start.', { exact: true }).count() === 1);
+    ok('role Save is off until the text changes', await roleSave.isDisabled());
+    await roleBox.fill('Lead the build work. Review shared changes.  ');
+    ok('role Save turns on when the text changes', await roleSave.isEnabled());
+    await roleSave.click();
+    await roleDialog.waitFor({ state: 'detached' });
+    ok('the chat\'s role instructions are saved trimmed', await p.evaluate(() => { const c = __teamCalls.filter(c => c[0] === 'role-instructions').at(-1); return c && c[1] === 'lead' && c[2] === 'Lead the build work. Review shared changes.'; }));
+
     await report.click();
     await panel.locator('.team-budget').scrollIntoViewIfNeeded();
     await t.shot('teams-allowances');
@@ -228,7 +247,7 @@ const { launch } = require('./lib/page');
     ok('a reopened member view still has its note, its Open Team and its message box', await member.locator('.composer-row').isVisible() && await member.locator('.chat-team > .team-member-note').isVisible() && await member.locator('.chat-team-toolbar').getByRole('button', { name: 'Open Team', exact: true }).isVisible());
     await p.evaluate(() => { __memberLead = false; __emit('agent:session', { sessionId: 'builder', stateGen: 'chat-g', stateVer: 1, lead: null, provider: 'codex', cwd: 'C:/Fixture', open: true }); });
     await member.locator('.team-member-note').waitFor({ state: 'hidden' });
-    ok('making a member ordinary removes the note about its lead', await member.locator('.team-member-note').isHidden());
+    ok('making a member ordinary removes the note about its lead and its Role Instructions button', await member.locator('.team-member-note').isHidden() && await member.locator('.chat-team-toolbar').getByRole('button', { name: 'Role Instructions…', exact: true }).isHidden());
     await p.setViewportSize({ width: 520, height: 900 });
     await p.evaluate(key => pudlWindows.raise(key), leadKey);
     await t.shot('teams-narrow');

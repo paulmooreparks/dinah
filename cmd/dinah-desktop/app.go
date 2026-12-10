@@ -551,6 +551,8 @@ type State struct {
 	PromptSendKey string `json:"promptSendKey"`
 	// InstructionsForEveryChat is the person's standing text for every chat.
 	InstructionsForEveryChat string `json:"instructionsForEveryChat"`
+	// InstructionsForEveryTeamLead is the person's standing text for every team lead.
+	InstructionsForEveryTeamLead string `json:"instructionsForEveryTeamLead"`
 	BackgroundChatLimit      int    `json:"backgroundChatLimit"`
 	// PersonName is the name the person chose, AccountName the operating
 	// system's name for the account, used when none was chosen, and
@@ -640,7 +642,7 @@ func (a *App) stateSnapshot(account string) State {
 	defer a.mu.Unlock()
 	s := State{Foundation: a.foundation != nil, Workspace: a.settings.Workspace, Recent: append([]string{}, a.settings.Recent...), Approvals: a.settings.Approvals,
 		WorkspaceID: a.settings.WorkspaceID, WorkspaceRecords: workspaces.Copy(a.settings.WorkspaceRecords),
-		NewWindowMode: a.settings.NewWindowMode, WindowModes: effectiveWindowModes(a.settings), WindowModesShipped: effectiveWindowModes(Settings{}), NotifyWhenNeeded: !a.settings.HostNotificationsOff, PromptSendKey: promptSendKey(a.settings), InstructionsForEveryChat: a.settings.InstructionsForEveryChat, BackgroundChatLimit: backgroundChatLimit(a.settings),
+		NewWindowMode: a.settings.NewWindowMode, WindowModes: effectiveWindowModes(a.settings), WindowModesShipped: effectiveWindowModes(Settings{}), NotifyWhenNeeded: !a.settings.HostNotificationsOff, PromptSendKey: promptSendKey(a.settings), InstructionsForEveryChat: a.settings.InstructionsForEveryChat, InstructionsForEveryTeamLead: a.settings.InstructionsForEveryTeamLead, BackgroundChatLimit: backgroundChatLimit(a.settings),
 		AccountName: account, BusHandle: bus.Human,
 		DocumentViews: documentViews(a.settings), OllamaApprovals: ollamaApprovals(a.settings), OllamaFileScope: ollamaFileScope(a.settings), OllamaFileFolders: ollamaFileFolders(a.settings), OllamaRoundLimit: ollamaRoundLimit(a.settings), OllamaContextCap: ollamaContextCap(a.settings), CodexApprovals: codexApprovals(a.settings), CodexArchiveClosed: a.settings.CodexArchiveClosed,
 		FileLimits: fileLimitViews(a.settings), OptionSubstitutions: optionSubstitutionViews(a.settings),

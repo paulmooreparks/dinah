@@ -21,9 +21,9 @@ I measured the standing block in the Dinah Team Lead chat's own transcript for 9
 
 The communication rules are also sent twice today. They are part of the dinah-bus MCP server's instructions (`internal/mcpserver/server.go`, `windowDelivery`), which the agent may place in its system prompt, and they are repeated in every turn's applet context (`cmd/dinah-desktop/applet_mcp.go`, `appletPromptContext`).
 
-## The Three Layers
+## The Layers
 
-A chat's standing instructions are made of three layers, given to its agent in a fixed order with Dinah's own standing text first (Table 2). The two new layers are plain text the person writes. The role layer already exists as the role description a lead gives a chat when it starts it, which the bus keeps as the chat's remit, and this design delivers it by the same route instead of only as the lead's first message.
+A chat's standing instructions are made of Dinah's own standing text followed by the person's layers in a fixed order (Table 2). The layers for every chat, every team lead, and a team are plain text the person writes. The role layer already exists as the role description a lead gives a chat when it starts it, which the bus keeps as the chat's remit, and this design delivers it by the same route instead of only as the lead's first message.
 
 **Table 2** *The Layers of a Chat's Standing Instructions*
 
@@ -31,12 +31,13 @@ A chat's standing instructions are made of three layers, given to its agent in a
 | --- | --- | --- | --- |
 | 0 | Dinah's standing text: the applet guidance and the communication rules | Dinah's code | `communication.Window` and the applet guidance, without the per-turn token |
 | 1 | Instructions for every chat | Settings, Chat tab, "Instructions for Every Chat" | The settings file, as `instructionsForEveryChat` |
-| 2 | Instructions for this team | The team group window's toolbar, "Team Instructions", beside Team Allowances | The bus, keyed by the lead's chat, as team allowances are |
-| 3 | The role | The role description given when the chat is started, and editable as today | The bus's `team_members.remit` |
+| 2 | Instructions for every team lead (chats that lead a team only) | Settings, Chat tab, "Instructions for Every Team Lead" | The settings file, as `instructionsForEveryTeamLead` |
+| 3 | Instructions for this team | The team group window's toolbar, "Team Instructions", beside Team Allowances | The bus, keyed by the lead's chat, as team allowances are |
+| 4 | The role | The role description given when the chat is started, or edited from "Role Instructions…" on the chat's team bar, its `Chat › Team` menu, and its Org Chart actions menu | The bus's `team_role_remits` and `team_members.remit` |
 
-*Note.* Each layer is at most 8,000 characters. An empty layer is left out entirely, so a chat outside any team gets layers 0 and 1 only. A chat in a nested team receives layer 2 for every team above it as well as its own, outermost first, as Paul decided (Table 4).
+*Note.* Each layer is at most 8,000 characters. An empty layer is left out entirely, so a chat outside any team gets layers 0 and 1 only. A non-lead chat omits layer 2. A chat in a nested team receives layer 3 for every team above it as well as its own, outermost first, as Paul decided (Table 4).
 
-Each layer is introduced by a short heading line, so the agent can tell them apart and a later layer can narrow an earlier one: "Instructions from the person for every chat", "Instructions for your team", "Your role in your team". Dinah's own text comes first and is not editable; the person's instructions cannot remove it, and where they conflict with it the agent is told that Dinah's rules about the bus and applets still hold.
+Each layer is introduced by a short heading line, so the agent can tell them apart and a later layer can narrow an earlier one: "Instructions from the person for every chat", "Instructions from the person for every team lead", "Instructions for your team", "Your role in your team". Dinah's own text comes first and is not editable; the person's instructions cannot remove it, and where they conflict with it the agent is told that Dinah's rules about the bus and applets still hold.
 
 ## How the Text Reaches Each Agent
 
@@ -78,7 +79,7 @@ For chats in Dinah's window, the dinah-bus MCP server's instructions keep their 
 
 ## Interface
 
-The mockup in `docs/mockups/layered-instructions/` shows both new settings. "Instructions for Every Chat" is a text box on the Chat tab of Settings. "Team Instructions" opens from the team group window's toolbar beside Team Allowances, as a dialog in the same style. Each has one help line saying that a chat uses a change from its next start. The interface uses the names in `names.md` and never says "member".
+The mockup in `docs/mockups/layered-instructions/` shows the initial two settings. "Instructions for Every Chat" and "Instructions for Every Team Lead" are text boxes on the Chat tab of Settings. "Team Instructions" opens from the team group window's toolbar beside Team Allowances, and "Role Instructions…" opens the same dialog from a team chat's top bar, `Chat › Team` menu, and Org Chart actions menu. Each has one help line saying that a chat (or team lead) uses a change from its next start. The interface uses the names in `names.md` and never says "member".
 
 ## Building It
 
@@ -110,3 +111,5 @@ Paul approved the design and the mockup on 9 December 2026 and made three decisi
 | Which team instructions does a chat in a nested team receive? | Those of every team above it as well as its own, outermost first. |
 | How long may each layer be? | At most 8,000 characters. |
 | The team group window's toolbar has a "Members" menu, against `names.md`. | It is renamed "Chats" in this build. The lead's own team bar had the same menu for the same list, so it is renamed too, to keep the two alike. |
+
+On 10 December 2026 (Q69 and Q70), Paul approved adding **Instructions for Every Team Lead** on Settings > Chat directly below **Instructions for Every Chat** (delivered only to chats that lead a team under the heading `Instructions from the person for every team lead`), and adding **Role Instructions…** on the team bar, `Chat › Team` menu, and Org Chart actions menu to edit or clear an individual chat's role instructions in the same dialog as **Team Instructions…**.

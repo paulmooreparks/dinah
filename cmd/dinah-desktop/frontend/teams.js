@@ -221,16 +221,21 @@
     var ownTeamButton = node('button', 'btn btn-sm team-open-own'); ownTeamButton.type = 'button'; ownTeamButton.hidden = true;
     H.toolbarLabel(ownTeamButton, 'open', 'Open Own Team');
     ownTeamButton.addEventListener('click', function () { navigateOwnTeam().catch(host().fail); });
+    var roleInstructionsButton = node('button', 'btn btn-sm team-role-instructions'); roleInstructionsButton.type = 'button'; roleInstructionsButton.hidden = true;
+    roleInstructionsButton.setAttribute('aria-haspopup', 'dialog');
+    H.toolbarLabel(roleInstructionsButton, 'document', 'Role Instructions…');
+    roleInstructionsButton.addEventListener('click', function () { if (id) editRoleInstructions(id).catch(host().fail); });
     function syncOpen() {
       openTeamButton.hidden = !teamGroup();
       ownTeamButton.hidden = !(lead && lead.group && ownGroup() && ownGroup() !== lead.group);
+      roleInstructionsButton.hidden = !teamGroup();
     }
     openTeamButton.addEventListener('click', function () { navigateTeam().catch(host().fail); });
     // The bar is also the chat's top bar. A chat that keeps its Last Read
     // here (o.lastRead) keeps the bar mounted at one height, so the
     // transcript never moves when there comes to be something unread.
     var lastRead = o.lastRead || null;
-    function showSection() { section.hidden = !lastRead && openTeamButton.hidden && ownTeamButton.hidden && toggle.hidden && memberNote.hidden; }
+    function showSection() { section.hidden = !lastRead && openTeamButton.hidden && ownTeamButton.hidden && roleInstructionsButton.hidden && toggle.hidden && memberNote.hidden; }
     /* The bar's controls are a folding PUDL toolbar, as the group's is: Last
        Read first and longest, then Members, then the team's navigation. */
     var bar = node('div', 'toolbar chat-team-toolbar');
@@ -243,7 +248,7 @@
     var readingGroup = toolbarGroup('Reading', 'history', 30), membersGroup = toolbarGroup('Chats', 'account', 20), teamGroupBar = toolbarGroup('Team', 'open', 10);
     if (lastRead) readingGroup.appendChild(lastRead);
     membersGroup.appendChild(membersMenu);
-    teamGroupBar.append(openTeamButton, ownTeamButton);
+    teamGroupBar.append(openTeamButton, ownTeamButton, roleInstructionsButton);
     bar.append(readingGroup, membersGroup, teamGroupBar);
     section.appendChild(bar);
     o.root.querySelector('.chat-output').before(section);
@@ -411,7 +416,8 @@
       commands: function () {
         if (!id) return [];
         var commands = [{ id: 'open-team', label: 'Open Team', hidden: !teamGroup(), run: navigateTeam },
-          { id: 'open-own-team', label: 'Open Own Team', hidden: ownTeamButton.hidden, run: navigateOwnTeam }];
+          { id: 'open-own-team', label: 'Open Own Team', hidden: ownTeamButton.hidden, run: navigateOwnTeam },
+          { id: 'role-instructions', label: 'Role Instructions…', hidden: !teamGroup(), run: function () { return editRoleInstructions(id); } }];
         if (api().SetTeamLead) commands.unshift(
           { id: 'change-team-lead', label: member() ? 'Change Team Lead…' : 'Make a Team Member…', run: function () { return chooseLead(id, lead).then(read); } },
           { id: 'leave-team', label: 'Make an Ordinary Chat', hidden: !member(), run: function () { return Promise.resolve(api().ClearTeamLead(id)).then(function () { return read(true); }); } });
@@ -533,19 +539,19 @@
     });
     return panel;
   }
-  /* Team Instructions (docs/design/layered-instructions.md): standing text
-     for every chat in the team leadChat leads, and in the teams below it,
-     which each chat receives when its session next starts. Save stays off
-     until the text changes, as the allowances dialog's does. */
-  function editInstructions(leadChat) {
-    return Promise.resolve(api().TeamInstructions ? api().TeamInstructions(leadChat) : '').then(function (saved) {
+  /* Team Instructions and Role Instructions (docs/design/layered-instructions.md):
+     standing text for a team or for an individual chat's role, which each chat
+     receives when its session next starts. Save stays off until the text
+     changes, as the allowances dialog's does. */
+  function instructionsDialog(title, helpText, load, saveText) {
+    return Promise.resolve(load()).then(function (saved) {
       saved = saved || '';
       return new Promise(function (resolve) {
         var dlg = node('dialog', 'dialog team-instructions-dialog'), form = node('form');
         var body = node('div', 'dialog-body vstack gap-3');
         var box = node('textarea', 'form-textarea team-instructions-text'); box.id = 'team-instructions-' + (++serial); box.maxLength = 8000; box.rows = 6; box.value = saved;
-        var label = node('label', 'visually-hidden', 'Team Instructions'); label.htmlFor = box.id;
-        var help = node('p', 'form-help', 'Each chat in this team uses a change from its next start.'); help.id = box.id + '-help'; box.setAttribute('aria-describedby', help.id);
+        var label = node('label', 'visually-hidden', title); label.htmlFor = box.id;
+        var help = node('p', 'form-help', helpText); help.id = box.id + '-help'; box.setAttribute('aria-describedby', help.id);
         var error = node('div', 'notice danger'); error.hidden = true;
         body.append(label, box, help, error);
         var actions = node('div', 'dialog-actions'), cancel = node('button', 'btn', 'Cancel'), save = node('button', 'btn btn-primary', 'Save'); cancel.type = 'button'; save.type = 'submit'; save.disabled = true;
@@ -554,17 +560,27 @@
         form.addEventListener('submit', function (e) {
           e.preventDefault(); if (save.disabled) return;
           save.disabled = true;
-          Promise.resolve(api().SetTeamInstructions(leadChat, box.value.trim())).then(function () { dlg.close(); })
+          Promise.resolve(saveText(box.value.trim())).then(function () { dlg.close(); })
             .catch(function (err) { notice(error, 'The Instructions Could Not Be Saved', H.message(err, 'sentence'), 'danger'); save.disabled = false; });
         });
-        var heading = node('h2', 'dialog-title', 'Team Instructions'); heading.id = 'team-dialog-title-' + (++serial); dlg.setAttribute('aria-labelledby', heading.id);
+        var heading = node('h2', 'dialog-title', title); heading.id = 'team-dialog-title-' + (++serial); dlg.setAttribute('aria-labelledby', heading.id);
         dlg.addEventListener('close', function () { dlg.remove(); resolve(); }); actions.append(cancel, save); form.append(heading, body, actions); dlg.appendChild(form); document.body.appendChild(dlg); dlg.showModal();
       });
     });
+  }
+  function editInstructions(leadChat) {
+    return instructionsDialog('Team Instructions', 'Each chat in this team uses a change from its next start.',
+      function () { return api().TeamInstructions ? api().TeamInstructions(leadChat) : ''; },
+      function (text) { return api().SetTeamInstructions(leadChat, text); });
+  }
+  function editRoleInstructions(chatId) {
+    return instructionsDialog('Role Instructions', 'This chat uses a change from its next start.',
+      function () { return api().RoleInstructions ? api().RoleInstructions(chatId) : ''; },
+      function (text) { return api().SetRoleInstructions(chatId, text); });
   }
   /* The allowance editor for the team leadChat leads, with its state now. */
   function editAllowances(leadChat) {
     return Promise.resolve(api().Team(leadChat)).then(function (v) { return editBudget(leadChat, v); });
   }
-  window.dinahTeams = { mount: mount, convertGroup: convertGroup, groupLink: groupLink, reportPanel: reportPanel, editAllowances: editAllowances, editInstructions: editInstructions, aggregate: function (id) { var state = snapshots.get(id); return state && state.counts && (state.group || (state.members || []).length) ? state.counts : null; } };
+  window.dinahTeams = { mount: mount, convertGroup: convertGroup, groupLink: groupLink, reportPanel: reportPanel, editAllowances: editAllowances, editInstructions: editInstructions, editRoleInstructions: editRoleInstructions, aggregate: function (id) { var state = snapshots.get(id); return state && state.counts && (state.group || (state.members || []).length) ? state.counts : null; } };
 })();

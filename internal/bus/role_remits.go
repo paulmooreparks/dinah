@@ -77,3 +77,17 @@ func (b *Bus) SetRoleRemit(ctx context.Context, caller, target, remit string) er
 		return err
 	})
 }
+
+// ClearRoleRemit removes explicit role instructions for session in one transaction.
+func (b *Bus) ClearRoleRemit(ctx context.Context, session string) error {
+	if session == "" {
+		return errors.New("a role's instructions need its chat")
+	}
+	return b.tx(ctx, func(t *sql.Tx) error {
+		if _, err := t.Exec(`DELETE FROM team_role_remits WHERE session = ?`, session); err != nil {
+			return err
+		}
+		_, err := t.Exec(`UPDATE team_members SET remit = '' WHERE member = ?`, session)
+		return err
+	})
+}

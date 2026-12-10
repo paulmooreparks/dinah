@@ -237,7 +237,7 @@
   const { openSettings, setWindowModeControl, drawWindowKindModes,
     setFileLimits, setOptionSubstitutions,
     setThinking, saveThinking, setNotifyNeeded, reportFocus, setSendKey, setBackgroundChatLimitControl,
-    setPersonName, setEveryChatInstructions, setDocumentViews, settingsStatus } = settings;
+    setPersonName, setEveryChatInstructions, setEveryTeamLeadInstructions, setDocumentViews, settingsStatus } = settings;
 
   const workspaces = window.dinahWorkspaces.create({
     app, ask, toast, fail, productName, drawSessions, setContext, show, refreshSessions,
@@ -364,6 +364,7 @@
       setBackgroundChatLimitControl(st.backgroundChatLimit);
       setPersonName(st.personName || '', st.accountName || '', st.busHandle || '');
       setEveryChatInstructions(st.instructionsForEveryChat || '');
+      setEveryTeamLeadInstructions(st.instructionsForEveryTeamLead || '');
       setDocumentViews(st.documentViews);
       window.dinahProviderSettings.apply(st);
       setFileLimits(st.fileLimits || {});
