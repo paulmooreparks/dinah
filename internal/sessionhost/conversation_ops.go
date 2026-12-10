@@ -73,6 +73,16 @@ func (c *Conversation) UsesBackgroundSlot() bool {
 	return c.activity.BackgroundLocked() && !c.activity.WarmLocked()
 }
 
+// markOpeningBackground sets the windowless intent before the conversation
+// is registered. Idle timing begins when the delivery opening settles, not
+// while provider load or option restoration is still in progress.
+func (c *Conversation) markOpeningBackground(warm bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.activity.SetBackgroundLocked()
+	c.activity.SetWarmLocked(warm)
+}
+
 // ConnectedWarm marks the chat as opened at start for its group, in the
 // background and outside the slots.
 func (c *Conversation) ConnectedWarm(now time.Time) {

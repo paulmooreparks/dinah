@@ -23,6 +23,8 @@ type Runtime struct {
 	runSubagents  map[string]RunSubagent
 	asking        map[string]map[string]int
 	wake          bushost.Scheduler
+	// deliveryOpens maps the current attempt to its exact resolved opening route.
+	deliveryOpens map[string]deliveryOpen
 	// chatLogs keeps the total of the open chats' event logs. A chat's log
 	// joins it when the chat is put here and leaves when it is removed.
 	chatLogs *ChatLogs
@@ -46,6 +48,32 @@ func (r *Runtime) ChatLogsLocked() *ChatLogs {
 // SetChatLogsLocked replaces the registry before any chat is open.
 func (r *Runtime) SetChatLogsLocked(logs *ChatLogs) { r.chatLogs = logs }
 
+type deliveryOpen struct{ origin, target string }
+
+// BeginDeliveryOpenLocked retains the opening's window intent until its
+// exact delivery attempt settles. The actual window census wins if it changes.
+func (r *Runtime) BeginDeliveryOpenLocked(attempt, origin, target string) {
+	if r.deliveryOpens == nil {
+		r.deliveryOpens = make(map[string]deliveryOpen)
+	}
+	r.deliveryOpens[attempt] = deliveryOpen{origin: origin, target: target}
+}
+
+func (r *Runtime) EndDeliveryOpenLocked(attempt string) { delete(r.deliveryOpens, attempt) }
+
+func (r *Runtime) deliveryBackgroundLocked(target string) (opening, reserved, warm bool) {
+	for _, route := range r.deliveryOpens {
+		if route.target != target {
+			continue
+		}
+		opening = true
+		background, warming := r.wake.PendingOpen(route.origin)
+		reserved = reserved || background && !warming
+		warm = warm || warming
+	}
+	return opening, reserved, warm && !reserved
+}
+
 type noCopy struct{}
 
 func (*noCopy) Lock()   {}
@@ -53,6 +81,9 @@ func (*noCopy) Unlock() {}
 
 func (r *Runtime) ConversationLocked(id string) *Conversation { return r.conversations[id] }
 func (r *Runtime) PutConversationLocked(id string, c *Conversation) {
+	if opening, _, warm := r.deliveryBackgroundLocked(id); opening && !r.HasWindowLocked(id) {
+		c.markOpeningBackground(warm)
+	}
 	if r.conversations == nil {
 		r.conversations = map[string]*Conversation{}
 	}
@@ -163,8 +194,9 @@ func (r *Runtime) DropSubagentIndexLocked(root string) {
 }
 func (r *Runtime) BackgroundUsedLocked() int {
 	n := r.wake.BackgroundPending()
-	for _, c := range r.conversations {
-		if c.UsesBackgroundSlot() {
+	for id, c := range r.conversations {
+		_, reserved, _ := r.deliveryBackgroundLocked(id)
+		if c.UsesBackgroundSlot() && !reserved {
 			n++
 		}
 	}

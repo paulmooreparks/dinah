@@ -568,12 +568,29 @@ func (a *BusChats) OpenDeliveryAttempt(origin, id string) (Info, error) {
 	if a.host.WakeAttempts == nil {
 		return Info{}, fmt.Errorf("waiting-chat attempts are unavailable")
 	}
-	info, err, owner := a.host.WakeAttempts.Open(origin, id, func(route WakeRoute) (WakeRoute, error) { return a.host.ResolveWake(route.Origin, route.Cwd) }, a.host.OpenDeliveryChat)
+	var target string
+	info, err, owner := a.host.WakeAttempts.Open(origin, id, func(route WakeRoute) (WakeRoute, error) { return a.host.ResolveWake(route.Origin, route.Cwd) }, func(route WakeRoute) (Info, error) {
+		target = route.Target
+		a.mu.Lock()
+		a.runtime.BeginDeliveryOpenLocked(id, origin, target)
+		a.mu.Unlock()
+		return a.host.OpenDeliveryChat(route)
+	})
 	if errors.Is(err, errWakeRetired) && a.host.Log != nil {
 		a.host.Log("warn", "chat %s was not opened for its waiting messages: its opening %s was retired before it ran", origin, id)
 	}
 	if owner {
 		a.completeWake(origin, err)
+		a.mu.Lock()
+		a.runtime.EndDeliveryOpenLocked(id)
+		// An opening can fail after publishing a live conversation. It is
+		// still windowless, and may now become idle.
+		if err != nil && target != "" {
+			if s := a.runtime.ConversationLocked(target); s != nil && s.Info().InBackground {
+				s.ConnectedBackground(a.host.Clock())
+			}
+		}
+		a.mu.Unlock()
 		if err == nil {
 			a.mu.Lock()
 			s := a.runtime.ConversationLocked(info.ID)

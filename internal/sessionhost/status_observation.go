@@ -91,7 +91,9 @@ func (c *Conversation) RecordStatus(o StatusObservation, st *ChatState, team *St
 	if o.stamp != c.statusStampLocked() {
 		return false, false
 	}
-	changed = !sameState(c.state, st) || !sameCounts(c.team, team)
+	// The last immediate snapshot may have escaped with a local projection.
+	// An unchanged app-owned failure/approval must replace that snapshot too.
+	changed = !sameState(c.state, st) || !sameState(c.projectedStateLocked(o.stamp), st) || !sameCounts(c.team, team)
 	c.state, c.team = copyState(st), copyCounts(team)
 	c.stateStatus = o.stamp
 	return changed, true
@@ -104,14 +106,19 @@ func (c *Conversation) displayInfoLocked() Info {
 	st := c.statusStateLocked()
 	info := st.Info
 	stamp := c.statusStampForLocked(st)
-	if c.stateStatus != stamp {
-		state := ChatState{Life: LifeClosed}
-		if info.Open && !info.Parked {
-			state.Life, state.Window = LifeOpen, !info.InBackground
-			local := stamp.local
-			state.Exec = &local
-		}
-		info.State = &state
-	}
+	info.State = c.projectedStateLocked(stamp)
 	return info
+}
+
+func (c *Conversation) projectedStateLocked(stamp statusStamp) *ChatState {
+	if c.stateStatus == stamp {
+		return copyState(c.state)
+	}
+	state := ChatState{Life: LifeClosed}
+	if stamp.open && !stamp.parked {
+		state.Life, state.Window = LifeOpen, !stamp.background
+		local := stamp.local
+		state.Exec = &local
+	}
+	return &state
 }

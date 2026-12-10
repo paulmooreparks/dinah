@@ -121,6 +121,13 @@ func (s *Scheduler) BackgroundPending() int {
 	return n
 }
 
+// PendingOpen identifies the scheduler reservation for an opening. An early
+// published conversation and its still-pending reservation consume one slot.
+func (s *Scheduler) PendingOpen(chat string) (background, warm bool) {
+	r := s.connecting[chat]
+	return r.background, r.warm
+}
+
 // WarmPending counts the warm connects in progress.
 func (s *Scheduler) WarmPending() int {
 	n := 0

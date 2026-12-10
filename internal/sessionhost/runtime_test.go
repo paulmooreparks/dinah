@@ -165,3 +165,39 @@ func TestConversationConstructionAndLifecycleClockOrder(t *testing.T) {
 		t.Fatal("display metadata was not privately owned")
 	}
 }
+
+func TestRuntimeWindowlessDeliveryPublicationKeepsOneSlot(t *testing.T) {
+	var r Runtime
+	now := time.Now()
+	r.SetWindowsLocked(nil)
+	r.ExpireWakeLocked(now)
+	r.ConsiderWakeLocked("origin", "folder", 1, false, now)
+	if _, ok := r.NextWakeLocked(map[string]string{"origin": "folder"}, now); !ok {
+		t.Fatal("wake not reserved")
+	}
+	r.BeginDeliveryOpenLocked("attempt", "origin", "target")
+	c := NewConversation(Identity{ID: "target"}, InitialActivity{Open: true}, false, true)
+	r.PutConversationLocked("target", c)
+	if state := c.InfoVersioned().State; state.Life != LifeOpen || state.Window {
+		t.Fatalf("first windowless state: %+v", state)
+	}
+	if n := r.BackgroundUsedLocked(); n != 1 {
+		t.Fatalf("reservation and conversation consume %d slots", n)
+	}
+	if c.IdleBackground(now.Add(time.Hour), time.Minute) {
+		t.Fatal("restoring chat eligible for idle parking")
+	}
+	r.CompleteWakeLocked("origin", nil, now)
+	r.EndDeliveryOpenLocked("attempt")
+	if n := r.BackgroundUsedLocked(); n != 1 {
+		t.Fatalf("settled background session consumes %d slots", n)
+	}
+	r.SetWindowsLocked([]string{"target"})
+	c.WindowOpened()
+	if state := c.InfoVersioned().State; !state.Window {
+		t.Fatal("visible window did not take precedence")
+	}
+	if n := r.BackgroundUsedLocked(); n != 0 {
+		t.Fatalf("visible window consumes %d background slots", n)
+	}
+}

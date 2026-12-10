@@ -2,6 +2,7 @@ package sessionhost
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 	"time"
@@ -94,4 +95,32 @@ func TestPromptStatusStaleCompletionAndProjection(t *testing.T) {
 		t.Fatal("duplicate completion ended later request")
 	}
 	endAgain()
+}
+
+func TestStatusObservationRepublishesUnchangedHostOverlay(t *testing.T) {
+	_, c := turnFixture()
+	stuck := &ChatState{Life: LifeOpen, Window: true, Exec: &ChatExec{State: ExecStuck, Why: "Invented persistent host failure"}}
+	if changed, ok := c.RecordStatus(c.ObserveStatus(), stuck, nil); !ok || !changed {
+		t.Fatal("initial host projection was not installed")
+	}
+	if !c.BackgroundUpdate(json.RawMessage(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"own-turn","taskType":"turn","state":"running"}`)) {
+		t.Fatal("own turn update refused")
+	}
+	fallback := c.InfoVersioned()
+	if fallback.State.Exec.State != ExecWorking {
+		t.Fatal("expected immediate local projection", fallback.State)
+	}
+	if changed, ok := c.RecordStatus(c.ObserveStatus(), stuck, nil); !ok || !changed {
+		t.Fatal("unchanged app-owned failure did not request corrective publication after local fallback")
+	}
+	if next := c.InfoVersioned(); next.State.Exec.State != ExecStuck || next.StateVer <= fallback.StateVer {
+		t.Fatal("corrected state not published", next.State)
+	}
+	if changed, ok := c.RecordStatus(c.ObserveStatus(), stuck, nil); !ok || changed {
+		t.Fatal("identical corrected projection was unnecessarily republished")
+	}
+	working := &ChatState{Life: LifeOpen, Window: true, Exec: &ChatExec{State: ExecWorking, Why: "Agent's own turn in progress"}}
+	if changed, ok := c.RecordStatus(c.ObserveStatus(), working, nil); !ok || !changed {
+		t.Fatal("cleared external failure did not republish current work")
+	}
 }

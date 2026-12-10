@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"studio/internal/acp"
 	"studio/internal/bus"
 	"studio/internal/sessionhost"
@@ -89,6 +90,12 @@ func TestLifecycleEvidenceBackgroundAcrossPrompt(t *testing.T) {
 }
 
 func TestLifecycleEvidenceTargetedClosedWake(t *testing.T) {
+	for _, visible := range []bool{false, true} {
+		t.Run(map[bool]string{false: "without-window", true: "with-window"}[visible], func(t *testing.T) { testLifecycleEvidenceTargetedClosedWake(t, visible) })
+	}
+}
+
+func testLifecycleEvidenceTargetedClosedWake(t *testing.T, visible bool) {
 	a, c := providerTestApp(t)
 	peer := &lifecycleEvidencePeer{c, make(chan struct{}), make(chan struct{}), t}
 	setTestConnection(a, "codex", peer)
@@ -111,6 +118,9 @@ func TestLifecycleEvidenceTargetedClosedWake(t *testing.T) {
 		case sessionhost.EventSession:
 			info := data.(sessionhost.Info)
 			if info.ID == id && info.State != nil {
+				if info.State.Life == lifeOpen && info.State.Window != visible {
+					t.Errorf("first and subsequent open session snapshots must reflect window intent: got window=%t want=%t v=%d", info.State.Window, visible, info.StateVer)
+				}
 				t.Logf("%s session publication id=%s v=%d life=%s window=%t exec=%+v", time.Now().Format(time.RFC3339Nano), info.ID, info.StateVer, info.State.Life, info.State.Window, info.State.Exec)
 			}
 		case sessionhost.EventChatState:
@@ -140,10 +150,14 @@ func TestLifecycleEvidenceTargetedClosedWake(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	a.ChatWindows(nil)
+	if visible {
+		a.ChatWindows([]string{id})
+	} else {
+		a.ChatWindows(nil)
+	}
 	wakeRound(t, a)
 	asks := r.take()
-	if len(asks) != 1 || asks[0]["sessionId"] != id || asks[0]["background"] != true {
+	if len(asks) != 1 || asks[0]["sessionId"] != id || asks[0]["background"] != !visible {
 		t.Fatalf("wake requests: %v", asks)
 	}
 	t.Logf("%s host requested background connect id=%s", time.Now().Format(time.RFC3339Nano), id)
@@ -155,7 +169,7 @@ func TestLifecycleEvidenceTargetedClosedWake(t *testing.T) {
 		t.Fatal("closed recipient prompt did not reach provider")
 	}
 	info := a.session(id).InfoVersioned()
-	if !info.Working || !info.InBackground || info.State.Exec.State != execWorking {
+	if !info.Working || info.InBackground == visible || info.State.Exec.State != execWorking {
 		t.Fatalf("closed chat did not become background Working: %+v", info.State)
 	}
 	close(peer.finish)
@@ -167,5 +181,32 @@ func TestLifecycleEvidenceTargetedClosedWake(t *testing.T) {
 	}
 	if len(prompts(c)) != 1 {
 		t.Fatal("unexpected duplicate provider dispatch")
+	}
+}
+
+func TestLifecycleEvidenceRepublishesHostOverlay(t *testing.T) {
+	a, _ := providerTestApp(t)
+	a.closeChatStates()
+	const id = "test-persistent-host-overlay"
+	s := putChat(a, id, sessionInitial{Open: true})
+	noteTurnResult(id, errors.New("Invented persistent turn failure"))
+	defer noteTurnResult(id, nil)
+	_, first := a.computeChatStates()
+	if len(first) == 0 || s.InfoVersioned().State.Exec.State != execStuck {
+		t.Fatal("missing initial host failure")
+	}
+	s.BackgroundUpdate([]byte(`{"sessionUpdate":"async_task_spawned","asyncTaskId":"own","taskType":"turn","state":"running"}`))
+	immediate := s.InfoVersioned()
+	if immediate.State.Exec.State != execWorking {
+		t.Fatal("local own turn not projected", immediate.State)
+	}
+	_, changed := a.computeChatStates()
+	if len(changed) != 1 || changed[0] != s || s.InfoVersioned().State.Exec.State != execStuck {
+		t.Fatal("persistent host failure did not request corrective session publication")
+	}
+	noteTurnResult(id, nil)
+	_, changed = a.computeChatStates()
+	if len(changed) != 1 || changed[0] != s || s.InfoVersioned().State.Exec.State != execWorking {
+		t.Fatal("cleared host failure did not request fresh Working publication")
 	}
 }
