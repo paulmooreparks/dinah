@@ -14,10 +14,21 @@ type statusStamp struct {
 	request                          *promptStatus
 	turn                             uint64
 	active, open, parked, background bool
+	local                            ChatExec
 }
 
 func (c *Conversation) statusStampLocked() statusStamp {
-	return statusStamp{owner: c, attachment: c.attachment.Load(), request: c.statusPrompt, turn: c.turns.generation, active: c.promptOutstandingLocked(), open: c.activity.OpenLocked(), parked: c.activity.ParkedLocked(), background: c.activity.BackgroundLocked()}
+	return c.statusStampForLocked(c.statusStateLocked())
+}
+
+func (c *Conversation) statusStateLocked() State {
+	st := c.stateLocked()
+	st.Working = c.promptOutstandingLocked() && st.Open && !st.Parked
+	return st
+}
+
+func (c *Conversation) statusStampForLocked(st State) statusStamp {
+	return statusStamp{local: st.LocalExec(), owner: c, attachment: c.attachment.Load(), request: c.statusPrompt, turn: c.turns.generation, active: c.promptOutstandingLocked(), open: c.activity.OpenLocked(), parked: c.activity.ParkedLocked(), background: c.activity.BackgroundLocked()}
 }
 
 type promptStatus struct {
@@ -51,9 +62,8 @@ func (c *Conversation) BeginPromptStatus() func() {
 func (c *Conversation) ObserveStatus() StatusObservation {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st := c.stateLocked()
-	st.Working = c.promptOutstandingLocked() && st.Open && !st.Parked
-	return StatusObservation{State: st, stamp: c.statusStampLocked()}
+	st := c.statusStateLocked()
+	return StatusObservation{State: st, stamp: c.statusStampForLocked(st)}
 }
 
 func (o StatusObservation) Current() bool {
@@ -88,18 +98,18 @@ func (c *Conversation) RecordStatus(o StatusObservation, st *ChatState, team *St
 }
 
 // displayInfoLocked keeps mutable reservation state out of published Working.
-// A cached application projection is used only for its captured prompt epoch.
+// A cached application projection is used only for its captured prompt epoch
+// and local execution facts.
 func (c *Conversation) displayInfoLocked() Info {
-	info := c.infoLocked()
-	info.Working = c.promptOutstandingLocked() && info.Open && !info.Parked
-	if c.stateStatus != c.statusStampLocked() {
+	st := c.statusStateLocked()
+	info := st.Info
+	stamp := c.statusStampForLocked(st)
+	if c.stateStatus != stamp {
 		state := ChatState{Life: LifeClosed}
 		if info.Open && !info.Parked {
 			state.Life, state.Window = LifeOpen, !info.InBackground
-			state.Exec = &ChatExec{State: ExecIdle, Why: "No work in progress"}
-			if info.Working {
-				state.Exec = &ChatExec{State: ExecWorking, Why: "Turn in progress"}
-			}
+			local := stamp.local
+			state.Exec = &local
 		}
 		info.State = &state
 	}

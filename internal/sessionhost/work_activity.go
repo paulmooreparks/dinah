@@ -74,3 +74,32 @@ func (s State) WorkActivity() WorkActivity {
 	}
 	return out
 }
+
+// LocalExec projects the observations owned by a conversation. The application
+// layers its external failures, approvals and relay waits over this value.
+// Both the immediate session publication and the aggregate use this projection.
+func (s State) LocalExec() ChatExec {
+	activity := s.WorkActivity()
+	out := ChatExec{Tasks: activity.Tasks, Subagents: activity.Subagents}
+	switch {
+	case s.Switch != nil && s.Switch.Failed != "":
+		out.State, out.Why = ExecStuck, "Switch failed: "+strings.TrimSpace(s.Switch.Failed)
+	case s.Hold != nil:
+		out.State, out.Why = ExecWaiting, "Context full"
+	case s.Working:
+		out.State, out.Why = ExecWorking, "Turn in progress"
+	case activity.OwnTurn:
+		out.State, out.Why = ExecWorking, "Agent's own turn in progress"
+	case activity.Tasks > 0 || activity.Subagents > 0:
+		out.State, out.Why = ExecBackground, activity.Detail
+	case s.Switching:
+		out.State, out.Why = ExecIdle, "Switching agent"
+	case s.HasSteer:
+		out.State, out.Why = ExecIdle, "Steering pending"
+	case len(s.Queued) > 0:
+		out.State, out.Why = ExecIdle, "Messages queued"
+	default:
+		out.State, out.Why = ExecIdle, "No work in progress"
+	}
+	return out
+}

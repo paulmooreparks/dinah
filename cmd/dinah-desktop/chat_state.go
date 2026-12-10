@@ -71,9 +71,9 @@ func (a *App) chatStateObserved(ctx context.Context, b *bus.Bus, busID, chat str
 // permission or a question. Working requires an outstanding provider prompt, or a turn the agent reports as its own.
 // Confirmed remaining tasks or subagents show Background; the rest is Idle.
 func (a *App) execOf(ctx context.Context, b *bus.Bus, busID, chat string, st sessionhost.State) (out *ChatExec) {
-	activity := st.WorkActivity()
+	local := st.LocalExec()
 	defer func() {
-		out.Tasks, out.Subagents = activity.Tasks, activity.Subagents
+		out.Tasks, out.Subagents = local.Tasks, local.Subagents
 		out.RefusedReads = a.fileAccessRefused(chat)
 		if out.RefusedReads > 0 {
 			out.Why += fmt.Sprintf("; %d file reads refused, see Agent File Access log", out.RefusedReads)
@@ -83,15 +83,15 @@ func (a *App) execOf(ctx context.Context, b *bus.Bus, busID, chat string, st ses
 	switch {
 	case turnFailure(chat) != "":
 		return &ChatExec{State: execStuck, Why: reasonWith("Last turn failed", turnFailure(chat))}
-	case info.Switch != nil && info.Switch.Failed != "":
-		return &ChatExec{State: execStuck, Why: reasonWith("Switch failed", info.Switch.Failed)}
+	case local.State == execStuck:
+		return &local
 	}
 	if failed, detail := a.providerFailed(info.Provider); failed {
 		return &ChatExec{State: execStuck, Why: reasonWith("Agent could not start", detail)}
 	}
 	switch {
-	case info.Hold != nil:
-		return &ChatExec{State: execWaiting, Why: "Context full"}
+	case local.State == execWaiting:
+		return &local
 	case a.permissions().HasPending(chat):
 		return &ChatExec{State: execWaiting, Why: "Needs your answer or approval"}
 	}
@@ -100,28 +100,7 @@ func (a *App) execOf(ctx context.Context, b *bus.Bus, busID, chat string, st ses
 			return &ChatExec{State: execWaiting, Why: "Needs lead to relay message"}
 		}
 	}
-	if info.Working {
-		return &ChatExec{State: execWorking, Why: "Turn in progress"}
-	}
-	// A turn the agent reports as its own runs with no prompt from Dinah, and it is
-	// Working as a prompted turn is (docs/design/background-activity.md). Leaving it
-	// out showed a Claude chat busy on its own as Idle.
-	if activity.OwnTurn {
-		return &ChatExec{State: execWorking, Why: "Agent's own turn in progress"}
-	}
-	if activity.Tasks > 0 || activity.Subagents > 0 {
-		return &ChatExec{State: execBackground, Why: activity.Detail}
-	}
-	if st.Switching {
-		return &ChatExec{State: execIdle, Why: "Switching agent"}
-	}
-	if st.HasSteer {
-		return &ChatExec{State: execIdle, Why: "Steering pending"}
-	}
-	if len(st.Queued) > 0 {
-		return &ChatExec{State: execIdle, Why: "Messages queued"}
-	}
-	return &ChatExec{State: execIdle, Why: "No work in progress"}
+	return &local
 }
 
 // reasonWith is a reason that carries a detail: the prefix, a colon and the detail as it was given, or the prefix alone
