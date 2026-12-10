@@ -10,7 +10,7 @@
 
   function create(adapter) {
     const records = {};
-    const removed = new Set();
+    const removed = new Set(), retiredOwners = new Map();
     function get(id) {
       let session = records[id];
       if (!session) {
@@ -26,6 +26,10 @@
     function onInfo(fn) { infoListeners.push(fn); }
     function applyInfo(session, info, again) {
       if (removed.has(session.id) || records[session.id] !== session) return false;
+      const retired = retiredOwners.get(session.id);
+      // Restoring the saved chat does not revive the removed runtime owner.
+      // Even a previously unseen version from that generation is obsolete.
+      if (retired && (!info.stateGen || info.stateGen === retired.gen || retired.epoch && info.stateEpoch === retired.epoch)) return false;
       // A snapshot older than the one already applied is ignored (state-order.js).
       // Saved-only catalog entries cannot supersede a live versioned owner.
       if (again && info.stateVer === undefined && window.dinahStateOrder.held('agent:session', session.id)) return false;
@@ -55,6 +59,8 @@
     }
     function remove(id) {
       removed.add(id);
+      const owner = window.dinahStateOrder.held('agent:session', id);
+      if (owner) retiredOwners.set(id, owner);
       delete records[id];
       // Keep the accepted owner watermark across removal and restore.
     }
