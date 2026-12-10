@@ -126,15 +126,15 @@
         if (view.directory.retainedIds && !view.directory.retainedIds.includes(id)) view.directory.retainedIds.push(id);
       });
     }
-    function removed(id) {
+    function removed(id, cutoff) {
+      var s = sessions[id];
+      if (!adapter.removeSession(id, cutoff)) return;
       ++sessionListGeneration;
       dropRows(id);
       dropFromDirectories(id);
-      var s = sessions[id];
       adapter.disposeChat(s);
       if (s && s.log) s.log.remove();
       window.dinahChatState.setBusyRemoved(id, true);
-      adapter.removeSession(id);
       // Its cards go with it, those about it and the recovery cards for it as their original chat.
       notices.list(function (e) { return (e.target && e.target.chat === id) || (e.data && e.data.lead === id); }).forEach(function (e) { notices.remove(e.id); });
       listed = listed.filter(function (x) { return x.sessionId !== id; });
@@ -154,12 +154,13 @@
         $('remove-body').textContent = window.dinahHelpers.message(error, 'sentence');
       }).finally(function () { $('remove-go').disabled = false; });
     });
-    window.dinahHost.on('chat:removed', function (event) { if (event && event.sessionId) removed(event.sessionId); });
+    window.dinahHost.on('chat:removed', function (event) { if (event && event.sessionId) removed(event.sessionId, event.retiredThroughEpoch); });
     window.dinahHost.on('chat:restored', function (event) {
       if (!event || !event.sessionId) return;
+      if (!beginRestore(event.sessionId, event.retiredThroughEpoch)) return;
       Promise.resolve(app().ListChatCleanup()).then(function (view) {
         var chat = (view.rows || []).find(function (row) { return row.sessionId === event.sessionId || (row.sessionIds || []).includes(event.sessionId); });
-        if (chat) window.dinahChats.restore(chat);
+        if (chat) window.dinahChats.restore(chat, event.retiredThroughEpoch);
       }).catch(fail);
     });
 
@@ -259,6 +260,14 @@
       if (chatsChanged) return;
       chatsChanged = requestAnimationFrame(function () { chatsChanged = 0; document.dispatchEvent(new CustomEvent('dinah:chats')); });
     }
+    function beginRestore(id, cutoff) {
+      // A stamped result may overtake its removal event. Retire old state first.
+      if (cutoff !== undefined) removed(id, cutoff);
+      if (!adapter.beginRestore(id, cutoff)) return false;
+      window.dinahChatState.setBusyRemoved(id, false);
+      drawSessions();
+      return true;
+    }
     window.dinahChats = {
       known: knownChats,
       refreshInventory: refreshSessions,
@@ -276,11 +285,12 @@
         includeInDirectories(info.sessionId, session);
         drawSessions(); return openSession(info.sessionId);
       },
-      restore: function (row) {
+      restore: function (row, cutoff) {
+        if (!beginRestore(row.sessionId, cutoff)) return;
         ++sessionListGeneration;
-        window.dinahChatState.setBusyRemoved(row.sessionId, false);
         var info = { sessionId: row.sessionId, title: row.title, cwd: row.workspace, provider: row.provider, updatedAt: row.lastActivity, open: false, working: false, chatState: row.chatState || { life: 'closed' } };
-        var session = adapter.restoreSession(info);
+        var session = adapter.restoreSession(info, cutoff);
+        if (!session) return;
         var at = listed.findIndex(function (entry) { return entry.sessionId === row.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
         includeInDirectories(row.sessionId, session);

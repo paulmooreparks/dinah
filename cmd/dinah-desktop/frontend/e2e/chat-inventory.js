@@ -22,8 +22,8 @@ const fs = require('fs'), path = require('path');
       OrgChart: async () => view(),
       ListChatCleanup: async () => ({rows:rows(),removed:[...held.values()],retentionDays:30,finalDeleteConfirmation:'Erase the invented copies.'}),
       RenameSession: async (id,title) => { native.filter(r=>r.sessionId===id).forEach(r=>r.title=title); local.filter(c=>c.head===id).forEach(c=>c.title=title); __state.titles={...__state.titles,[id]:title}; __emit('agent:titles',__state.titles); return __state.titles; },
-      RemoveChat: async id => { const row=rows().find(r=>r.sessionId===id); held.set(id,{...row,restorable:true,finalDeleteConfirmation:'Erase invented copy.'}); __emit('chat:removed',{sessionId:id}); return {sessionId:id,ok:true,status:'removed',row:held.get(id)}; },
-      RestoreRemovedChat: async id => { const row=held.get(id); held.delete(id); if(!local.some(c=>c.head===id)) local.push({chatId:id,head:id,title:row.title,workspace:row.workspace,provider:row.provider,state:{life:'closed'},resolution:'resolved'}); __emit('chat:restored',{sessionId:id}); return {sessionId:id,ok:true,status:'restored',row}; }
+      RemoveChat: async id => { const row=rows().find(r=>r.sessionId===id); held.set(id,{...row,restorable:true,finalDeleteConfirmation:'Erase invented copy.'}); __emit('chat:removed',{sessionId:id,retiredThroughEpoch:'0'}); return {sessionId:id,retiredThroughEpoch:'0',ok:true,status:'removed',row:held.get(id)}; },
+      RestoreRemovedChat: async id => { const row=held.get(id); held.delete(id); if(!local.some(c=>c.head===id)) local.push({chatId:id,head:id,title:row.title,workspace:row.workspace,provider:row.provider,state:{life:'closed'},resolution:'resolved'}); __emit('chat:restored',{sessionId:id,retiredThroughEpoch:'0'}); return {sessionId:id,retiredThroughEpoch:'0',ok:true,status:'restored',row}; }
     };
   }});
   const p=t.page, evidence=[];
@@ -80,7 +80,7 @@ const fs = require('fs'), path = require('path');
     await p.evaluate(async()=>{go.main.App.SavedChats=__workingInventory;await dinahChats.refreshInventory();});
     await inventoryToast.waitFor({state:'detached'});
     t.ok('recovery dismisses only its own inventory error',await p.locator('.toast-region .toast').filter({hasText:'An unrelated error.'}).count()===1);
-    const superseded=await p.evaluate(async()=>{const app=go.main.App;app.SavedChats=()=>new Promise((resolve,reject)=>{window.__rejectInventory=reject;});const request=dinahChats.refreshInventory();while(!window.__rejectInventory)await Promise.resolve();dinahChats.restore({sessionId:'devin:native',title:'devin native title',workspace:'C:/Fixture',provider:'devin'});__rejectInventory(Error('Superseded inventory failure.'));await request;app.SavedChats=__workingInventory;return [...document.querySelectorAll('.toast-text')].some(el=>el.textContent.includes('Superseded inventory failure.'));});
+    const superseded=await p.evaluate(async()=>{const app=go.main.App;app.SavedChats=()=>new Promise((resolve,reject)=>{window.__rejectInventory=reject;});const request=dinahChats.refreshInventory();while(!window.__rejectInventory)await Promise.resolve();dinahChats.restore({sessionId:'devin:native',title:'devin native title',workspace:'C:/Fixture',provider:'devin'}, '0');__rejectInventory(Error('Superseded inventory failure.'));await request;app.SavedChats=__workingInventory;return [...document.querySelectorAll('.toast-text')].some(el=>el.textContent.includes('Superseded inventory failure.'));});
     t.ok('a superseded inventory failure raises no stale toast',!superseded);
     await p.locator('#chat-scope').selectOption('current');
     await p.evaluate(()=>dinahWorkbench.setState('org-chart','workspace=c%3A%2Ffixture%2F'));

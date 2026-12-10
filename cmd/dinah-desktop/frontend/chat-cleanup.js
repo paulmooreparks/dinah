@@ -389,7 +389,7 @@
       if (result.status === 'restored') {
         tally.restored++;
         if (result.row) {
-          window.dinahChats.restore(result.row);
+          window.dinahChats.restore(result.row, result.retiredThroughEpoch);
           var stale = active.get(result.row.sessionId);
           if (stale) { stale.row.remove(); active.delete(result.row.sessionId); }
           addActive(result.row);

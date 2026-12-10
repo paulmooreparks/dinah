@@ -68,8 +68,7 @@
     return n;
   }
   // Removal can be dispatched before an earlier queued agent:chatstate.
-  // Suppress the removed ID until a complete aggregate omits it or the
-  // person restores it. A stale busy entry must not reappear on the badge.
+  // Suppress the removed ID until the host authorizes restoration. A stale busy entry must not reappear on the badge.
   function setBusyRemoved(id, removed) {
     if (removed) removedBusy.add(id); else removedBusy.delete(id);
   }
@@ -91,7 +90,6 @@
       if (entry.bus) buses.set(entry.bus, entry);
     });
     before.forEach(function (_, id) { if (!chats.has(id)) changed.add(id); });
-    removedBusy.forEach(function (id) { if (!chats.has(id)) removedBusy.delete(id); });
     var groupsChanged = false;
     (snapshot.groups || []).forEach(function (entry) {
       groups.set(entry.name, entry.counts);

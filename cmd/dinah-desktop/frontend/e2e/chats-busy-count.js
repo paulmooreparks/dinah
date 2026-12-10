@@ -27,7 +27,7 @@ const path = require('node:path');
       SavedChats: async () => ({ generation: 'busy-fixture', chats: Object.values(lists).flat() }),
       Sessions: async () => lists[alpha], SessionsAt: async ws => lists[ws] || [],
       OpenSessionAt: async (_, id) => Object.values(lists).flat().find(c => c.sessionId === id),
-      ListChatCleanup: async () => ({rows:[{sessionId:"wake",title:"Restored wake",workspace:alpha,provider:"codex"}]}),
+      ListChatCleanup: async () => ({rows:["wake", "unloaded", "unseen"].map(id => ({sessionId:id,title:"Restored " + id,workspace:alpha,provider:"codex"}))}),
       ChatStates: async () => snapshot() };
   } });
   const { page: p, ok } = t;
@@ -266,7 +266,7 @@ const path = require('node:path');
     await settle();
     observed = await observe('stale-session-after-close');
     ok('a rejected older session observation cannot resurrect busy state', observed.badge === '3' && !observed.working.includes('wake'), JSON.stringify(observed));
-    await p.evaluate(() => __emit('chat:removed', {sessionId:'wake'}));
+    await p.evaluate(() => __emit('chat:removed', {sessionId:'wake',retiredThroughEpoch:'1'}));
     await settle();
     observed = await observe('removed-before-aggregate');
     ok('deleting the closed chat cannot resurrect its stale aggregate busy entry', observed.badge === '3' && !Object.hasOwn(observed.groups,'wake'), JSON.stringify(observed));
@@ -281,7 +281,7 @@ const path = require('node:path');
     await settle();
     observed = await observe('removed-aggregate-caught-up');
     ok('aggregate omission of removed chat retains the correct count', observed.badge === '3', JSON.stringify(observed));
-    await p.evaluate(() => __emit('chat:restored', {sessionId:'wake'}));
+    await p.evaluate(() => __emit('chat:restored', {sessionId:'wake',retiredThroughEpoch:'1'}));
     await p.waitForFunction(() => dinahChats.ref('wake') && document.querySelector('#sessions [data-session-row="wake"]'));
     await settle();
     observed = await observe('explicit-restore');
@@ -308,7 +308,44 @@ const path = require('node:path');
     await settle();
     observed = await observe('aggregate-only-local');
     ok('an aggregate-only local busy chat counts before its directory row is loaded', observed.badge === '4' && !Object.hasOwn(observed.groups,'unloaded'), JSON.stringify(observed));
-    await p.evaluate(() => { delete __execs.unloaded; __busy({}); });
+    await p.evaluate(() => {
+      __busy({unseen:{state:'working',why:'working'}});
+      __emit('chat:removed', {sessionId:'unloaded',retiredThroughEpoch:'9007199254740993'});
+      __emit('chat:removed', {sessionId:'unseen',retiredThroughEpoch:'9007199254740993'});
+      __emit('agent:session', {sessionId:'unloaded',stateGen:'old-unloaded',stateEpoch:'9007199254740992',stateVer:2,open:true,working:true,chatState:{life:'open',exec:{state:'working'}}});
+      delete __execs.unloaded; delete __execs.unseen; __busy({});
+    });
+    await settle();
+    ok('aggregate-only removals leave no session records even after a delayed update', await p.evaluate(() => dinahChats.ref('unloaded') === null && dinahChats.ref('unseen') === null));
+    await p.evaluate(() => {
+      // An unstamped direct response may not lift the removal fence.
+      dinahChats.restore({sessionId:'unseen',title:'Unseen',workspace:'C:/Alpha',provider:'codex'});
+      __emit('chat:restored',{sessionId:'unloaded',retiredThroughEpoch:'9007199254740993'});
+      __emit('chat:restored',{sessionId:'unseen',retiredThroughEpoch:'9007199254740993'});
+    });
+    await p.waitForFunction(() => ['unloaded','unseen'].every(id => document.querySelector('#sessions [data-session-row="'+id+'"]')));
+    await settle();
+    await p.evaluate(() => {
+      __emit('agent:session',{sessionId:'unloaded',stateGen:'old-unloaded',stateEpoch:'9007199254740992',stateVer:3,open:true,working:true,chatState:{life:'open',exec:{state:'working'}}});
+      __emit('agent:session',{sessionId:'unseen',stateGen:'old-unseen',stateEpoch:'9007199254740993',stateVer:1,open:true,working:true,chatState:{life:'open',exec:{state:'working'}}});
+    });
+    await settle();
+    observed = await observe('aggregate-only-restore-old-owners');
+    ok('aggregate-only restored chats reject owner epochs below and equal to the host cutoff even if first seen after restore', observed.badge === '3' && observed.groups.unloaded === 'chats-Chats' && observed.groups.unseen === 'chats-Chats', JSON.stringify(observed));
+    await p.evaluate(() => {
+      __emit('agent:session',{sessionId:'unseen',stateGen:'new-unseen',stateEpoch:'9007199254740994',stateVer:1,open:true,working:true,chatState:{life:'open',exec:{state:'working'}}});
+      __emit('chat:removed',{sessionId:'unseen',retiredThroughEpoch:'9007199254740993'});
+      __emit('chat:restored',{sessionId:'unseen',retiredThroughEpoch:'9007199254740993'});
+    });
+    await settle();
+    observed = await observe('aggregate-only-restore-new-owner');
+    ok('owner above the cutoff works and duplicate lifecycle callbacks preserve it', observed.badge === '4' && observed.working.includes('unseen'), JSON.stringify(observed));
+    await p.evaluate(() => {
+      __emit('agent:session',{sessionId:'unseen',stateGen:'old-unseen',stateEpoch:'9007199254740993',stateVer:999,open:false,working:false,chatState:{life:'closed'}});
+    });
+    await settle();
+    ok('late old owner cannot close the new owner', (await read()).groupOf.unseen === 'chats-Working');
+    await p.evaluate(() => __emit('agent:session',{sessionId:'unseen',stateGen:'new-unseen',stateEpoch:'9007199254740994',stateVer:2,open:false,working:false,chatState:{life:'closed'}}));
     await settle();
     await sessionState('task', 1, 'background', 'Working', { subagents: 1 });
     observed = await observe('session-background-after-turn');

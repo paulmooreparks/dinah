@@ -14,7 +14,7 @@ const { launch } = require('./lib/page');
     const bin = ['bin', 'bin2', 'external'].map(id => make(id, { removedAt: '2026-11-01T00:00:00Z', expiresAt: '2026-12-01T00:00:00Z', restorable: true, runtimeNote: 'Still loaded by Codex until the program stops or the window restarts.', finalDeleteConfirmation: 'This chat will be permanently deleted. Codex keeps its own copy.' }));
     window.__externalRestore = id => {
       bin.splice(bin.findIndex(row => row.sessionId === id), 1);
-      const restored = make(id); rows.push(restored); dinahChats.restore(restored); __emit('chat:restored', { sessionId: id });
+      const restored = make(id); rows.push(restored); dinahChats.restore(restored); __emit('chat:restored', { sessionId: id, retiredThroughEpoch: '0' });
     };
     window.__cleanupCalls = []; window.__listings = 0;
     return {
@@ -30,12 +30,13 @@ const { launch } = require('./lib/page');
         if (id !== 'old') return { sessionId: id, ok: false, status: 'refused', error: 'The chat started working.' };
         const removed = make(id, { restorable: true, removedAt: '2026-11-15T00:00:00Z', expiresAt: '2026-12-15T00:00:00Z', finalDeleteConfirmation: 'This chat will be permanently deleted.' });
         rows.splice(rows.findIndex(row => row.sessionId === id), 1); bin.push(removed);
-        return { sessionId: id, ok: true, status: 'removed', row: removed };
+        __emit('chat:removed', {sessionId:id, retiredThroughEpoch:'1'});
+        return { sessionId: id, ok: true, status: 'removed', retiredThroughEpoch: '1', row: removed };
       })); }),
       RestoreRemovedChat: async id => {
         if (id === 'old' && !window.__restoreRefused) { window.__restoreRefused = true; return { sessionId: id, ok: false, status: 'refused', error: 'This chat cannot be restored yet.' }; }
         bin.splice(bin.findIndex(row => row.sessionId === id), 1); const restored = make(id); rows.push(restored);
-        return { sessionId: id, ok: true, status: 'restored', row: restored };
+        return { sessionId: id, ok: true, status: 'restored', retiredThroughEpoch: id === 'old' ? '1' : '0', row: restored };
       },
       DeleteRemovedChat: async id => {
         if (!window.__deleteRefused) { window.__deleteRefused = true; return { sessionId: id, ok: false, status: 'failed', error: 'The local copy could not be erased.' }; }
@@ -137,7 +138,7 @@ const { launch } = require('./lib/page');
     await binRow('bin').getByRole('button', { name: 'Restore Chat bin', exact: true }).click();
     await p.waitForFunction(() => !document.querySelector('#chat-cleanup-bin tr[data-chat-id="bin"]'));
     t.ok('restore takes the chat out of the bin and says it is a closed chat again', /^"Chat bin" was restored as a closed chat\.$/.test(await foot(binPanel)) && await chat('bin').count() === 1, await foot(binPanel));
-    await p.evaluate(() => __emit('chat:restored', { sessionId: 'bin' }));
+    await p.evaluate(() => __emit('chat:restored', { sessionId: 'bin', retiredThroughEpoch: '0' }));
     t.ok('Restore returns closed metadata without provider discovery', await p.evaluate(before => !!dinahChats.ref('bin') && __bridgeCalls.filter(call => ['Sessions', 'SessionsAt', 'OpenSessionAt'].includes(call[0])).length === before, discoveryCount));
     t.ok('Restore preserves the unsent chat message', await p.evaluate(() => dinahUIState.get('dinah-draft:chat:bin', null).text === 'Retained chat message.'));
     await binRow('old').getByRole('button', { name: 'Restore Chat old', exact: true }).click();
@@ -157,7 +158,7 @@ const { launch } = require('./lib/page');
     t.ok('emptying the bin uses the aggregate confirmation verbatim and lists the chats', (await confirmBox.locator('p').innerText()) === 'The chats will be permanently deleted. Agent copies without a delete command remain.' && (await confirmBox.locator('li').allInnerTexts()).sort().join('|') === 'Chat bin2|Chat external');
     await confirmBox.getByRole('button', { name: 'Delete All for Good', exact: true }).click();
     await p.waitForFunction(() => !document.querySelector('#chat-cleanup-bin tr[data-chat-id="bin2"]'));
-    await p.evaluate(() => { window.__holdCleanupRead = true; __emit('chat:removed', { sessionId: 'external' }); });
+    await p.evaluate(() => { window.__holdCleanupRead = true; __emit('chat:removed', { sessionId: 'external', retiredThroughEpoch: '0' }); });
     await p.waitForFunction(() => !!window.__releaseCleanupRead);
     t.ok('bin actions are disabled while their authority is being refreshed', await binRow('external').getByRole('button', { name: 'Restore Chat external', exact: true }).isDisabled());
     await p.evaluate(() => { __externalRestore('external'); __releaseCleanupRead(); });

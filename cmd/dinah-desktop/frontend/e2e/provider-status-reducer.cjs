@@ -74,6 +74,25 @@ check('decimal epochs compare exactly beyond JavaScript integer precision', () =
     assert.equal(order.accept('agent:session', id, value('9007199254740994', 'new-invalid', version)), false);
   }
 });
+check('host removal cutoff retires even a previously unseen owner across restore', () => {
+  const id = 'aggregate-only-cutoff', cutoff = '9007199254740993';
+  const value = (stateEpoch, stateGen, stateVer, working) => ({ sessionId: id, stateEpoch, stateGen, stateVer, open: working, working });
+  const closed = {sessionId:id, title:'Restored', open:false, working:false};
+  assert.equal(store.remove(id, cutoff), true);
+  assert.equal(store.applyInfo(store.get(id), value('9007199254740992', 'older', 2, true)), false);
+  assert.equal(store.restore(closed), null);
+  assert.equal(store.restore(closed, cutoff).working, false);
+  assert.equal(store.applyInfo(store.get(id), value(cutoff, 'first-seen-after-restore', 3, true)), false);
+  assert.equal(store.applyInfo(store.get(id), value('9007199254740992', 'older', 4, true)), false);
+  assert.equal(store.applyInfo(store.get(id), value('9007199254740994', 'reopened', 1, true)), true);
+  assert.equal(store.remove(id, cutoff), false);
+  assert.equal(store.restore(closed, cutoff).working, true);
+  assert.equal(store.applyInfo(store.get(id), value(cutoff, 'first-seen-after-restore', 999, false)), false);
+  assert.equal(store.remove(id, '9007199254740995'), true);
+  assert.equal(store.restore(closed, cutoff), null);
+  assert.equal(store.restore(closed, '9007199254740995').working, false);
+  assert.equal(store.applyInfo(store.get(id), value('9007199254740996', 'second-reopen', 1, true)), true);
+});
 check('a catalog request begun before attachment replacement loses to the newer event', () => {
   const current = store.get('attachment-chat');
   const before = Object.assign({}, info('attachment-owner', 1, false), { sessionId: current.id, stateEpoch: '9007199254740994' });

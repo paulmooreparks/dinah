@@ -10,7 +10,10 @@
 
   function create(adapter) {
     const records = {};
-    const removed = new Set(), retiredOwners = new Map();
+    const removed = new Set(), retiredOwners = new Map(), lifecycle = new Map();
+    function epoch(value) {
+      return typeof value === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(value) && BigInt(value) <= 18446744073709551615n ? BigInt(value) : null;
+    }
     function get(id) {
       let session = records[id];
       if (!session) {
@@ -26,6 +29,9 @@
     function onInfo(fn) { infoListeners.push(fn); }
     function applyInfo(session, info, again) {
       if (removed.has(session.id) || records[session.id] !== session) return false;
+      const boundary = lifecycle.get(session.id);
+      const incoming = epoch(info.stateEpoch);
+      if (boundary && (incoming === null || incoming <= boundary.cutoff)) return false;
       const retired = retiredOwners.get(session.id);
       // Restoring the saved chat does not revive the removed runtime owner.
       // Even a previously unseen version from that generation is obsolete.
@@ -57,27 +63,45 @@
       document.dispatchEvent(new CustomEvent('dinah:session-info', { detail: { id: session.id } }));
       return true;
     }
-    function remove(id) {
+    function remove(id, cutoff) {
+      const through = epoch(cutoff), previous = lifecycle.get(id);
+      if (cutoff !== undefined && through === null) return false;
+      if (through !== null) {
+        if (previous && through <= previous.cutoff) return false;
+        lifecycle.set(id, { cutoff: through, restored: false });
+        // A reordered lifecycle notification must not dispose a newer owner.
+        const current = records[id] && epoch(records[id].info.stateEpoch);
+        if (current != null && current > through) return false;
+      } else if (previous || removed.has(id)) return false;
       removed.add(id);
       const owner = window.dinahStateOrder.held('agent:session', id);
       if (owner) retiredOwners.set(id, owner);
       delete records[id];
-      // Keep the accepted owner watermark across removal and restore.
+      return true;
     }
-    function restore(info) {
+    function beginRestore(id, cutoff) {
+      const through = epoch(cutoff), previous = lifecycle.get(id);
+      if (through === null) return cutoff === undefined && !removed.has(id) && !previous;
+      if (previous && through < previous.cutoff) return false;
+      lifecycle.set(id, { cutoff: through, restored: true });
+      removed.delete(id);
+      // Keep a closed projection while the restored directory metadata is read.
+      const session = get(id), current = epoch(session.info.stateEpoch);
+      if (current === null || current <= through) installInfo(session, {sessionId: id, open: false, working: false, chatState: {life: 'closed'}}, true);
+      return true;
+    }
+    function restore(info, cutoff) {
       const id = info.sessionId;
-      if (!removed.delete(id)) {
-        const session = get(id);
-        applyInfo(session, info, true);
-        return session;
+      if (!beginRestore(id, cutoff)) return null;
+      const session = get(id), boundary = lifecycle.get(id);
+      if (!boundary) applyInfo(session, info, true);
+      else {
+        const current = epoch(session.info.stateEpoch);
+        if (current === null || current <= boundary.cutoff) installInfo(session, info, true);
       }
-      // The explicit restore authorizes saved metadata, not an older live owner.
-      delete records[id];
-      const session = get(id);
-      installInfo(session, info, true);
       return session;
     }
-    return { records, get, applyInfo, onInfo, provider, remove, restore, isRemoved: id => removed.has(id) };
+    return { records, get, applyInfo, onInfo, provider, remove, beginRestore, restore, isRemoved: id => removed.has(id) };
   }
 
   window.dinahSessionStore = { create };
