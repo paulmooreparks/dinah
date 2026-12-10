@@ -164,14 +164,18 @@ func testPauseResume(t *testing.T, update bool) {
 	if update {
 		a.update = &updateWatch{ready: true}
 	}
+	t.Logf("%s original work submitted logical=%s bus=%s native=%s", time.Now().Format(time.RFC3339Nano), s.ID(), s.BusID(), s.NativeID())
 	if err := a.Send(s.ID(), "fixture original work", nil, nil); err != nil {
 		t.Fatal(err)
 	}
 	<-c.started
+	t.Logf("%s original provider RPC observed", time.Now().Format(time.RFC3339Nano))
+	t.Logf("%s pause requested", time.Now().Format(time.RFC3339Nano))
 	if err := a.PauseAndRestart(); err != nil {
 		t.Fatal(err)
 	}
 	waitTurn(t, turns)
+	t.Logf("%s original host turn ended", time.Now().Format(time.RFC3339Nano))
 	deadline := time.Now().Add(testWait)
 	for {
 		a.updMu.Lock()
@@ -190,6 +194,16 @@ func testPauseResume(t *testing.T, update bool) {
 		t.Fatalf("record: %+v", r)
 	}
 	b, next := restarted(t, a)
+	t.Logf("%s new host constructed over saved state", time.Now().Format(time.RFC3339Nano))
+	peer := &lifecycleEvidencePeer{next, make(chan struct{}), make(chan struct{}), t}
+	setTestConnection(b, "codex", peer)
+	defer func() {
+		select {
+		case <-peer.finish:
+		default:
+			close(peer.finish)
+		}
+	}()
 	nextTurns := make(chan map[string]any, 8)
 	b.sink = func(name string, data any) {
 		if name == "agent:turn" {
@@ -200,8 +214,19 @@ func testPauseResume(t *testing.T, update bool) {
 		t.Fatal(err)
 	}
 	b.resumePaused(true)
+	t.Logf("%s resume delivery requested", time.Now().Format(time.RFC3339Nano))
 	ring(t, b)
+	select {
+	case <-peer.entered:
+	case <-time.After(testWait):
+		t.Fatal("resume prompt did not reach provider")
+	}
+	if info := b.session(s.ID()).InfoVersioned(); !info.Working || info.State.Exec.State != execWorking {
+		t.Fatal("resumed provider prompt not Working", info.State)
+	}
+	close(peer.finish)
 	waitTurn(t, nextTurns)
+	t.Logf("%s resumed host turn ended", time.Now().Format(time.RFC3339Nano))
 	pausedMu.Lock()
 	err := writePaused(r)
 	pausedMu.Unlock()
