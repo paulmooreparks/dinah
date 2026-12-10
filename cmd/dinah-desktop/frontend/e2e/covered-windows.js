@@ -34,7 +34,7 @@ const { launch } = require('./lib/page');
       await frames();
     };
     const covered = k => p.evaluate(k => document.querySelector('[data-win="' + k + '"]').hasAttribute('data-dinah-covered'), k);
-    const drawn = k => p.evaluate(k => getComputedStyle(document.querySelector('[data-win="' + k + '"] > .win-body')).contentVisibility, k);
+    const drawn = k => p.evaluate(k => getComputedStyle(document.querySelector('[data-win="' + k + '"] > .win-body')).visibility, k);
 
     // The geometry by itself.
     ok('one rectangle over the whole target covers it', await p.evaluate(() => dinahCovered.covers({ left: 10, top: 10, right: 110, bottom: 110 }, [{ left: 0, top: 0, right: 200, bottom: 200 }])));
@@ -47,9 +47,12 @@ const { launch } = require('./lib/page');
     // SMALL by more than a corner's rounding on every side.
     const SMALL = '0.3,0.1,0.4,0.6', BIG = '0.28,0.07,0.44,0.66';
     await place({ [under]: SMALL, [over]: BIG });
-    // Its content is still drawn: the browser's skipping of it showed as transcripts blanking for a frame (9 December 2026).
-    ok('a window wholly within the one above is marked covered, and its content is drawn as ever', await covered(under) && await drawn(under) === 'visible');
+    ok('a window wholly within the one above is marked covered and its body is hidden', await covered(under) && await drawn(under) === 'hidden');
     ok('the window in front is drawn', !await covered(over) && await drawn(over) !== 'hidden');
+    ok('covered layout remains available', await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); return getComputedStyle(body).contentVisibility === 'visible' && body.getBoundingClientRect().height > 0 && body.querySelector('.msg-text').getBoundingClientRect().height > 0; }, under));
+    await p.emulateMedia({ media: 'print' });
+    ok('print does not inherit screen-only coverage hiding', await drawn(under) === 'visible');
+    await p.emulateMedia({ media: 'screen' });
     ok('a covered window keeps its frame and title bar', await p.evaluate(k => { const w = document.querySelector('[data-win="' + k + '"]'), h = w.querySelector('.win-head'); return getComputedStyle(w).display !== 'none' && h.getBoundingClientRect().height > 0 && getComputedStyle(h).contentVisibility !== 'hidden'; }, under));
 
     // A strip of the content shows.

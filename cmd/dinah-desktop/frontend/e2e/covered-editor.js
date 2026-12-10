@@ -48,9 +48,7 @@ const { launch } = require('./lib/page');
     }, [doc, chat]);
     await frames();
     const covered = k => p.evaluate(k => document.querySelector('[data-win="' + k + '"]').hasAttribute('data-dinah-covered'), k);
-    // A covered window is marked, and its content is still drawn: the browser's
-    // skipping of it showed as transcripts blanking for a frame (9 December 2026).
-    ok('the document behind the chat is marked covered, and its content is drawn as ever', await covered(doc) && await p.evaluate(k => getComputedStyle(document.querySelector('[data-win="' + k + '"] > .win-body')).contentVisibility, doc) === 'visible');
+    ok('the document behind the chat is marked covered and retains its layout without paint', await covered(doc) && await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); const style = getComputedStyle(body); return style.visibility === 'hidden' && style.contentVisibility === 'visible' && body.getBoundingClientRect().height > 0; }, doc));
     // The person works in the chat for a while.
     await p.locator('[data-win="' + chat + '"] [data-view-id="prompt"]').click();
     await p.keyboard.type('Some words typed into the chat in front.');
