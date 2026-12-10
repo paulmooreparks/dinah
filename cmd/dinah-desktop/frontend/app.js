@@ -188,7 +188,7 @@
   window.dinahOpenChat = id => openSession(id);
 
   const chatBrowser = window.dinahChatBrowser.create({
-    app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S, applyInfo: sessionStore.applyInfo,
+    app, fail, toast, productName, sessionProvider, providerName, notices, sessions, S, applyInfo: sessionStore.applyInfo, removeSession: sessionStore.remove, restoreSession: sessionStore.restore, isRemoved: sessionStore.isRemoved,
     show, showChat, openSession: id => openSession(id),
     workspaceLabel: path => workspaceLabel(path), chatWorking, needsCount, waitingApproval,
     backgroundWork, earlierSubagents, browserSection: (...args) => browserSection(...args),

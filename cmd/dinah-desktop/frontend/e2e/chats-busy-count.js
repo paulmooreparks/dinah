@@ -27,6 +27,7 @@ const path = require('node:path');
       SavedChats: async () => ({ generation: 'busy-fixture', chats: Object.values(lists).flat() }),
       Sessions: async () => lists[alpha], SessionsAt: async ws => lists[ws] || [],
       OpenSessionAt: async (_, id) => Object.values(lists).flat().find(c => c.sessionId === id),
+      ListChatCleanup: async () => ({rows:[{sessionId:"wake",title:"Restored wake",workspace:alpha,provider:"codex"}]}),
       ChatStates: async () => snapshot() };
   } });
   const { page: p, ok } = t;
@@ -197,9 +198,35 @@ const path = require('node:path');
       await p.waitForFunction(({ id, group }) => { const row = document.querySelector('#sessions [data-session-row="' + id + '"]'); return group ? row && row.closest('[data-section]').dataset.section === 'chats-' + group : !row; }, { id, group });
       await settle();
     };
+    // Sample each animation frame, without waiting for either surface to settle.
+    const frames = await p.evaluate(async () => {
+      const sample = () => {
+        const tab = document.querySelector('[data-dock-key="chat-browser"], .win-bar [data-win-tab="chat-browser"]');
+        const badge = tab && tab.querySelector('.win-item-count');
+        return { count: badge && !badge.hidden ? Number(badge.textContent) : 0,
+          rows: document.querySelectorAll('#sessions [data-section="chats-Working"] [data-session-row]').length };
+      };
+      const result = [sample()];
+      await new Promise(resolve => {
+        function frame() { result.push(sample()); if (result.length < 8) requestAnimationFrame(frame); else resolve(); }
+        requestAnimationFrame(frame);
+        __emit('agent:session', {sessionId:'turn',stateGen:'session-observation-turn',stateEpoch:'1',stateVer:1,open:true,working:false,chatState:{life:'open',window:true,exec:{state:'idle',why:'idle'}}});
+      });
+      return result;
+    });
+    console.log('FRAME OBSERVATIONS', JSON.stringify(frames));
+    ok('each rendered finish frame agrees between badge and all-scope Working rows', frames.every(f => f.count === f.rows) && frames[0].count === 4 && frames.at(-1).count === 3, JSON.stringify(frames));
     await sessionState('turn', 1, 'idle', 'Chats');
     observed = await observe('session-end-before-aggregate');
     ok('a finished session drops the global badge before the delayed aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
+    await p.evaluate(() => pudlWindows.close('chat-browser'));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'turn',stateGen:'session-observation-turn',stateEpoch:'1',stateVer:2,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await settle();
+    await p.evaluate(() => dinahWorkbench.open('chat-browser'));
+    await settle();
+    observed = await observe('hidden-start-revealed');
+    ok('a hidden pane reveals the current rows and badge together', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
+    await sessionState('turn', 3, 'idle', 'Chats');
     // A newer aggregate publication number is not a newer session observation.
     await p.evaluate(() => __busy({turn:{state:'working',why:'working'}}));
     await settle();
@@ -208,14 +235,14 @@ const path = require('node:path');
     await step({turn:exec('idle')}, '3');
     observed = await observe('aggregate-caught-up');
     ok('the matching aggregate leaves the count and rows unchanged', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
-    await sessionState('turn', 2, 'working', 'Working');
+    await sessionState('turn', 4, 'working', 'Working');
     observed = await observe('session-start-before-aggregate');
     ok('a newly working session counts before aggregate publication', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
     await step({turn:exec('working')}, '4');
-    await sessionState('turn', 3, 'waiting', 'Needs You', { tasks: 1 });
+    await sessionState('turn', 5, 'waiting', 'Needs You', { tasks: 1 });
     observed = await observe('waiting-with-background');
     ok('waiting with a background task remains globally busy outside Working', observed.badge === '4' && observed.working.length === 3 && observed.groups.turn === 'chats-Needs You', JSON.stringify(observed));
-    await sessionState('turn', 4, 'waiting', 'Needs You');
+    await sessionState('turn', 6, 'waiting', 'Needs You');
     observed = await observe('waiting-without-background');
     ok('waiting without running work drops the count independently of aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
     await p.locator('#chat-filter').fill('far-turn');
@@ -247,10 +274,28 @@ const path = require('node:path');
     await settle();
     observed = await observe('removed-stale-aggregate');
     ok('a delayed aggregate containing a removed chat remains suppressed', observed.badge === '3', JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'session-observation-wake',stateEpoch:'1',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await settle();
+    ok('a late session event cannot recreate a deleted chat record', await p.evaluate(() => dinahChats.ref('wake') === null));
     await p.evaluate(() => { delete __execs.wake; __busy({}); });
     await settle();
     observed = await observe('removed-aggregate-caught-up');
     ok('aggregate omission of removed chat retains the correct count', observed.badge === '3', JSON.stringify(observed));
+    await p.evaluate(() => __emit('chat:restored', {sessionId:'wake'}));
+    await p.waitForFunction(() => dinahChats.ref('wake') && document.querySelector('#sessions [data-session-row="wake"]'));
+    await settle();
+    observed = await observe('explicit-restore');
+    ok('explicit restoration returns the chat closed without changing unrelated busy chats', observed.badge === '3' && observed.groups.wake === 'chats-Chats', JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'session-observation-wake',stateEpoch:'1',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await settle();
+    observed = await observe('restore-rejects-old-owner');
+    ok('restored chat rejects the old owner', observed.badge === '3' && observed.groups.wake === 'chats-Chats', JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'new-wake',stateEpoch:'2',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
+    await settle();
+    observed = await observe('restored-new-owner');
+    ok('a new owner can work after restore', observed.badge === '4' && observed.working.includes('wake'), JSON.stringify(observed));
+    await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'new-wake',stateEpoch:'2',stateVer:2,open:false,working:false,chatState:{life:'closed'}}));
+    await settle();
     await p.evaluate(() => __busy({unloaded:{state:'working',why:'working'}}));
     await settle();
     observed = await observe('aggregate-only-local');

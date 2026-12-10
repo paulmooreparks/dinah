@@ -10,6 +10,7 @@
 
   function create(adapter) {
     const records = {};
+    const removed = new Set();
     function get(id) {
       let session = records[id];
       if (!session) {
@@ -24,10 +25,14 @@
     var infoListeners = [];
     function onInfo(fn) { infoListeners.push(fn); }
     function applyInfo(session, info, again) {
+      if (removed.has(session.id) || records[session.id] !== session) return false;
       // A snapshot older than the one already applied is ignored (state-order.js).
       // Saved-only catalog entries cannot supersede a live versioned owner.
       if (again && info.stateVer === undefined && window.dinahStateOrder.held('agent:session', session.id)) return false;
       if (!window.dinahStateOrder.accept('agent:session', session.id, info, again)) return false;
+      return installInfo(session, info, again);
+    }
+    function installInfo(session, info, again) {
       session.info = Object.assign({}, session.info, info);
       if (Object.prototype.hasOwnProperty.call(info, 'title')) session.titleKnown = true;
       // A versioned snapshot is the whole of the chat's information, so what it leaves out is gone: a hold that
@@ -48,7 +53,25 @@
       document.dispatchEvent(new CustomEvent('dinah:session-info', { detail: { id: session.id } }));
       return true;
     }
-    return { records, get, applyInfo, onInfo, provider };
+    function remove(id) {
+      removed.add(id);
+      delete records[id];
+      // Keep the accepted owner watermark across removal and restore.
+    }
+    function restore(info) {
+      const id = info.sessionId;
+      if (!removed.delete(id)) {
+        const session = get(id);
+        applyInfo(session, info, true);
+        return session;
+      }
+      // The explicit restore authorizes saved metadata, not an older live owner.
+      delete records[id];
+      const session = get(id);
+      installInfo(session, info, true);
+      return session;
+    }
+    return { records, get, applyInfo, onInfo, provider, remove, restore, isRemoved: id => removed.has(id) };
   }
 
   window.dinahSessionStore = { create };

@@ -134,7 +134,7 @@
       adapter.disposeChat(s);
       if (s && s.log) s.log.remove();
       window.dinahChatState.setBusyRemoved(id, true);
-      delete sessions[id]; window.dinahStateOrder.forget(id);
+      adapter.removeSession(id);
       // Its cards go with it, those about it and the recovery cards for it as their original chat.
       notices.list(function (e) { return (e.target && e.target.chat === id) || (e.data && e.data.lead === id); }).forEach(function (e) { notices.remove(e.id); });
       listed = listed.filter(function (x) { return x.sessionId !== id; });
@@ -200,6 +200,7 @@
         listed = (inventory.chats || []).map(function (row) {
           return row.resolution === 'repair' && !row.sessionId ? Object.assign({}, row, { sessionId: row.chatId }) : row;
         });
+        listed = listed.filter(function (x) { return !adapter.isRemoved(x.sessionId); });
         listed.forEach(function (x) { var s = S(x.sessionId); if (!applyInfo(s, x, true)) return; if (s.view) s.view.refresh(); });
         clearInventoryError();
         drawSessions();
@@ -226,8 +227,8 @@
       put(win, 'data-win-count-label', 'busy');
       put(win, 'data-win-count', n > 0 ? n : null);
     }
-    document.addEventListener('dinah:execution-state', drawBusyCount);
-    document.addEventListener('pudl:windows-change', drawBusyCount);
+    document.addEventListener('dinah:execution-state', drawSessions);
+    document.addEventListener('pudl:windows-change', drawSessions);
 
     function when(iso) {
       if (!iso) return '';
@@ -279,7 +280,7 @@
         ++sessionListGeneration;
         window.dinahChatState.setBusyRemoved(row.sessionId, false);
         var info = { sessionId: row.sessionId, title: row.title, cwd: row.workspace, provider: row.provider, updatedAt: row.lastActivity, open: false, working: false, chatState: row.chatState || { life: 'closed' } };
-        var session = S(row.sessionId); applyInfo(session, info, true);
+        var session = adapter.restoreSession(info);
         var at = listed.findIndex(function (entry) { return entry.sessionId === row.sessionId; });
         if (at < 0) listed.push(info); else listed[at] = info;
         includeInDirectories(row.sessionId, session);
@@ -300,11 +301,13 @@
     };
 
     function drawSessions() {
-      drawBusyCount();
       announceChats();
       var chats = $('sessions'), workspaceChats = $('workspace-chats');
-      window.dinahRender.enqueue(chats, chats, function () {
+      // The global badge remains visible even when the Chats pane is hidden.
+      // Publish its count and the scoped rows in one render callback.
+      window.dinahRender.enqueue(chats, null, function () {
         drawSessionList(chats, $('chat-scope').value, $('chat-filter').value.trim().toLowerCase(), $('sessions-empty'), '');
+        drawBusyCount();
       });
       window.dinahRender.enqueue(workspaceChats, workspaceChats, function () {
         drawSessionList(workspaceChats, 'current', '', $('workspace-chats-empty'), 'workspace-');
@@ -329,7 +332,7 @@
         if (view.directory !== state || JSON.stringify([directoryQuery(host).workspace, directoryQuery(host).filter]) !== key) return;
         if (page.hasMore && (!page.after || page.after === state.after)) throw new Error('The chat directory cursor did not advance.');
         (page.chats || []).forEach(function (row) {
-          if (state.dropped && state.dropped.has(row.sessionId)) return;
+          if (adapter.isRemoved(row.sessionId) || state.dropped && state.dropped.has(row.sessionId)) return;
           if (!state.ids.includes(row.sessionId)) state.ids.push(row.sessionId);
           var s = S(row.sessionId);
           if (!applyInfo(s, row, true)) return;

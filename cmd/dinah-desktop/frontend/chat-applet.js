@@ -552,6 +552,7 @@
       s.arriving = {}; s.arrivingMore = 0; s.arrivingMoreLi = null;
     }
     function applySessionEvent(info) {
+      if (sessionStore.isRemoved(info.sessionId)) return;
       var s = S(info.sessionId);
       var previousProvider = s.info.provider;
       if (!applySessionInfo(s, info)) return;
