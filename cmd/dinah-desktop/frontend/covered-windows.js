@@ -1,4 +1,4 @@
-/* A wholly covered window body keeps its layout with visibility hidden.
+/* A wholly covered window keeps its body and content geometry.
 
    Every open window used to be laid out and painted in full on every frame
    in which anything on the page changed, however many windows lay on top of
@@ -9,11 +9,12 @@
 
    This file marks each window whose content area is completely covered by
    the windows above it with data-dinah-covered. On screen, app.css gives its
-   body visibility: hidden. The body retains its layout and mounted content,
-   including scroll positions. Its inherited visibility suppresses painting
-   and focus unless a descendant explicitly sets visibility: visible. Those
-   descendants remain behind the covering window. The frame and title bar
-   remain drawn. Printing does not use this rule.
+   body's direct children visibility: hidden. The body itself stays visible
+   so PUDL can measure potential content exposure, and its mounted children
+   retain their layout and scroll positions. Inherited visibility suppresses
+   paint and focus unless a deeper descendant explicitly sets visibility:
+   visible. The frame and title bar remain drawn. Printing does not use this
+   rule.
 
    The rule is exact, never a guess, since a wrong answer would show an empty
    window:

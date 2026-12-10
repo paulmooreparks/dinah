@@ -48,7 +48,7 @@ const { launch } = require('./lib/page');
     }, [doc, chat]);
     await frames();
     const covered = k => p.evaluate(k => document.querySelector('[data-win="' + k + '"]').hasAttribute('data-dinah-covered'), k);
-    ok('the document behind the chat is marked covered and retains its layout without paint', await covered(doc) && await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); const style = getComputedStyle(body); return style.visibility === 'hidden' && style.contentVisibility === 'visible' && body.getBoundingClientRect().height > 0; }, doc));
+    ok('the document behind the chat is marked covered and retains its layout without paint', await covered(doc) && await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); const style = getComputedStyle(body); return style.visibility === 'visible' && getComputedStyle(body.querySelector('.cm-content')).visibility === 'hidden' && style.contentVisibility === 'visible' && body.getBoundingClientRect().height > 0; }, doc));
     // The person works in the chat for a while.
     await p.locator('[data-win="' + chat + '"] [data-view-id="prompt"]').click();
     await p.keyboard.type('Some words typed into the chat in front.');

@@ -1055,12 +1055,13 @@ dialog.dialog.transfer-dialog .dialog-actions { position: static; flex: none; al
    marked (covered-windows.js), and its content leaves work undone until it is
    uncovered. */
 
-/* Hide wholly covered bodies without skipping their layout. At 4K, drawing
-   them all reproduced corruption of overlapping window layers. Descendants
-   that explicitly set visibility remain behind the covering window. The
-   coverage mark changes before the next frame when a body is exposed. */
+/* Hide the contents of wholly covered bodies without skipping their layout.
+   At 4K, painting every chat's contents reproduced corruption of overlapping
+   window layers. Keep the body itself visible: PUDL measures its potential
+   exposure to decide whether to build a saved chat. The coverage mark changes
+   before the next frame when a body is exposed. */
 @media screen {
-  .win[data-dinah-covered] > .win-body { visibility: hidden; }
+  .win[data-dinah-covered] > .win-body > * { visibility: hidden; }
 }
 
 /* The window's Loading chip, while a chat's history arrives behind its saved copy. */

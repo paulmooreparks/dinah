@@ -34,7 +34,7 @@ const { launch } = require('./lib/page');
       await frames();
     };
     const covered = k => p.evaluate(k => document.querySelector('[data-win="' + k + '"]').hasAttribute('data-dinah-covered'), k);
-    const drawn = k => p.evaluate(k => getComputedStyle(document.querySelector('[data-win="' + k + '"] > .win-body')).visibility, k);
+    const drawn = k => p.evaluate(k => getComputedStyle(document.querySelector('[data-win="' + k + '"] [data-view-id="prompt"]')).visibility, k);
 
     // The geometry by itself.
     ok('one rectangle over the whole target covers it', await p.evaluate(() => dinahCovered.covers({ left: 10, top: 10, right: 110, bottom: 110 }, [{ left: 0, top: 0, right: 200, bottom: 200 }])));
@@ -47,9 +47,9 @@ const { launch } = require('./lib/page');
     // SMALL by more than a corner's rounding on every side.
     const SMALL = '0.3,0.1,0.4,0.6', BIG = '0.28,0.07,0.44,0.66';
     await place({ [under]: SMALL, [over]: BIG });
-    ok('a window wholly within the one above is marked covered and its body is hidden', await covered(under) && await drawn(under) === 'hidden');
+    ok('a window wholly within the one above is marked covered and its prompt is hidden', await covered(under) && await drawn(under) === 'hidden');
     ok('the window in front is drawn', !await covered(over) && await drawn(over) !== 'hidden');
-    ok('covered layout remains available', await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); return getComputedStyle(body).contentVisibility === 'visible' && body.getBoundingClientRect().height > 0 && body.querySelector('.msg-text').getBoundingClientRect().height > 0; }, under));
+    ok('covered layout remains available', await p.evaluate(k => { const body = document.querySelector('[data-win="' + k + '"] > .win-body'); return getComputedStyle(body).contentVisibility === 'visible' && getComputedStyle(body).visibility === 'visible' && body.getBoundingClientRect().height > 0 && body.querySelector('.msg-text').getBoundingClientRect().height > 0; }, under));
     await p.emulateMedia({ media: 'print' });
     ok('print does not inherit screen-only coverage hiding', await drawn(under) === 'visible');
     await p.emulateMedia({ media: 'screen' });
@@ -124,7 +124,7 @@ const { launch } = require('./lib/page');
     await p.keyboard.press('End');
     const beforePassive = await prompt(under).inputValue();
     await place({ [under]: '0.26,0.1,0.4,0.6' });
-    ok('passive uncover makes the lower body visible without taking focus', !await covered(under) && await drawn(under) === 'visible' && await prompt(over).evaluate(el => el === document.activeElement));
+    ok('passive uncover makes the lower prompt visible without taking focus', !await covered(under) && await drawn(under) === 'visible' && await prompt(over).evaluate(el => el === document.activeElement));
     await p.keyboard.type(' passive');
     ok('passive uncover keeps actual keyboard input with the upper chat', await prompt(over).inputValue() === 'Upper draft passive' && await prompt(under).inputValue() === beforePassive);
     await place({ [under]: SMALL });
