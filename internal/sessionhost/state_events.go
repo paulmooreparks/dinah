@@ -50,12 +50,21 @@ func NewStateClock() *StateClock { return NewStateClockGen(rand.Text()) }
 // NewStateClockGen makes a counter with a given generation, for an owner that
 // already has one.
 func NewStateClockGen(gen string) *StateClock {
+	return &StateClock{gen: gen, epoch: nextStateOwnerEpoch()}
+}
+
+func nextStateOwnerEpoch() uint64 {
 	epoch := stateOwnerEpoch.Add(1)
 	if epoch == 0 {
 		panic("state owner epoch exhausted")
 	}
-	return &StateClock{gen: gen, epoch: epoch}
+	return epoch
 }
+
+// ReserveRetirementEpoch allocates an inclusive owner fence after a removed
+// chat's old owners have been disposed and before it can open again. Even
+// a removal of a closed chat has a distinct fence.
+func ReserveRetirementEpoch() string { return strconv.FormatUint(nextStateOwnerEpoch(), 10) }
 
 // Epoch orders owner construction within this desktop process. It is encoded
 // as a decimal string so page comparisons do not lose uint64 precision.

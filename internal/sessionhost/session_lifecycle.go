@@ -142,8 +142,9 @@ type SessionLifecycle struct {
 	// opening has the opens in flight, by chat, so that two opens of one
 	// chat, such as the page's connect and the engine's own after the grace,
 	// take turns instead of each calling the agent.
-	openMu  sync.Mutex
-	opening map[string]*openCall
+	openMu   sync.Mutex
+	opening  map[string]*openCall
+	removing map[string]bool
 
 	// LoadLimit replaces ReopenLoadLimit when it is positive, which a test
 	// uses to meet the limit quickly. It is set before the first open.
@@ -636,8 +637,39 @@ func (l *SessionLifecycle) OpenExact(ws, id string) (Info, error) {
 	return l.openExact(ws, id, nil, false)
 }
 
+// ReserveRemoval excludes provider opening before cleanup begins and until
+// its owner retirement has been published. An already admitted open must
+// settle first. The release does not undo durable removal.
+func (l *SessionLifecycle) ReserveRemoval(ids []string) (func(), bool) {
+	ids = append([]string(nil), ids...)
+	l.openMu.Lock()
+	defer l.openMu.Unlock()
+	for _, id := range ids {
+		if l.opening[id] != nil || l.removing[id] {
+			return nil, false
+		}
+	}
+	if l.removing == nil {
+		l.removing = make(map[string]bool)
+	}
+	for _, id := range ids {
+		l.removing[id] = true
+	}
+	return func() {
+		l.openMu.Lock()
+		defer l.openMu.Unlock()
+		for _, id := range ids {
+			delete(l.removing, id)
+		}
+	}, true
+}
+
 func (l *SessionLifecycle) openExact(ws, id string, override map[string]json.RawMessage, full bool) (Info, error) {
 	l.openMu.Lock()
+	if l.removing[id] {
+		l.openMu.Unlock()
+		return Info{}, errors.New("this chat is being removed")
+	}
 	if call, ok := l.opening[id]; ok {
 		l.openMu.Unlock()
 		<-call.done

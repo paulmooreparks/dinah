@@ -100,7 +100,7 @@ func (a *App) stageClosedFoundationRecycle(id string) error {
 	a.emitChatPins(pins)
 	a.sendTeamStates()
 	a.sendChatStates()
-	a.emit("chat:removed", map[string]string{"sessionId": id})
+	a.publishRemovedChats([]string{id})
 	return nil
 }
 
@@ -155,7 +155,7 @@ func (a *App) restoreClosedFoundationRecycle(id string) error {
 		if err == nil {
 			a.sendTeamStates()
 			a.sendChatStates()
-			a.emit("chat:restored", map[string]string{"sessionId": id})
+			a.publishRestoredChat(id)
 		}
 		return err
 	}
@@ -235,7 +235,7 @@ func (a *App) restoreClosedFoundationRecycle(id string) error {
 	}
 	a.sendTeamStates()
 	a.sendChatStates()
-	a.emit("chat:restored", map[string]string{"sessionId": id})
+	a.publishRestoredChat(id)
 	return nil
 }
 

@@ -69,6 +69,9 @@ func (a *App) afterNativePrompt(s *Session, promptErr error) error {
 }
 
 func (a *App) beforeNativeOpen(ws, id string, override map[string]json.RawMessage) (SessionInfo, bool, error) {
+	if a.removedChat(id) {
+		return SessionInfo{}, true, errors.New("this chat was removed")
+	}
 	if a.foundation != nil {
 		return a.beforeFoundationOpen(ws, id, override)
 	}

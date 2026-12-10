@@ -6,6 +6,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestStateEpochJSONPreservesDecimalPrecision(t *testing.T) {
@@ -71,5 +72,39 @@ func TestStateEpochAttachmentChangeUsesSameVersionClock(t *testing.T) {
 	}
 	if observation.Current() {
 		t.Fatal("an earlier attachment observation remained current")
+	}
+}
+
+func TestRetirementExcludesAlreadyAdmittedOpening(t *testing.T) {
+	entered, release := make(chan struct{}), make(chan struct{})
+	var mu sync.Mutex
+	var runtime Runtime
+	l := NewSessionLifecycle(&mu, &runtime, SessionLifecycleHost{BeforeOpen: func(_, id string, _ map[string]json.RawMessage) (Info, bool, error) {
+		close(entered)
+		<-release
+		return Info{ID: id}, true, nil
+	}})
+	done := make(chan error, 1)
+	go func() { _, err := l.OpenExact("invented", "chat"); done <- err }()
+	select {
+	case <-entered:
+	case <-time.After(time.Second):
+		t.Fatal("opening not admitted")
+	}
+	if end, ok := l.ReserveRemoval([]string{"chat"}); ok {
+		end()
+		t.Fatal("removal admitted while open in flight")
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	end, ok := l.ReserveRemoval([]string{"chat"})
+	if !ok {
+		t.Fatal("settled opening unexpectedly blocks removal")
+	}
+	defer end()
+	if _, err := l.OpenExact("invented", "chat"); err == nil {
+		t.Fatal("opening admitted during removal")
 	}
 }

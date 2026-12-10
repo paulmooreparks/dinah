@@ -25,6 +25,8 @@ type Runtime struct {
 	wake          bushost.Scheduler
 	// deliveryOpens maps the current attempt to its exact resolved opening route.
 	deliveryOpens map[string]deliveryOpen
+	// retiredOwners keeps the last removal fence for the lifetime of this host.
+	retiredOwners map[string]string
 	// chatLogs keeps the total of the open chats' event logs. A chat's log
 	// joins it when the chat is put here and leaves when it is removed.
 	chatLogs *ChatLogs
@@ -72,6 +74,29 @@ func (r *Runtime) deliveryBackgroundLocked(target string) (opening, reserved, wa
 		warm = warm || warming
 	}
 	return opening, reserved, warm && !reserved
+}
+
+// RetireOwnersLocked records one new process-local cutoff for all identities
+// in the removed logical chat. Call after disposal under the cleanup lock.
+func (r *Runtime) RetireOwnersLocked(ids []string) string {
+	cutoff := ReserveRetirementEpoch()
+	if r.retiredOwners == nil {
+		r.retiredOwners = make(map[string]string)
+	}
+	for _, id := range ids {
+		r.retiredOwners[id] = cutoff
+	}
+	return cutoff
+}
+
+// RetiredThroughEpochLocked repeats the last removal boundary on restore.
+// Zero means this host has never removed that chat; a prior host's events
+// cannot reach the replacement page.
+func (r *Runtime) RetiredThroughEpochLocked(id string) string {
+	if cutoff := r.retiredOwners[id]; cutoff != "" {
+		return cutoff
+	}
+	return "0"
 }
 
 type noCopy struct{}

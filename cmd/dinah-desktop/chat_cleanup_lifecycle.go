@@ -78,6 +78,11 @@ func (a *App) stageFoundationRecycle(id string) error {
 	if id == "" {
 		return refuseChatCleanup("A chat ID is required to delete a chat.")
 	}
+	release, ok := a.sessionsLifecycle().ReserveRemoval([]string{id})
+	if !ok {
+		return refuseChatCleanup("Wait for this chat's current opening to finish.")
+	}
+	defer release()
 	ctx := context.Background()
 	entry, err := a.foundation.RecycleEntry(ctx, id)
 	if err == nil {
@@ -199,6 +204,14 @@ func (a *App) stageChatCleanup(id string) error {
 		return refuseChatCleanup(row.Refusal)
 	}
 	ids := make([]string, 0, len(membership.Members))
+	for _, m := range membership.Members {
+		ids = append(ids, m.SessionID)
+	}
+	release, ok := a.sessionsLifecycle().ReserveRemoval(ids)
+	if !ok {
+		return refuseChatCleanup("Wait for this chat's current opening to finish.")
+	}
+	defer release()
 	held := []*Session{}
 	defer func() {
 		for _, s := range held {
@@ -206,7 +219,6 @@ func (a *App) stageChatCleanup(id string) error {
 		}
 	}()
 	for _, m := range membership.Members {
-		ids = append(ids, m.SessionID)
 		if _, active := a.transferRunning.Load(m.SessionID); active {
 			return refuseChatCleanup("Wait for this chat's switch or recovery to finish.")
 		}
@@ -431,9 +443,11 @@ func (a *App) finishRetainingChat(group string) error {
 	// Publish those changes before a caller starts its next inventory read.
 	a.sendTeamStates()
 	a.sendChatStates()
+	ids := make([]string, 0, len(archive.Membership.Members))
 	for _, member := range archive.Membership.Members {
-		a.emit("chat:removed", map[string]string{"sessionId": member.SessionID})
+		ids = append(ids, member.SessionID)
 	}
+	a.publishRemovedChats(ids)
 	a.emit("notification:delivery", nil)
 	return nil
 }
@@ -512,13 +526,26 @@ func (a *App) cleanupResult(id, status string, err error) ChatCleanupResult {
 			}
 		}
 	}
+	if result.OK && (status == "removed" || status == "restored") {
+		result.RetiredThroughEpoch = a.retiredThroughEpoch(id)
+		if result.Row != nil && result.RetiredThroughEpoch == "0" {
+			for _, member := range result.Row.SessionIDs {
+				if cutoff := a.retiredThroughEpoch(member); cutoff != "0" {
+					result.RetiredThroughEpoch = cutoff
+					break
+				}
+			}
+		}
+	}
 	return result
 }
 
 func (a *App) RemoveChats(ids []string) []ChatCleanupResult {
 	results := make([]ChatCleanupResult, 0, len(ids))
 	for _, id := range ids {
-		results = append(results, a.cleanupResult(id, "removed", a.RemoveChat(id)))
+		a.chatCleanupMu.Lock()
+		results = append(results, a.cleanupResult(id, "removed", a.stageChatCleanup(id)))
+		a.chatCleanupMu.Unlock()
 	}
 	return results
 }
@@ -621,7 +648,7 @@ func (a *App) finishRestoredCleanup(group string) error {
 		// of the archive now where the agent runs, and before the chat is
 		// loaded otherwise (agent_threads.go).
 		a.unarchiveAgentThread(a.liveThreadConnection(providerForSession(id)), id)
-		a.emit("chat:restored", map[string]string{"sessionId": id})
+		a.publishRestoredChat(id)
 	}
 	a.emit("notification:delivery", nil)
 	return nil

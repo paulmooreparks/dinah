@@ -48,6 +48,7 @@ type ChatCleanupListing struct {
 type ChatCleanupResult struct {
 	SessionID              string            `json:"sessionId"`
 	OK                     bool              `json:"ok"`
+	RetiredThroughEpoch    string            `json:"retiredThroughEpoch,omitempty"`
 	Status                 string            `json:"status"`
 	Error                  string            `json:"error"`
 	Row                    *ChatCleanupRow   `json:"row"`
