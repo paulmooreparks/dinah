@@ -13,21 +13,27 @@ import (
 func TestBusWatcherQuiescesAfterEmptyRelayChecks(t *testing.T) {
 	a, _ := providerTestApp(t)
 	a.settings.HostNotificationsOff = true
-	changes := make(chan bus.ViewChangeSet, 16)
+	changes := make(chan any, 16)
 	a.sink = func(name string, data any) {
 		if name == "bus:changed" {
-			if c, ok := data.(bus.ViewChangeSet); ok {
-				changes <- c
-			}
+			changes <- data
 		}
 	}
 	host := a.busHost()
+	// Establish the isolated bus before starting the observation clock.
+	if _, err := host.Bus(); err != nil {
+		t.Fatal(err)
+	}
 	host.StartWatcher(context.Background())
 	defer host.StopWatcher()
 	next := func() bus.ViewChangeSet {
 		t.Helper()
 		select {
-		case c := <-changes:
+		case event := <-changes:
+			c, ok := event.(bus.ViewChangeSet)
+			if !ok {
+				t.Fatalf("expected scoped watcher event, got %T", event)
+			}
 			return c
 		case <-time.After(5 * time.Second):
 			t.Fatal("the real watcher did not publish the expected change")
@@ -37,8 +43,8 @@ func TestBusWatcherQuiescesAfterEmptyRelayChecks(t *testing.T) {
 	quiet := func() {
 		t.Helper()
 		select {
-		case c := <-changes:
-			t.Fatalf("empty relay checks republished: counter=%d revision=%d identity=%d structure=%d rooms=%d full=%v", c.Counter, c.Revision, c.Identity, c.Structure, len(c.Rooms), c.Full)
+		case event := <-changes:
+			t.Fatalf("empty relay checks republished: %+v", event)
 		case <-time.After(2200 * time.Millisecond):
 		}
 	}
