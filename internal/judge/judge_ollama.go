@@ -45,8 +45,8 @@ type ollamaRequest struct {
 
 type ollamaReply struct {
 	Message         ollamaMessage `json:"message"`
-	PromptEvalCount int           `json:"prompt_eval_count"`
-	EvalCount       int           `json:"eval_count"`
+	PromptEvalCount *int          `json:"prompt_eval_count"`
+	EvalCount       *int          `json:"eval_count"`
 	Error           string        `json:"error"`
 }
 
@@ -102,6 +102,15 @@ func (o *Ollama) Ask(ctx context.Context, r Request) (Response, error) {
 		return resp, fmt.Errorf("ollama answered %s", res.Status)
 	}
 	resp.Text = reply.Message.Content
-	resp.Cost = Cost{In: reply.PromptEvalCount, Out: reply.EvalCount}
+	// The documented /api/chat counts are tokens. Preserve the absence of
+	// reported counts rather than assigning a unit to an unreported cost.
+	if reply.PromptEvalCount != nil {
+		resp.Cost.Unit = "tokens"
+		resp.Cost.In = *reply.PromptEvalCount
+	}
+	if reply.EvalCount != nil {
+		resp.Cost.Unit = "tokens"
+		resp.Cost.Out = *reply.EvalCount
+	}
 	return resp, nil
 }

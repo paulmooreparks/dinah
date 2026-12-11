@@ -27,7 +27,7 @@ func TestTheOllamaJudgeAsksAtTemperatureZeroWithAFixedSeed(t *testing.T) {
 	o := &Ollama{Host: srv.URL + "/", Model: "tiny:4b"}
 	resp, err := o.Ask(context.Background(), Request{System: "You write titles.", Input: `{"line":"x"}`, MaxTokens: 60})
 	if err != nil || resp.Text != "Parser release" || resp.Model != "tiny:4b" || resp.Temperature != 0 || resp.Seed != DefaultSeed ||
-		resp.Cost != (Cost{In: 41, Out: 3}) {
+		resp.Cost != (Cost{Unit: "tokens", In: 41, Out: 3}) {
 		t.Fatalf("%+v %v", resp, err)
 	}
 	if _, err := o.Ask(context.Background(), Request{System: "You write titles.", Input: `{"line":"x"}`, MaxTokens: 60}); err != nil {
@@ -98,5 +98,35 @@ func TestTheOllamaJudgeReportsFailures(t *testing.T) {
 	}
 	if rec := only(t, j); rec.Why != WhyLate || rec.ElapsedMs > 5*shortTitle.Deadline.Milliseconds() {
 		t.Fatalf("a slow server was decided after %d ms against a deadline of %v (wall time %v)", rec.ElapsedMs, shortTitle.Deadline, elapsed)
+	}
+}
+
+func TestOllamaReportedUsageHasTokenUnit(t *testing.T) {
+	for _, row := range []struct {
+		name   string
+		status int
+		body   string
+		want   Cost
+		failed bool
+	}{
+		{"reported", 200, `{"message":{"content":"reply"},"prompt_eval_count":12,"eval_count":3}`, Cost{Unit: "tokens", In: 12, Out: 3}, false},
+		{"explicit-zero", 200, `{"message":{"content":"reply"},"prompt_eval_count":0,"eval_count":0}`, Cost{Unit: "tokens"}, false},
+		{"input-only", 200, `{"message":{"content":"reply"},"prompt_eval_count":12}`, Cost{Unit: "tokens", In: 12}, false},
+		{"omitted", 200, `{"message":{"content":"reply"}}`, Cost{}, false},
+		{"null", 200, `{"message":{"content":"reply"},"prompt_eval_count":null,"eval_count":null}`, Cost{}, false},
+		{"refusal", 404, `{"error":"invented refusal","prompt_eval_count":12,"eval_count":3}`, Cost{}, true},
+		{"malformed", 200, `not JSON`, Cost{}, true},
+	} {
+		t.Run(row.name, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.WriteHeader(row.status)
+				io.WriteString(w, row.body)
+			}))
+			defer srv.Close()
+			resp, err := (&Ollama{Host: srv.URL, Model: "invented"}).Ask(t.Context(), Request{})
+			if (err != nil) != row.failed || resp.Cost != row.want {
+				t.Fatalf("cost %+v err=%v; want %+v failed=%v", resp.Cost, err, row.want, row.failed)
+			}
+		})
 	}
 }

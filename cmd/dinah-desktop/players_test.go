@@ -34,7 +34,7 @@ func TestAPlayerIsAskedByProviderAndModel(t *testing.T) {
 	if err != nil || resp.Text != "Judged line" || resp.Provider != "ollama" || resp.Model != "tiny:4b" {
 		t.Fatalf("the player answered %+v %v", resp, err)
 	}
-	if resp.Cost.Unknown || resp.Cost.In != 12 || resp.Cost.Out != 3 {
+	if resp.Cost.Unknown || resp.Cost.Unit != "tokens" || resp.Cost.In != 12 || resp.Cost.Out != 3 {
 		t.Fatalf("the player's cost is %+v", resp.Cost)
 	}
 	if rows, _ := a.JudgementRecords(JudgementFilter{}); len(rows.Records) != 0 {
