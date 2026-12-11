@@ -3,7 +3,7 @@
 <!-- upstream-adoption:start -->
 The current portable applet release is v0.2.136, with manifest digest `8490beb43eb5872c14272d9de5a6c1502cc00752bccd4b43be8e78220e2af45b`.
 
-The host supplies PUDL 0.116.2; the applet release was built against PUDL 0.116.1. Equal versions require identical distribution bytes. A patch difference requires the same major and minor versions.
+The host supplies PUDL 0.116.3; the applet release was built against PUDL 0.116.1. Equal versions require identical distribution bytes. A patch difference requires the same major and minor versions.
 
 See `frontend/YAVC.md`, `frontend/PUDL.md` and `frontend/upstream-releases.json` under `cmd/dinah-desktop` for the release records.
 <!-- upstream-adoption:end -->
