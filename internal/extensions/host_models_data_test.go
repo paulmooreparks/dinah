@@ -80,3 +80,19 @@ func TestHostModelsAskAndPrivateData(t *testing.T) {
 		t.Fatalf("a deleted document was read: %+v %v", gone, err)
 	}
 }
+
+func TestCancelledSpendWaitDoesNotEnterProvider(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	asked := 0
+	m := New(t.TempDir(), Hooks{
+		Spend: func(context.Context, string, string) { cancel() },
+		Ask:   func(context.Context, extension.AskInput) extension.AskResult { asked++; return extension.AskResult{} },
+	})
+	defer m.Close()
+	raw, _ := json.Marshal(extension.AskInput{Provider: "invented", Model: "small"})
+	_, err := m.hostCall(ctx, scope{extensionID: "test.cards", permissions: []string{extension.PermissionModelsAsk}}, "host.ask", raw)
+	if err != context.Canceled || asked != 0 {
+		t.Fatalf("cancelled wait entered provider: %d %v", asked, err)
+	}
+}

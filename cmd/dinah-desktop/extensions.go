@@ -163,7 +163,7 @@ func (a *App) ExtensionCall(id, action, workspace, input, requestID string) (jso
 	}
 	ctx, cancel := context.WithTimeout(ctx, extensionActionDeadline)
 	defer cancel()
-	result, err := host.Run(ctx, ws.Path, "applet", "extension:"+id, requestID, ref, input, digest, time.Now().Add(extensionActionDeadline))
+	result, err := host.RunExtensionPane(ctx, ws.Path, id, requestID, ref, input, digest, time.Now().Add(extensionActionDeadline))
 	return json.RawMessage(result), err
 }
 func (a *App) CancelExtensionCall(id, workspace, requestID string) error {
@@ -264,18 +264,32 @@ func (a *App) extensionAsk(ctx context.Context, in extension.AskInput) extension
 // is about to spend the person's model usage, which extension and which
 // provider, unless the person asked not to be told again for that extension.
 // The page shows it as a toast that stays until it is dismissed.
-func (a *App) extensionSpend(_ context.Context, id, provider string) {
+func (a *App) extensionSpend(ctx context.Context, id, provider string) {
 	a.mu.Lock()
 	quiet := slices.Contains(a.settings.QuietSpendExtensions, id)
 	if a.spentExtensions == nil {
-		a.spentExtensions = map[string]bool{}
+		a.spentExtensions = map[string]chan struct{}{}
 	}
-	first := !a.spentExtensions[id]
-	a.spentExtensions[id] = true
+	done, seen := a.spentExtensions[id]
+	if !seen {
+		done = make(chan struct{})
+		a.spentExtensions[id] = done
+	}
 	a.mu.Unlock()
-	if quiet || !first {
+	if seen {
+		// A second request for the same extension cannot enter the
+		// provider ahead of the first required notice.
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
 		return
 	}
+	defer close(done)
+	if quiet {
+		return
+	}
+
 	name := id
 	if installed, err := a.extensionManager().Installed(id); err == nil && installed.Manifest.Title != "" {
 		name = installed.Manifest.Title

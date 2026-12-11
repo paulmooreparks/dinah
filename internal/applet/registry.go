@@ -39,7 +39,7 @@ func Effectful(capability string) bool {
 		return true
 	}
 	switch capability {
-	case "diagnostics.control", "workspace.write", "settings.write", "window.command", "chat.ask", "terminal.open":
+	case "diagnostics.control", "workspace.write", "settings.write", "window.command", "chat.ask", "terminal.open", "models.ask":
 		return true
 	}
 	return false
@@ -73,7 +73,7 @@ func SupportedCapability(capability string) bool {
 		return true
 	}
 	switch capability {
-	case "person.approval", "diagnostics.read", "diagnostics.control", "artifact.create", "attention.request", "notification.post", "request.withdraw", "workspace.read", "workspace.write", "chat.read", "settings.read", "settings.write", "window.read", "window.command", "chat.ask", "terminal.open", "team.manage":
+	case "person.approval", "diagnostics.read", "diagnostics.control", "artifact.create", "attention.request", "notification.post", "request.withdraw", "workspace.read", "workspace.write", "chat.read", "settings.read", "settings.write", "window.read", "window.command", "chat.ask", "terminal.open", "team.manage", "models.ask", "data.private":
 		return true
 	}
 	return false

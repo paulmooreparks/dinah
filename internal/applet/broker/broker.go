@@ -271,6 +271,10 @@ func (b *Broker) StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expe
 // StartIDContext retains host authorization values and their revocation lifetime.
 // The parent must outlive the initiating HTTP request. No context is persisted.
 func (b *Broker) StartIDContext(parent context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (Invocation, error) {
+	return b.startIDContext(parent, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline, false)
+}
+
+func (b *Broker) startIDContext(parent context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time, paneDeadline bool) (Invocation, error) {
 	if err := parent.Err(); err != nil {
 		return Invocation{}, err
 	}
@@ -313,6 +317,12 @@ func (b *Broker) StartIDContext(parent context.Context, workspace, ownerKind, ow
 		return Invocation{}, fmt.Errorf("%w: %v", ErrRecovery, err)
 	}
 	if err == nil {
+		// Only the authenticated extension pane uses a host-generated
+		// deadline; a repeated call has no caller-supplied deadline to match.
+		// Select the original under the same admission lock as its identity.
+		if paneDeadline {
+			deadline = v.Deadline
+		}
 		if v.OwnerKind != ownerKind || v.OwnerID != ownerID || v.Action != ref || v.Digest != digest || v.InputJSON != inputJSON || !v.Deadline.Equal(deadline) {
 			return Invocation{}, fmt.Errorf("%w: invocation identity was reused with different context", ErrRecovery)
 		}
@@ -329,6 +339,9 @@ func (b *Broker) StartIDContext(parent context.Context, workspace, ownerKind, ow
 			return Invocation{}, err
 		}
 		return PublicView(v), nil
+	}
+	if ex := b.running(b.key(workspace, id)); ex != nil && ex.unrecorded {
+		return Invocation{}, fmt.Errorf("%w: invocation identity is already in use", ErrRecovery)
 	}
 	v = Invocation{ID: id, Workspace: workspace, OwnerKind: ownerKind, OwnerID: ownerID, Action: ref, Digest: digest, InputJSON: inputJSON, Status: "running", Deadline: deadline, Created: time.Now().UTC()}
 	if err := b.executeContext(parent, v); err != nil {
@@ -674,13 +687,24 @@ func (b *Broker) Cancel(workspace, ownerKind, ownerID, id string) error {
 // context.DeadlineExceeded for one cancelled or timed out. Cancelling ctx
 // cancels the invocation.
 func (b *Broker) Run(ctx context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (string, error) {
+	return b.runWithDeadlinePolicy(ctx, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline, false)
+}
+
+// RunExtensionPane assigns a host-generated deadline to a new pane request.
+// On a repeated recorded ID it keeps the original deadline, while all other
+// invocation identity checks remain the same as Run.
+func (b *Broker) RunExtensionPane(ctx context.Context, workspace, extensionID, id, ref, inputJSON, expectedDigest string, deadline time.Time) (string, error) {
+	return b.runWithDeadlinePolicy(ctx, workspace, "applet", "extension:"+extensionID, id, ref, inputJSON, expectedDigest, deadline, true)
+}
+
+func (b *Broker) runWithDeadlinePolicy(ctx context.Context, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest string, deadline time.Time, paneDeadline bool) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	if b.unrecorded(ownerKind, ownerID, ref) {
 		return b.runUnrecorded(ctx, workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline)
 	}
-	if _, err := b.StartID(workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline); err != nil {
+	if _, err := b.startIDContext(context.Background(), workspace, ownerKind, ownerID, id, ref, inputJSON, expectedDigest, deadline, paneDeadline); err != nil {
 		return "", err
 	}
 	// The wait ends when this broker's execution of the invocation finishes,
@@ -737,6 +761,12 @@ func (b *Broker) unrecorded(ownerKind, ownerID, ref string) bool {
 	if err != nil || action.Effect != "read" {
 		return false
 	}
+	// A signed models.ask grant can spend provider usage even when the
+	// action advertises a read effect. Preserve its once-only invocation
+	// record without changing consent for that explicit effect.
+	if action.Replay == "once" && slices.Contains(action.Capabilities, "models.ask") {
+		return false
+	}
 	return !slices.Contains(action.Capabilities, "artifact.create") && !slices.Contains(action.Capabilities, "attention.request")
 }
 
@@ -775,16 +805,28 @@ func (b *Broker) runUnrecorded(ctx context.Context, workspace, ownerKind, ownerI
 	defer cancel()
 	key := b.key(workspace, id)
 	ex := &execution{action: ref, replay: action.Replay, effect: action.Effect, cancel: cancel, done: make(chan struct{}), unrecorded: true, ownerKind: ownerKind, owner: ownerID, workspace: workspace}
+	// A pane's polling read still makes no record, but cannot reuse the
+	// identity of a durable model invocation. Serialize admission only.
+	unlock := b.lock(workspace, id)
+	if _, err := b.Read(workspace, id); !errors.Is(err, os.ErrNotExist) {
+		unlock()
+		if err != nil {
+			return "", fmt.Errorf("%w: %v", ErrRecovery, err)
+		}
+		return "", fmt.Errorf("%w: invocation identity was reused with different context", ErrRecovery)
+	}
 	b.mu.Lock()
 	if b.active == nil {
 		b.active = map[string]*execution{}
 	}
 	if b.active[key] != nil {
 		b.mu.Unlock()
+		unlock()
 		return "", fmt.Errorf("%w: invocation identity is already in use", ErrRecovery)
 	}
 	b.active[key] = ex
 	b.mu.Unlock()
+	unlock()
 	defer func() {
 		b.mu.Lock()
 		delete(b.active, key)
