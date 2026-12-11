@@ -719,6 +719,7 @@
   }
   var pageAsks = {
     diagnostics: function (args) { return window.dinahAgentDiagnostics.request(args); },
+    'extension-first-spend': function (args) { return window.dinahExtensions.firstSpend(args); },
     windows: function (args) {
       var s = window.pudlWindows.state();
       return { windows: windowsOf(args).map(function (w) {

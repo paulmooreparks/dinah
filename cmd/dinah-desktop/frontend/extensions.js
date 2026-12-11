@@ -793,22 +793,66 @@
      that stays until it is dismissed, with Don't show this again kept for that
      extension (the Games mockup Paul approved on 9 December 2026). It is a
      toast, not a Notifications card. */
+  const spendToasts = new Map();
   function firstSpend(detail) {
-    if (!detail || !detail.id || !window.pudlToast) return;
-    const toast = window.pudlToast(detail.name + ' is using your models', { sticky: true });
-    const text = element('div', '', 'toast-text extension-spend');
-    const quiet = element('input');
-    quiet.type = 'checkbox';
-    const label = element('label', '', 'check');
-    label.append(quiet, document.createTextNode(" Don't show this again"));
-    text.append(element('strong', detail.name + ' is using your models'), document.createTextNode('Its requests count toward your ' + detail.provider + ' usage.'), label);
-    toast.querySelector('.toast-text').replaceWith(text);
-    toast.querySelector('.toast-close').addEventListener('click', () => {
-      if (quiet.checked) Promise.resolve().then(() => app().SetExtensionSpendNotice(detail.id, false)).catch(dinahHost.fail);
+    if (!detail || !detail.id || !detail.name || !detail.provider || !window.pudlToast) throw Error('The model usage notice is unavailable.');
+    // A failed acknowledgement can be retried with a fresh page question.
+    // Keep an existing notice rather than stacking duplicate sticky toasts.
+    let notice = spendToasts.get(detail.id);
+    if (!notice || (!notice.toast.isConnected && notice.mounted)) {
+      notice = { toast: window.pudlToast(detail.name + ' is using your models', { sticky: true }), mounted: false };
+      spendToasts.set(detail.id, notice);
+    }
+    const toast = notice.toast;
+    if (notice.name !== detail.name || notice.provider !== detail.provider) {
+      const text = element('div', '', 'toast-text extension-spend');
+      const quiet = element('input');
+      quiet.type = 'checkbox';
+      quiet.checked = !!notice.quiet?.checked;
+      const label = element('label', '', 'check');
+      label.append(quiet, document.createTextNode(" Don't show this again"));
+      text.append(element('strong', detail.name + ' is using your models'), document.createTextNode('Its requests count toward your ' + detail.provider + ' usage.'), label);
+      toast.querySelector('.toast-text').replaceWith(text);
+      Object.assign(notice, { name: detail.name, provider: detail.provider, text, quiet });
+      toast.querySelector('.toast-close').onclick = () => {
+        if (spendToasts.get(detail.id) === notice) spendToasts.delete(detail.id);
+        if (quiet.checked) Promise.resolve().then(() => app().SetExtensionSpendNotice(detail.id, false)).catch(dinahHost.fail);
+      };
+    }
+    const text = notice.text;
+    // Two successive animation callbacks with a mounted, visible notice
+    // give the shell a rendering opportunity before answering. This does
+    // not certify physical display presentation or that a person read it.
+    return new Promise((resolve, reject) => {
+      let frame, ready = false;
+      const timeout = setTimeout(() => {
+        cancelAnimationFrame(frame);
+        if (!toast.isConnected && spendToasts.get(detail.id) === notice) spendToasts.delete(detail.id);
+        reject(Error('The model usage notice did not become ready.'));
+      }, 14000);
+      function check() {
+        try {
+          if (toast.isConnected) notice.mounted = true;
+          const rect = text.getBoundingClientRect();
+          const visible = toast.isConnected && text.isConnected && rect.width > 0 && rect.height > 0 &&
+            rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth &&
+            toast.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
+          if (visible && ready) {
+            clearTimeout(timeout);
+            resolve({ ready: true });
+          } else {
+            ready = visible;
+            frame = requestAnimationFrame(check);
+          }
+        } catch (error) {
+          clearTimeout(timeout);
+          reject(error);
+        }
+      }
+      frame = requestAnimationFrame(check);
     });
   }
   if (window.runtime) {
-    window.dinahHost.on('extension:first-spend', firstSpend);
     window.dinahHost.on('extensions:error', message => dinahHost.fail(Error(message)));
     window.dinahHost.on('extensions:changed', () => reload().catch(dinahHost.fail));
     window.dinahHost.onResync(() => reload());
@@ -830,7 +874,7 @@
     if (!view) throw Error('The extension that opens this file is unavailable. Open Extensions to enable or install it.');
     return openView(record.manifest, view, link.state, { workspace: link.resource.workspaceId });
   }
-  window.dinahExtensions = { reload, openFile, catalog: () => catalog.slice() };
+  window.dinahExtensions = { reload, openFile, firstSpend, catalog: () => catalog.slice() };
   const reviews = new Map();
   if (window.runtime) {
     // The keys of reviews already shown, kept after they end, so one that a reread

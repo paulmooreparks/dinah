@@ -486,7 +486,9 @@ func (m *Manager) hostCall(ctx context.Context, s scope, tool string, raw json.R
 			return nil, errors.New("models are unavailable")
 		}
 		if m.Hooks.Spend != nil {
-			m.Hooks.Spend(ctx, s.extensionID, in.Provider)
+			if err := m.Hooks.Spend(ctx, s.extensionID, in.Provider); err != nil {
+				return nil, err
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			return nil, err

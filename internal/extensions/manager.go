@@ -40,7 +40,7 @@ type Hooks struct {
 	// Spend is told, before an extension's ask, which extension is about to
 	// spend the person's usage of which provider, so the window can say so
 	// the first time (host.ask).
-	Spend func(ctx context.Context, extensionID, provider string)
+	Spend func(ctx context.Context, extensionID, provider string) error
 }
 type process struct {
 	session   *mcp.ClientSession

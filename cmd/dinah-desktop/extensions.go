@@ -264,30 +264,50 @@ func (a *App) extensionAsk(ctx context.Context, in extension.AskInput) extension
 // is about to spend the person's model usage, which extension and which
 // provider, unless the person asked not to be told again for that extension.
 // The page shows it as a toast that stays until it is dismissed.
-func (a *App) extensionSpend(ctx context.Context, id, provider string) {
+type extensionSpendAttempt struct {
+	done chan struct{}
+	err  error
+}
+
+func (a *App) extensionSpend(ctx context.Context, id, provider string) (err error) {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	a.mu.Lock()
 	quiet := slices.Contains(a.settings.QuietSpendExtensions, id)
 	if a.spentExtensions == nil {
-		a.spentExtensions = map[string]chan struct{}{}
+		a.spentExtensions = map[string]*extensionSpendAttempt{}
 	}
-	done, seen := a.spentExtensions[id]
+	attempt, seen := a.spentExtensions[id]
 	if !seen {
-		done = make(chan struct{})
-		a.spentExtensions[id] = done
+		attempt = &extensionSpendAttempt{done: make(chan struct{})}
+		a.spentExtensions[id] = attempt
 	}
 	a.mu.Unlock()
 	if seen {
 		// A second request for the same extension cannot enter the
 		// provider ahead of the first required notice.
 		select {
-		case <-done:
+		case <-attempt.done:
+			if err := ctx.Err(); err != nil {
+				return err
+			}
+			return attempt.err
 		case <-ctx.Done():
+			return ctx.Err()
 		}
-		return
 	}
-	defer close(done)
+	defer func() {
+		a.mu.Lock()
+		attempt.err = err
+		if err != nil {
+			delete(a.spentExtensions, id)
+		}
+		close(attempt.done)
+		a.mu.Unlock()
+	}()
 	if quiet {
-		return
+		return ctx.Err()
 	}
 
 	name := id
@@ -298,7 +318,17 @@ func (a *App) extensionSpend(ctx context.Context, id, provider string) {
 	if row, ok := providers.Registry[provider]; ok && row.Name != "" {
 		providerName = row.Name
 	}
-	a.emit("extension:first-spend", map[string]string{"id": id, "name": name, "provider": providerName})
+	result, err := a.askPage(ctx, "extension-first-spend", map[string]string{"id": id, "name": name, "provider": providerName})
+	if err != nil {
+		return err
+	}
+	var ack struct {
+		Ready bool `json:"ready"`
+	}
+	if json.Unmarshal([]byte(result), &ack) != nil || !ack.Ready {
+		return errors.New("the extension model usage notice was not ready")
+	}
+	return ctx.Err()
 }
 
 // SetExtensionSpendNotice says whether the person is told the first time in

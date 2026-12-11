@@ -119,8 +119,8 @@ type App struct {
 	claudeAdapters claudeAdapterWork
 	extensions     *extensions.Service
 	// spentExtensions tracks the first-use notice (or explicit suppression).
-	// A closed channel means all callers may proceed to the provider.
-	spentExtensions map[string]chan struct{}
+	// A successful shared attempt means all callers may proceed to the provider.
+	spentExtensions map[string]*extensionSpendAttempt
 	// asks are the questions put to the page and not yet answered (applet_window_commands.go).
 	asks             pageAsks
 	nativeMu         sync.Mutex

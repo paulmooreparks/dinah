@@ -19,7 +19,7 @@ func TestHostModelsAskAndPrivateData(t *testing.T) {
 		Models: func(context.Context) ([]extension.Model, error) {
 			return []extension.Model{{Provider: "invented", Model: "small", Name: "Small", Unit: "tokens", Local: true}}, nil
 		},
-		Spend: func(_ context.Context, id, provider string) { spent = append(spent, id+" "+provider) },
+		Spend: func(_ context.Context, id, provider string) error { spent = append(spent, id+" "+provider); return nil },
 		Ask: func(_ context.Context, in extension.AskInput) extension.AskResult {
 			asked = in
 			return extension.AskResult{Provider: in.Provider, Model: in.Model, Cost: extension.Cost{Unit: "tokens", In: 7, Out: 2}, Error: "the invented model stopped"}
@@ -86,7 +86,7 @@ func TestCancelledSpendWaitDoesNotEnterProvider(t *testing.T) {
 	defer cancel()
 	asked := 0
 	m := New(t.TempDir(), Hooks{
-		Spend: func(context.Context, string, string) { cancel() },
+		Spend: func(context.Context, string, string) error { cancel(); return nil },
 		Ask:   func(context.Context, extension.AskInput) extension.AskResult { asked++; return extension.AskResult{} },
 	})
 	defer m.Close()
@@ -94,5 +94,19 @@ func TestCancelledSpendWaitDoesNotEnterProvider(t *testing.T) {
 	_, err := m.hostCall(ctx, scope{extensionID: "test.cards", permissions: []string{extension.PermissionModelsAsk}}, "host.ask", raw)
 	if err != context.Canceled || asked != 0 {
 		t.Fatalf("cancelled wait entered provider: %d %v", asked, err)
+	}
+}
+
+func TestSpendErrorDoesNotEnterProvider(t *testing.T) {
+	asked := 0
+	m := New(t.TempDir(), Hooks{
+		Spend: func(context.Context, string, string) error { return context.DeadlineExceeded },
+		Ask:   func(context.Context, extension.AskInput) extension.AskResult { asked++; return extension.AskResult{} },
+	})
+	defer m.Close()
+	raw, _ := json.Marshal(extension.AskInput{Provider: "invented", Model: "small"})
+	_, err := m.hostCall(t.Context(), scope{extensionID: "test.cards", permissions: []string{extension.PermissionModelsAsk}}, "host.ask", raw)
+	if err != context.DeadlineExceeded || asked != 0 {
+		t.Fatalf("failed notice entered provider: %d %v", asked, err)
 	}
 }
