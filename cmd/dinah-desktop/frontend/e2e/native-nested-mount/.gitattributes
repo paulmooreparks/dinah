@@ -1,0 +1,2 @@
+# Unified-diff context lines intentionally retain their leading space and tabs.
+*.patch -whitespace

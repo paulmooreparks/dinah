@@ -1,0 +1,57 @@
+// This file belongs only in an isolated rail-pixel diagnostic build.
+package bridge
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"sync/atomic"
+	"time"
+)
+
+type railTraceRecord struct {
+	UTC  time.Time `json:"utc"`
+	Name string    `json:"name"`
+	Seq  uint64    `json:"seq"`
+}
+
+var railTraceQueue chan railTraceRecord
+var railTraceOverflow atomic.Bool
+
+func init() {
+	path := os.Getenv("DINAH_FIXTURE_RAIL_EVENT_TRACE")
+	if path == "" {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "rail event trace could not open:", err)
+		return
+	}
+	railTraceQueue = make(chan railTraceRecord, 65536)
+	go func() {
+		defer f.Close()
+		enc := json.NewEncoder(f)
+		for row := range railTraceQueue {
+			if err := enc.Encode(row); err != nil {
+				fmt.Fprintln(os.Stderr, "rail event trace write failed:", err)
+				return
+			}
+		}
+	}()
+}
+
+// The caller holds the bridge sequence lock. Queue only metadata; do not
+// wait for disk or log event payloads. A full queue invalidates the trace.
+func railEventTrace(name string, seq uint64) {
+	if railTraceQueue == nil {
+		return
+	}
+	select {
+	case railTraceQueue <- railTraceRecord{time.Now().UTC(), name, seq}:
+	default:
+		if railTraceOverflow.CompareAndSwap(false, true) {
+			go fmt.Fprintln(os.Stderr, "rail event trace overflow: evidence incomplete")
+		}
+	}
+}

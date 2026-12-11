@@ -1,0 +1,80 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"studio/internal/foundation"
+)
+
+func must(e error) {
+	if e != nil {
+		panic(e)
+	}
+}
+func main() {
+	if len(os.Args) != 3 {
+		panic("supply fresh home and workspace")
+	}
+	home, err := filepath.Abs(os.Args[1])
+	must(err)
+	workspace, err := filepath.Abs(os.Args[2])
+	must(err)
+	if _, err = os.Stat(home); !os.IsNotExist(err) {
+		panic("fresh home required")
+	}
+	if _, err = os.Stat(workspace); err != nil {
+		panic(err)
+	}
+	ctx := context.Background()
+	must(foundation.InitFresh(ctx, home))
+	s, err := foundation.Open(ctx, home)
+	must(err)
+	defer s.Close()
+	rows, tools := 0, 0
+	for n := 0; n < 38; n++ {
+		id := fmt.Sprintf("fixture-%d", n)
+		attachment := "attachment-" + id
+		_, err = s.CreateChat(ctx, foundation.Chat{ID: id, Workspace: workspace, Title: "Invented overlapping chat " + id})
+		must(err)
+		must(s.AttachSession(ctx, foundation.ProviderSession{ID: attachment, ChatID: id, Provider: "claude", NativeID: "claude:" + id, Model: "fixture"}))
+		base := 10
+		if n >= 28 {
+			base = 9
+		}
+		for i := 0; i < base; i++ {
+			meta := map[string]any{"hostTurn": i/4 + 1}
+			role := "agent"
+			if i%3 == 0 {
+				role = "you"
+			}
+			text := fmt.Sprintf("[%s / %d] Invented observation and distinct transcript. **Formatted result** with `code` and [example](https://example.invalid).\n\n", id, i)
+			if i%2 == 1 || n < 12 && i == 0 || n >= 28 && i == 8 {
+				role = "tool"
+				tools++
+				header := fmt.Sprintf("Invented operation %d\nStatus: completed\n\n", i)
+				meta["toolId"] = fmt.Sprintf("%s-%d", id, i)
+				meta["toolTitle"] = fmt.Sprintf("Invented operation %d", i)
+				meta["toolStatus"] = "completed"
+				meta["toolMode"] = "snapshot"
+				meta["headerBytes"] = len(header)
+				text = header + text + "Invented command output.\n"
+			} else {
+				text += "## Invented validation notes\n\n"
+				for j := 0; j < 24; j++ {
+					text += fmt.Sprintf("- **Item %d**: `sample-%d` and [reference %d](https://example.invalid/%d) with *a checked result*.\n", j+1, j, j, j)
+				}
+				text += "\n"
+			}
+			raw, err := json.Marshal(meta)
+			must(err)
+			_, err = s.AppendMessage(ctx, foundation.MessageInput{ChatID: id, SessionID: attachment, EventID: fmt.Sprintf("event-%s-%d", id, i), Role: role, Metadata: raw, Text: strings.NewReader(text)})
+			must(err)
+			rows++
+		}
+	}
+	fmt.Printf("seeded %d invented chat rows, %d tools, 38 chats\n", rows, tools)
+}

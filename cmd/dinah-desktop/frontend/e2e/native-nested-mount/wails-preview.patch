@@ -1,0 +1,10 @@
+--- a/internal/frontend/desktop/windows/frontend.go
++++ b/internal/frontend/desktop/windows/frontend.go
+@@ -950,6 +950,7 @@
+ }
+ 
+ func (f *Frontend) navigationCompleted(sender *edge.ICoreWebView2, args *edge.ICoreWebView2NavigationCompletedEventArgs) {
++ f.startHiddenPreviewProbe(sender)
+ 	if f.frontendOptions.OnDomReady != nil {
+ 		go f.frontendOptions.OnDomReady(f.ctx)
+ 	}

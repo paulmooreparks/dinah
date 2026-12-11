@@ -1,0 +1,170 @@
+diff --git a/cmd/dinah-desktop/frontend/app.js b/cmd/dinah-desktop/frontend/app.js
+index 7c5ae43c..b4aa843c 100644
+--- a/cmd/dinah-desktop/frontend/app.js
++++ b/cmd/dinah-desktop/frontend/app.js
+@@ -315,11 +315,11 @@
+   function sendNativeStartup(viewsSettled){
+     if(!nativeStartupPhases)return;
+     var nav=performance.getEntriesByType("navigation")[0]||{};
+-    return app().ReportNativeStartup({uiStateReady:document.documentElement.dataset.uiStateReady==='true'&&!(window.dinahUIState&&window.dinahUIState.initializationError()),layoutSettled:!!viewsSettled,shellDirectoryReady:document.documentElement.dataset.shellDirectoryReady==='true',directoryReady:document.documentElement.dataset.directoryReady==='true',startScreenHidden:!$('start-screen')||$('start-screen').hidden,visibility:document.visibilityState,timeOriginMs:performance.timeOrigin,navigationMs:nav.responseEnd||0,domContentLoadedMs:nav.domContentLoadedEventEnd||0,frontendPhases:nativeStartupPhases});
++    return app().ReportNativeStartup({viewportWidth:innerWidth,viewportHeight:innerHeight,devicePixelRatio:devicePixelRatio,windowCount:document.querySelectorAll('.win').length,chatInstances:document.querySelectorAll('.chat-instance').length,coveredCount:document.querySelectorAll('[data-dinah-covered]').length,uiStateReady:document.documentElement.dataset.uiStateReady==='true'&&!(window.dinahUIState&&window.dinahUIState.initializationError()),layoutSettled:!!viewsSettled,shellDirectoryReady:document.documentElement.dataset.shellDirectoryReady==='true',directoryReady:document.documentElement.dataset.directoryReady==='true',startScreenHidden:!$('start-screen')||$('start-screen').hidden,visibility:document.visibilityState,timeOriginMs:performance.timeOrigin,navigationMs:nav.responseEnd||0,domContentLoadedMs:nav.domContentLoadedEventEnd||0,frontendPhases:nativeStartupPhases});
+   }
+   function reportNativeStartup(viewsReady){
+     if(!nativeStartupPhases)return;
+-    Promise.all([viewsReady,pageShown]).then(function(){return sendNativeStartup(true);}).catch(function(){});
++    Promise.all([viewsReady,pageShown]).then(function(){return sendNativeStartup(true);}).then(function(){window.__visualProbe?.startActivity();window.__presentationFixture?.start();}).catch(function(){});
+   }
+   function paintShell(directoryReady) {
+     return Promise.all([directoryReady,window.pudlWindowsReady,window.dinahUIState.restoreLayout()]).then(function(){
+diff --git a/cmd/dinah-desktop/frontend/helpers.js b/cmd/dinah-desktop/frontend/helpers.js
+index 0f056660..62611e99 100644
+--- a/cmd/dinah-desktop/frontend/helpers.js
++++ b/cmd/dinah-desktop/frontend/helpers.js
+@@ -15,8 +15,9 @@
+       if (typeof original !== 'function' || shellCalls.has(name)) return;
+       target[name] = function (...args) {
+         if (name === 'State' && !shellShown) return target.ShellState(...args);
+-        if (shellShown) return original.apply(target, args);
+-        return shellShownPromise.then(() => original.apply(target, args));
++        const invoke=()=>{if(name.startsWith('ReadChatDisplay'))window.__visualProbe?.mark('presentation-history-read',{name});return original.apply(target,args)};
++        if (shellShown) return invoke();
++        return shellShownPromise.then(invoke);
+       };
+     });
+     return target;
+diff --git a/cmd/dinah-desktop/frontend/index.html b/cmd/dinah-desktop/frontend/index.html
+index 22798df8..71e523bf 100644
+--- a/cmd/dinah-desktop/frontend/index.html
++++ b/cmd/dinah-desktop/frontend/index.html
+@@ -8,6 +8,8 @@
+   <!-- The product's name and default theme above are the markup's until
+        State reports the build's own (product.js). -->
+   <script src="product.js"></script>
++  <script src="visual-probe-config.js"></script>
++  <script src="visual-probe-fixture.js"></script>
+   <script src="bridge/app.js"></script>
+   <script src="helpers.js"></script>
+   <script src="services.js"></script>
+@@ -157,6 +159,9 @@
+   <script src="session-store.js" defer></script>
+   <script src="session-lifecycle.js" defer></script>
+   <script src="chat-sequence.js" defer></script>
++  <script src="stack-probe-fixture.js" defer></script>
++  <script src="park-geometry-fixture.js" defer></script>
++  <script src="presentation-fixture.js" defer></script>
+   <script src="app.js" defer></script>
+   <!-- Host declarations fill menu labels before PUDL reads the source rows. -->
+   <script src="pudl/pudl-menubar.js" defer></script>
+diff --git a/cmd/dinah-desktop/native_startup_probe.go b/cmd/dinah-desktop/native_startup_probe.go
+index 745ccb7c..67d87826 100644
+--- a/cmd/dinah-desktop/native_startup_probe.go
++++ b/cmd/dinah-desktop/native_startup_probe.go
+@@ -46,6 +46,14 @@ func (a *App) startupServiceProbe() *nativeStartupProbe {
+ }
+ 
+ type NativeStartupReport struct {
++	VisualTelemetry     json.RawMessage    `json:"visualTelemetry,omitempty"`
++	VisualGate          json.RawMessage    `json:"visualGate,omitempty"`
++	ViewportWidth       int                `json:"viewportWidth"`
++	ViewportHeight      int                `json:"viewportHeight"`
++	DevicePixelRatio    float64            `json:"devicePixelRatio"`
++	WindowCount         int                `json:"windowCount"`
++	ChatInstances       int                `json:"chatInstances"`
++	CoveredCount        int                `json:"coveredCount"`
+ 	UIStateReady        bool               `json:"uiStateReady"`
+ 	LayoutSettled       bool               `json:"layoutSettled"`
+ 	ShellDirectoryReady bool               `json:"shellDirectoryReady"`
+@@ -213,6 +221,20 @@ func (p *nativeStartupProbe) write() (err error) {
+ 
+ // ReportNativeStartup is exposed only to the opted-in authenticated native page.
+ func (a *App) ReportNativeStartup(report NativeStartupReport) error {
++	if len(report.VisualGate) > 0 {
++		dir := os.Getenv("DINAH_PREVIEW_DIR")
++		if a.nativeStartup == nil || !filepath.IsAbs(dir) || len(report.VisualGate) > 1<<20 {
++			return errors.New("visual gate is not enabled or too large")
++		}
++		return os.WriteFile(filepath.Join(dir, "gate-request.json"), report.VisualGate, 0600)
++	}
++	if len(report.VisualTelemetry) > 0 {
++		dir := os.Getenv("DINAH_PREVIEW_DIR")
++		if a.nativeStartup == nil || !filepath.IsAbs(dir) || len(report.VisualTelemetry) > 48<<20 {
++			return errors.New("visual probe is not enabled or exceeded its limit")
++		}
++		return os.WriteFile(filepath.Join(dir, "visual-telemetry.json"), report.VisualTelemetry, 0600)
++	}
+ 	p := a.startupProbe()
+ 	if p == nil {
+ 		return errors.New("native startup probe is disabled")
+diff --git a/cmd/dinah-desktop/shell_server.go b/cmd/dinah-desktop/shell_server.go
+index a1ae2d18..651cbc36 100644
+--- a/cmd/dinah-desktop/shell_server.go
++++ b/cmd/dinah-desktop/shell_server.go
+@@ -12,6 +12,7 @@ import (
+ 	"net"
+ 	"net/http"
+ 	"net/url"
++	"os"
+ 	"strings"
+ 	"sync"
+ 	"time"
+@@ -311,6 +312,20 @@ func (w noStorePageWriter) Write(data []byte) (int, error) {
+ func (w noStorePageWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+ 
+ func (s *shellServer) servePageFiles(w http.ResponseWriter, r *http.Request) {
++	if s.app.nativeStartup != nil && r.URL.Path == "/visual-probe-config.js" && r.Method == "GET" {
++		w.Header().Set("Content-Type", "text/javascript")
++		mode := "off"
++		if os.Getenv("DINAH_FIXTURE_VISUAL_TRACE") == "1" {
++			mode = "on"
++		}
++		fmt.Fprintf(w, "window.__visualProbeMode=%q;window.__visualProbeActive=%t;window.__visualProbeWorkspace=%q;window.__visualProbeFrontKey=%q;window.__visualProbeBackgroundKey=%q;", mode, os.Getenv("DINAH_FIXTURE_ACTIVE") == "1", os.Getenv("DINAH_FIXTURE_WORKSPACE"), os.Getenv("DINAH_FIXTURE_FRONT_KEY"), os.Getenv("DINAH_FIXTURE_BACKGROUND_KEY"))
++		if file := os.Getenv("DINAH_FIXTURE_PRESENTATION_CONFIG"); file != "" {
++			if raw, err := os.ReadFile(file); err == nil && json.Valid(raw) {
++				fmt.Fprintf(w, "window.__presentationFixtureConfig=%s;", raw)
++			}
++		}
++		return
++	}
+ 	s.files.ServeHTTP(noStorePageWriter{w}, r)
+ }
+ 
+diff --git a/go.mod b/go.mod
+index 0bc78fe0..a8bae7b3 100644
+--- a/go.mod
++++ b/go.mod
+@@ -90,3 +90,7 @@ require (
+ 	modernc.org/memory v1.11.0 // indirect
+ 	oss.terrastruct.com/util-go v0.0.0-20250213174338-243d8661088a // indirect
+ )
++
++replace github.com/wailsapp/wails/v2 => ./wails-probe
++
++replace github.com/wailsapp/go-webview2 => ./edge-probe
+diff --git a/internal/bridge/bridge.go b/internal/bridge/bridge.go
+index c4a95031..d4479744 100644
+--- a/internal/bridge/bridge.go
++++ b/internal/bridge/bridge.go
+@@ -318,6 +318,7 @@ func (b *Bridge) Emit(name string, data any) {
+ 	b.mu.Lock()
+ 	defer b.mu.Unlock()
+ 	b.seq++
++	railEventTrace(name, b.seq)
+ 	frame := b.frame(b.seq, payload)
+ 	b.keep(b.seq, frame)
+ 	if token.Active() {
+@@ -411,6 +412,7 @@ func (b *Bridge) subscribe(cursor string) chan []byte {
+ 	ch := make(chan []byte, size)
+ 	if resync {
+ 		b.seq++
++		railEventTrace(ResyncEvent, b.seq)
+ 		ch <- b.frame(b.seq, []byte(`{"name":"`+ResyncEvent+`","data":null}`))
+ 	}
+ 	for _, frame := range replay {
+@@ -585,6 +587,7 @@ const script = `// Generated by Dinah's bridge: the app's methods and events ove
+     if (dot > 0 && cursor.slice(0, dot) !== serverEpoch) { hostChanged(); return; }
+     var m;
+     try { m = JSON.parse(e.data); } catch (err) { return; }
++    if (window.__visualProbe) window.__visualProbe.mark("bridge-delivery", {name:m.name, seq:cursor.slice(dot+1), update:m.name==="agent:update"?m.data?.update?.sessionUpdate||null:null});
+     dispatch(m.name, m.data);
+   };
+ })();

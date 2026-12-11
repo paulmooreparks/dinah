@@ -1,0 +1,86 @@
+package edge
+
+import (
+	"encoding/json"
+	"fmt"
+	"golang.org/x/sys/windows"
+	"runtime"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+type EvalResult struct {
+	CallStartUTC  string
+	CompletionUTC string
+	HResult       string
+	Error         string
+	Value         json.RawMessage
+}
+type evalHandler struct {
+	vtable *evalVtable
+	refs   uint32
+}
+type evalVtable struct{ qi, add, release, invoke ComProc }
+type evalState struct {
+	h     *evalHandler
+	pin   runtime.Pinner
+	start time.Time
+	done  chan<- EvalResult
+}
+
+var evalStates = map[*evalHandler]*evalState{}
+var evalIID, _ = windows.GUIDFromString("{49511172-CC67-4BCA-9923-137112F4C4CC}")
+var evalVT = evalVtable{
+	qi: NewComProc(func(h *evalHandler, iid *windows.GUID, out *uintptr) uintptr {
+		if out == nil {
+			return 0x80004003
+		}
+		*out = 0
+		if iid != nil && (*iid == evalIID || *iid == previewUnknownIID) {
+			*out = uintptr(unsafe.Pointer(h))
+			atomic.AddUint32(&h.refs, 1)
+			return 0
+		}
+		return 0x80004002
+	}),
+	add:     NewComProc(func(h *evalHandler) uintptr { return uintptr(atomic.AddUint32(&h.refs, 1)) }),
+	release: NewComProc(func(h *evalHandler) uintptr { return uintptr(atomic.AddUint32(&h.refs, ^uint32(0))) }),
+	invoke: NewComProc(func(h *evalHandler, hr uintptr, result *uint16) uintptr {
+		s := evalStates[h]
+		if s == nil {
+			return 0
+		}
+		v := json.RawMessage("null")
+		if result != nil {
+			v = json.RawMessage(windows.UTF16PtrToString(result))
+		}
+		r := EvalResult{CallStartUTC: s.start.UTC().Format(time.RFC3339Nano), CompletionUTC: time.Now().UTC().Format(time.RFC3339Nano), HResult: fmt.Sprintf("%08x", uint32(hr))}
+		if json.Valid(v) {
+			r.Value = v
+		} else {
+			r.Error = "Invalid ExecuteScript JSON result"
+		}
+		s.done <- r
+		return 0
+	}),
+}
+
+// Test-only use of the documented ExecuteScript and completion callback; UI thread only.
+func (i *ICoreWebView2) ProbeEval(script string, done chan<- EvalResult) {
+	p, err := windows.UTF16PtrFromString(script)
+	if err != nil {
+		done <- EvalResult{Error: err.Error()}
+		return
+	}
+	h := &evalHandler{vtable: &evalVT, refs: 1}
+	s := &evalState{h: h, start: time.Now(), done: done}
+	s.pin.Pin(h)
+	evalStates[h] = s
+	hr, _, _ := i.vtbl.ExecuteScript.Call(uintptr(unsafe.Pointer(i)), uintptr(unsafe.Pointer(p)), uintptr(unsafe.Pointer(h)))
+	runtime.KeepAlive(p)
+	atomic.AddUint32(&h.refs, ^uint32(0))
+	if int32(hr) < 0 {
+		done <- EvalResult{CallStartUTC: s.start.UTC().Format(time.RFC3339Nano), CompletionUTC: time.Now().UTC().Format(time.RFC3339Nano), Error: fmt.Sprintf("ExecuteScript HRESULT %08x", uint32(hr))}
+	}
+}

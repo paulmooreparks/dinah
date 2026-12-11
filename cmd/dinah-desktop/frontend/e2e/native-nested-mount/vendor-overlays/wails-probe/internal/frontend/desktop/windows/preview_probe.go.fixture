@@ -1,0 +1,108 @@
+package windows
+
+import (
+	"encoding/json"
+	"fmt"
+	"github.com/wailsapp/go-webview2/pkg/edge"
+	"os"
+	"path/filepath"
+	"sync"
+	"time"
+)
+
+var previewOnce sync.Once
+
+func (f *Frontend) startHiddenPreviewProbe(sender *edge.ICoreWebView2) {
+	dir := os.Getenv("DINAH_PREVIEW_DIR")
+	if !f.frontendOptions.StartHidden || !filepath.IsAbs(dir) {
+		return
+	}
+	previewOnce.Do(func() {
+		sender.AddRef()
+		go func() {
+			begin := time.Now()
+			type entry struct {
+				File         string
+				RequestMS    float64
+				RequestUTC   string
+				Result       edge.PreviewResult
+				PreSnapshot  string `json:"PreSnapshot,omitempty"`
+				PostSnapshot string `json:"PostSnapshot,omitempty"`
+			}
+			results := []entry{}
+			pres := os.Getenv("DINAH_FIXTURE_PRESENTATION_CONFIG") != ""
+			evalSnapshot := func(n int, side string) string {
+				if !pres {
+					return ""
+				}
+				name := fmt.Sprintf("snapshot-%03d-%s.json", n, side)
+				done := make(chan edge.EvalResult, 1)
+				if !f.mainWindow.Invoke(func() { sender.ProbeEval("window.__presentationFixture?.captureSnapshot()||null", done) }) {
+					return ""
+				}
+				var r edge.EvalResult
+				select {
+				case r = <-done:
+				case <-time.After(4 * time.Second):
+					r = edge.EvalResult{Error: "snapshot timeout"}
+				}
+				raw, _ := json.Marshal(r)
+				_ = os.WriteFile(filepath.Join(dir, name), raw, 0600)
+				return name
+			}
+			mode := os.Getenv("DINAH_PREVIEW_MODE")
+			delays := []time.Duration{50 * time.Millisecond}
+			if mode == "jitter" {
+				delays = []time.Duration{95 * time.Millisecond, 310 * time.Millisecond, 570 * time.Millisecond, 170 * time.Millisecond, 430 * time.Millisecond}
+			}
+			if mode == "jitter2" {
+				delays = []time.Duration{230 * time.Millisecond, 490 * time.Millisecond, 110 * time.Millisecond, 680 * time.Millisecond, 145 * time.Millisecond}
+				time.Sleep(173 * time.Millisecond)
+			}
+			duration := 40 * time.Second
+			if os.Getenv("DINAH_FIXTURE_PRESENTATION_LONG") == "split" {
+				duration = 125 * time.Second
+			}
+			if os.Getenv("DINAH_FIXTURE_PRESENTATION_LONG") == "1" {
+				duration = 65 * time.Second
+			}
+			if os.Getenv("DINAH_FIXTURE_ACTIVE") == "1" {
+				duration = 100 * time.Second
+			}
+			released := map[string]bool{}
+			for n := 0; n < 350 && time.Since(begin) < duration; n++ {
+				pre := evalSnapshot(n, "pre")
+				name := fmt.Sprintf("preview-%03d.png", n)
+				done := make(chan edge.PreviewResult, 1)
+				request := float64(time.Since(begin).Microseconds()) / 1000
+				stamp := time.Now().UTC().Format(time.RFC3339Nano)
+				if !f.mainWindow.Invoke(func() { sender.ProbePreview(filepath.Join(dir, name), done) }) {
+					results = append(results, entry{File: name, RequestMS: request, RequestUTC: stamp, Result: edge.PreviewResult{Error: "UI dispatch failed"}, PreSnapshot: pre})
+					break
+				}
+				select {
+				case r := <-done:
+					results = append(results, entry{File: name, RequestMS: request, RequestUTC: stamp, Result: r, PreSnapshot: pre, PostSnapshot: evalSnapshot(n, "post")})
+				case <-time.After(5 * time.Second):
+					results = append(results, entry{File: name, RequestMS: request, RequestUTC: stamp, Result: edge.PreviewResult{Error: "completion timeout"}, PreSnapshot: pre})
+				}
+				raw, _ := json.MarshalIndent(results, "", "  ")
+				_ = os.WriteFile(filepath.Join(dir, "preview-timing.json"), raw, 0600)
+				if results[len(results)-1].Result.Error != "" {
+					break
+				}
+				if raw, err := os.ReadFile(filepath.Join(dir, "gate-release.json")); err == nil {
+					var release struct{ Phase string }
+					if json.Unmarshal(raw, &release) == nil && (release.Phase == "quiet1" || release.Phase == "quiet2") && !released[release.Phase] {
+						released[release.Phase] = true
+						f.ExecJS(fmt.Sprintf("window.__visualProbe?.releaseGate(%q);window.__presentationFixture?.releaseCycle(%q)", release.Phase, release.Phase))
+					}
+				}
+				time.Sleep(delays[n%len(delays)])
+			}
+			f.ExecJS("if(window.__visualProbe) window.__visualProbe.flush();")
+			_ = os.WriteFile(filepath.Join(dir, "probe-done.json"), []byte(fmt.Sprintf("{\"captures\":%d}", len(results))), 0600)
+			_ = f.mainWindow.Invoke(func() { sender.Release() })
+		}()
+	})
+}

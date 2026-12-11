@@ -1,0 +1,93 @@
+package edge
+
+import (
+	"fmt"
+	"golang.org/x/sys/windows"
+	"runtime"
+	"sync/atomic"
+	"time"
+	"unsafe"
+)
+
+// Test-only bindings transcribed from the WebView2 SDK's public CapturePreview
+// and ICoreWebView2CapturePreviewCompletedHandler declarations.
+type previewHandler struct {
+	vtable *previewVtable
+	refs   uint32
+}
+type previewVtable struct{ qi, add, release, invoke ComProc }
+type previewState struct {
+	h       *previewHandler
+	pin     runtime.Pinner
+	stream  *IUnknown
+	started time.Time
+	done    chan<- PreviewResult
+}
+type PreviewResult struct {
+	CallMS        float64
+	CallStartUTC  string
+	CompletionUTC string
+	HResult       string
+	Error         string
+}
+
+var previewHandlerIID, _ = windows.GUIDFromString("{697E05E9-3D8F-45FA-96F4-8FFE1EDEDAF5}")
+var previewUnknownIID, _ = windows.GUIDFromString("{00000000-0000-0000-C000-000000000046}")
+var previewStates = map[*previewHandler]*previewState{}
+var previewVT = previewVtable{
+	qi: NewComProc(func(h *previewHandler, iid *windows.GUID, out *uintptr) uintptr {
+		if out == nil {
+			return 0x80004003
+		}
+		*out = 0
+		if iid != nil && (*iid == previewHandlerIID || *iid == previewUnknownIID) {
+			*out = uintptr(unsafe.Pointer(h))
+			atomic.AddUint32(&h.refs, 1)
+			return 0
+		}
+		return 0x80004002
+	}),
+	add:     NewComProc(func(h *previewHandler) uintptr { return uintptr(atomic.AddUint32(&h.refs, 1)) }),
+	release: NewComProc(func(h *previewHandler) uintptr { return uintptr(atomic.AddUint32(&h.refs, ^uint32(0))) }),
+	invoke: NewComProc(func(h *previewHandler, hr uintptr) uintptr {
+		s := previewStates[h]
+		if s == nil || s.stream == nil {
+			return 0
+		}
+		completed := time.Now()
+		s.stream.Vtbl.Release.Call(uintptr(unsafe.Pointer(s.stream)))
+		s.stream = nil
+		s.done <- PreviewResult{CallMS: float64(completed.Sub(s.started).Microseconds()) / 1000, CallStartUTC: s.started.UTC().Format(time.RFC3339Nano), CompletionUTC: completed.UTC().Format(time.RFC3339Nano), HResult: fmt.Sprintf("%08x", uint32(hr))}
+		return 0
+	}),
+}
+var previewCreateStream = windows.NewLazySystemDLL("shlwapi.dll").NewProc("SHCreateStreamOnFileEx")
+
+// The caller must be on the WebView's UI thread.
+func (i *ICoreWebView2) ProbePreview(path string, done chan<- PreviewResult) {
+	p, err := windows.UTF16PtrFromString(path)
+	if err != nil {
+		done <- PreviewResult{Error: err.Error()}
+		return
+	}
+	var stream *IUnknown
+	// STGM_WRITE | STGM_SHARE_EXCLUSIVE, fCreate=true, FILE_ATTRIBUTE_NORMAL.
+	hr, _, _ := previewCreateStream.Call(uintptr(unsafe.Pointer(p)), 0x11, 0x80, 1, 0, uintptr(unsafe.Pointer(&stream)))
+	runtime.KeepAlive(p)
+	if uint32(hr) != 0 || stream == nil {
+		done <- PreviewResult{Error: fmt.Sprintf("stream HRESULT %08x", uint32(hr))}
+		return
+	}
+	h := &previewHandler{vtable: &previewVT, refs: 1}
+	s := &previewState{h: h, stream: stream, started: time.Now(), done: done}
+	s.pin.Pin(h)
+	previewStates[h] = s
+	hr, _, _ = i.vtbl.CapturePreview.Call(uintptr(unsafe.Pointer(i)), 0, uintptr(unsafe.Pointer(stream)), uintptr(unsafe.Pointer(h)))
+	// The bounded test process retains the pinned callbacks for its whole lifetime.
+	atomic.AddUint32(&h.refs, ^uint32(0))
+	if int32(hr) < 0 {
+		stream.Vtbl.Release.Call(uintptr(unsafe.Pointer(stream)))
+		s.stream = nil
+		done <- PreviewResult{CallMS: float64(time.Since(s.started).Microseconds()) / 1000, CallStartUTC: s.started.UTC().Format(time.RFC3339Nano), CompletionUTC: time.Now().UTC().Format(time.RFC3339Nano), Error: fmt.Sprintf("CapturePreview HRESULT %08x", uint32(hr))}
+	}
+}
