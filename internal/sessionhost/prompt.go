@@ -27,7 +27,33 @@ type Prompt struct {
 	// qid is the message's own id while it is queued, made when it first is, and
 	// kept when it is carried to another chat (queue_store.go).
 	qid       string
+	leadCopy  *LeadCopyIntent
 	ownedCall func(Connection, acp.PromptParams, any) error
+}
+
+// LeadCopyIntent travels with an accepted person prompt until it is recorded.
+type LeadCopyIntent struct {
+	Group     string `json:"group"`
+	Lead      string `json:"lead"`
+	LeadTitle string `json:"leadTitle"`
+	Member    string `json:"member"`
+	Wrote     string `json:"wrote"`
+}
+
+func (p Prompt) WithLeadCopy(intent *LeadCopyIntent) Prompt {
+	p.leadCopy = nil
+	if intent != nil {
+		cloned := *intent
+		p.leadCopy = &cloned
+	}
+	return p
+}
+func (p Prompt) LeadCopy() *LeadCopyIntent {
+	if p.leadCopy == nil {
+		return nil
+	}
+	cloned := *p.leadCopy
+	return &cloned
 }
 
 type reply struct {
@@ -80,13 +106,13 @@ func (p Prompt) Stored() (StoredPrompt, bool) {
 		return StoredPrompt{}, false
 	}
 	return StoredPrompt{ID: p.qid, Text: p.text, Label: p.label, Blocks: copyContent(p.blocks), Delivered: copyMessages(p.delivered),
-		Pictures: copyAttachments(p.pictures), Late: p.late, LedgerID: p.ledgerID, SteerID: p.steerID}, true
+		Pictures: copyAttachments(p.pictures), Late: p.late, LedgerID: p.ledgerID, SteerID: p.steerID, LeadCopy: p.LeadCopy()}, true
 }
 
 // PromptFromStored is the prompt a queue file's entry was made from.
 func PromptFromStored(s StoredPrompt) Prompt {
 	return Prompt{text: s.Text, label: s.Label, blocks: copyContent(s.Blocks), delivered: copyMessages(s.Delivered), pictures: copyAttachments(s.Pictures),
-		late: s.Late, ledgerID: s.LedgerID, steerID: s.SteerID, qid: s.ID}
+		late: s.Late, ledgerID: s.LedgerID, steerID: s.SteerID, qid: s.ID}.WithLeadCopy(s.LeadCopy)
 }
 
 func NewPrompt(text string, blocks []acp.ContentBlock) Prompt {

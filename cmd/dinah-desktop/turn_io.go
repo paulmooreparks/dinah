@@ -15,20 +15,25 @@ func (a *App) turnIO() *sessionhost.TurnIO {
 			RegisterProviderRun: a.registerFoundationProviderRun,
 			BeforeNativePrompt:  a.beginNativePrompt, AfterNativePrompt: a.afterNativePrompt,
 			LookupConversation: a.session, SessionConnection: a.sessionConn, HoldingTurns: a.holdingTurns, ContextGate: a.contextGate,
-			ResolveContinuation: a.ResolveSessionContinuation, MakePrompt: a.makePrompt, RebindPrompt: a.rebindFoundationPrompt, PromptFrom: a.promptFrom,
+			PrepareLeadCopy: a.prepareScopedLeadCopy, ResolveContinuation: a.ResolveSessionContinuation, MakePrompt: a.makePrompt, RebindPrompt: a.rebindFoundationPrompt, PromptFrom: a.promptFrom,
 			DraftDocRef: a.draftDocRef, WithDoc: withDoc, Remember: a.remember, Unpark: func(s *Session) { a.busCoordinator().Unpark(s) }, Journal: a.journal,
 			RecordPrompt: func(s *Session, p *prompt) {
 				a.noteFirstPrompt(s, p)
 				a.noteReplyPassedOver(s.ID())
 				a.noteRelayTurnStart(s, p)
-				a.transcriptCapture().RecordPrompt(s, p)
+				ref := a.transcriptCapture().RecordPrompt(s, p)
+				a.bindLeadCopy(s, p, ref)
 			}, LogPrompt: func(id, label, text string) { a.chatLogs().Prompt(id, label, text) },
 			RecordDelivered: func(s *Session, promptText string, entries []ConversationMessage) {
 				a.transcriptCapture().RecordDelivered(s, promptText, entries)
 			}, FinishTranscript: func(s *Session, err error, reason string) {
 				a.relayTurnEnded(s, err)
-				a.transcriptCapture().RecordTurnEnd(s, err, reason)
-				a.copyAnswerToLead(s)
+				ref := a.transcriptCapture().RecordTurnEnd(s, err, reason)
+				if a.foundation != nil {
+					a.copyScopedAnswerToLead(s, ref)
+				} else {
+					a.copyAnswerToLead(s)
+				}
 			}, CommitTurn: func(s *Session, turn map[string]any) *sessionhost.LoggedEvent {
 				return a.transcriptCapture().CommitTurn(s, turn)
 			}, DisconnectSubagents: a.turnSubagentsEnded,

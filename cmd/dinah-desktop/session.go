@@ -307,7 +307,7 @@ func (a *App) promptFrom(s *Session, full string, atts []Attachment) (prompt, er
 // it has one (lead_copies.go).
 func (a *App) Send(id, text string, doc *DocRef, atts []Attachment) error {
 	err := a.turnIO().Send(id, text, doc, atts)
-	if err == nil {
+	if err == nil && a.foundation == nil {
 		a.copyToLead(id, text, len(atts))
 	}
 	return err
@@ -319,7 +319,7 @@ func (a *App) askWait(ctx context.Context, s *Session, p prompt) (string, turnEn
 }
 func (a *App) Queue(id, text string, doc *DocRef, atts []Attachment) error {
 	err := a.turnIO().Queue(id, text, doc, atts)
-	if err == nil {
+	if err == nil && a.foundation == nil {
 		a.copyToLead(id, text, len(atts))
 	}
 	return err
@@ -327,14 +327,14 @@ func (a *App) Queue(id, text string, doc *DocRef, atts []Attachment) error {
 func (a *App) Unqueue(id string) { a.turnIO().Unqueue(id) }
 func (a *App) Steer(id, text string, doc *DocRef, atts []Attachment) error {
 	err := a.turnIO().Steer(id, text, doc, atts)
-	if err == nil {
+	if err == nil && a.foundation == nil {
 		a.copyToLead(id, text, len(atts))
 	}
 	return err
 }
 func (a *App) StopAndSteer(id, text string, doc *DocRef, atts []Attachment) error {
 	err := a.turnIO().StopAndSteer(id, text, doc, atts)
-	if err == nil {
+	if err == nil && a.foundation == nil {
 		a.copyToLead(id, text, len(atts))
 	}
 	return err

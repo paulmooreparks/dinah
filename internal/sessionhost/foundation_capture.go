@@ -28,20 +28,20 @@ type FoundationCapture struct {
 	active map[string]foundationActive
 }
 
-func (f *FoundationCapture) prompt(s *Conversation, p *Prompt, visible func(string) string) error {
+func (f *FoundationCapture) prompt(s *Conversation, p *Prompt, visible func(string) string) (foundation.MessageKey, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if err := f.finishLocked(s); err != nil {
-		return err
+		return foundation.MessageKey{}, err
 	}
 	if len(p.Delivered()) > 0 {
 		for _, m := range p.Delivered() {
 			m.Text = visible(m.Text)
 			if err := f.recordLocked(s, m); err != nil {
-				return err
+				return foundation.MessageKey{}, err
 			}
 		}
-		return nil
+		return foundation.MessageKey{}, nil
 	}
 	readers := []io.Reader{}
 	pictures := []acp.ContentBlock{}
@@ -75,17 +75,17 @@ func (f *FoundationCapture) prompt(s *Conversation, p *Prompt, visible func(stri
 	}
 	key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "you", Metadata: metadata})
 	if err != nil {
-		return err
+		return foundation.MessageKey{}, err
 	}
 	if err = f.Store.AppendToMessage(context.Background(), key, "text", io.MultiReader(readers...)); err != nil {
-		return err
+		return foundation.MessageKey{}, err
 	}
 	for _, picture := range pictures {
 		if _, err = f.Store.AddPicture(context.Background(), key, picture.MimeType, base64.NewDecoder(base64.StdEncoding, strings.NewReader(picture.Data))); err != nil {
-			return err
+			return foundation.MessageKey{}, err
 		}
 	}
-	return f.Store.CompleteMessage(context.Background(), key)
+	return key, f.Store.CompleteMessage(context.Background(), key)
 }
 
 func (f *FoundationCapture) record(s *Conversation, m ConversationMessage) error {
@@ -160,6 +160,11 @@ func (f *FoundationCapture) message(s *Conversation, role, text string, merge bo
 func (f *FoundationCapture) identifiedMessage(s *Conversation, role, text string, merge bool, native acp.MessageIdentity, refs ...*foundationReplyReference) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	_, err := f.identifiedMessageLocked(s, role, text, merge, native, refs...)
+	return err
+}
+
+func (f *FoundationCapture) identifiedMessageLocked(s *Conversation, role, text string, merge bool, native acp.MessageIdentity, refs ...*foundationReplyReference) (foundation.MessageKey, error) {
 	if f.active == nil {
 		f.active = map[string]foundationActive{}
 	}
@@ -172,7 +177,7 @@ func (f *FoundationCapture) identifiedMessage(s *Conversation, role, text string
 	}
 	if !merge || !ok || v.role != role || v.turn != turn || v.identity != identity {
 		if err := f.finishLocked(s); err != nil {
-			return err
+			return foundation.MessageKey{}, err
 		}
 		meta := map[string]any{"hostTurn": turn}
 		if native.Identified() {
@@ -181,29 +186,29 @@ func (f *FoundationCapture) identifiedMessage(s *Conversation, role, text string
 		metadata, _ := json.Marshal(meta)
 		key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: role, Metadata: metadata})
 		if err != nil {
-			return err
+			return foundation.MessageKey{}, err
 		}
 		v = foundationActive{key: key, role: role, turn: turn, identity: identity}
 		f.active[s.ID()] = v
 	}
 	if err := f.Store.AppendToMessage(context.Background(), v.key, "text", strings.NewReader(text)); err != nil {
-		return err
+		return foundation.MessageKey{}, err
 	}
 	if role == "agent" && capturing && len(refs) > 0 {
 		ref := refs[0]
 		raw := ref.raw
 		ref.raw = ""
 		if err := f.Store.AppendToMessage(context.Background(), v.key, "ask_reply", strings.NewReader(raw)); err != nil {
-			return err
+			return foundation.MessageKey{}, err
 		}
 		*ref = foundationReplyReference{MessageKey: v.key, session: s.ProviderSessionID(), generation: generation, turn: turn, start: v.replyBytes, end: v.replyBytes + int64(len(raw))}
 		v.replyBytes = ref.end
 		f.active[s.ID()] = v
 	}
 	if !merge {
-		return f.finishLocked(s)
+		return v.key, f.finishLocked(s)
 	}
-	return nil
+	return v.key, nil
 }
 func (f *FoundationCapture) update(s *Conversation, raw json.RawMessage, visible func(string) string, refs ...*foundationReplyReference) error {
 	if len(refs) > 0 {
@@ -401,4 +406,12 @@ func (c *TranscriptCapture) freshError(s *Conversation, err error) {
 		c.host.Log("chat", "error", "chat %s capture refused: %v", s.ID(), err)
 		EmitChat(c.host.Emit, s, EventTurn, map[string]any{"sessionId": s.ID(), "stopReason": "error", "error": err.Error()})
 	}
+}
+
+// turnStatus records and returns the exact terminal row while holding the
+// same capture lock as all provider updates.
+func (f *FoundationCapture) turnStatus(s *Conversation, text string) (foundation.MessageKey, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.identifiedMessageLocked(s, "status", text, false, acp.MessageIdentity{})
 }

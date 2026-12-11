@@ -255,7 +255,7 @@ func (t *TurnIO) SteerActive(id, text string, doc *DocRef, atts []Attachment) er
 	if !working {
 		return t.Send(id, text, doc, atts)
 	}
-	p, err := t.host.MakePrompt(s, text, doc, atts)
+	p, err := t.personPrompt(s, text, doc, atts)
 	if err != nil {
 		return err
 	}

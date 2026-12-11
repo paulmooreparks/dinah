@@ -97,6 +97,7 @@ type TurnHost struct {
 	SessionConnection   func(*Conversation) Connection
 	HoldingTurns        func() error
 	ResolveContinuation func(string) (string, error)
+	PrepareLeadCopy     func(*Conversation, string, int) *LeadCopyIntent
 	MakePrompt          func(*Conversation, string, *DocRef, []Attachment) (Prompt, error)
 	RebindPrompt        func(*Conversation, Prompt) (Prompt, error)
 	PromptFrom          func(*Conversation, string, []Attachment) (Prompt, error)
@@ -178,7 +179,7 @@ func (t *TurnIO) Send(id, text string, doc *DocRef, atts []Attachment) error {
 		return t.Queue(id, text, doc, atts)
 	}
 
-	p, err := t.host.MakePrompt(s, text, doc, atts)
+	p, err := t.personPrompt(s, text, doc, atts)
 	if err != nil {
 		return err
 	}
@@ -209,7 +210,7 @@ func (t *TurnIO) Send(id, text string, doc *DocRef, atts []Attachment) error {
 func (t *TurnIO) holdWhileLoading(s *Conversation, text string, doc *DocRef, atts []Attachment) error {
 	state := s.State()
 	if s.FoundationSwitching() {
-		p, err := t.host.MakePrompt(s, text, doc, atts)
+		p, err := t.personPrompt(s, text, doc, atts)
 		if err != nil {
 			return err
 		}
@@ -223,7 +224,7 @@ func (t *TurnIO) holdWhileLoading(s *Conversation, text string, doc *DocRef, att
 	if !state.Open || state.Switching || state.Superseded || (!state.Restoring && !state.Replaying) {
 		return errors.New("wait for the provider change to finish")
 	}
-	p, err := t.host.MakePrompt(s, text, doc, atts)
+	p, err := t.personPrompt(s, text, doc, atts)
 	if err != nil {
 		return err
 	}
@@ -382,7 +383,7 @@ func (t *TurnIO) Queue(id, text string, doc *DocRef, atts []Attachment) error {
 	if !working {
 		return t.Send(id, text, doc, atts)
 	}
-	p, err := t.host.MakePrompt(s, text, doc, atts)
+	p, err := t.personPrompt(s, text, doc, atts)
 	if err != nil {
 		return err
 	}
@@ -450,6 +451,7 @@ func (t *TurnIO) StopAndSteer(id, text string, doc *DocRef, atts []Attachment) e
 	if err != nil {
 		return err
 	}
+	p = t.withPersonCopy(s, p, text, len(atts))
 	ready, stillWorking := s.InterruptActive(p)
 	if !ready {
 		return errors.New("wait for the provider change to finish")
@@ -763,4 +765,20 @@ func (t *TurnIO) nativePromptContext(s *Conversation, p *Prompt) (context.Contex
 		}
 		t.mu.Unlock()
 	}
+}
+
+// personPrompt is only for the person's submission paths; bus and owned
+// prompts bypass this preparation.
+func (t *TurnIO) personPrompt(s *Conversation, text string, doc *DocRef, atts []Attachment) (Prompt, error) {
+	p, err := t.host.MakePrompt(s, text, doc, atts)
+	if err != nil {
+		return p, err
+	}
+	return t.withPersonCopy(s, p, text, len(atts)), nil
+}
+func (t *TurnIO) withPersonCopy(s *Conversation, p Prompt, text string, attachments int) Prompt {
+	if t.host.PrepareLeadCopy != nil {
+		return p.WithLeadCopy(t.host.PrepareLeadCopy(s, text, attachments))
+	}
+	return p
 }

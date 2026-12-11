@@ -105,6 +105,7 @@ type App struct {
 	// leadCopies are the copies of the person's messages to members whose
 	// answers are still to be copied to their leads (lead_copies.go).
 	leadCopies                 sync.Map
+	scopedLeadCopies           sync.Map
 	startupErr                 error
 	terminalShutdownIncomplete atomic.Bool
 	// judging is the set of judges and the person's choices for them
@@ -553,7 +554,7 @@ type State struct {
 	InstructionsForEveryChat string `json:"instructionsForEveryChat"`
 	// InstructionsForEveryTeamLead is the person's standing text for every team lead.
 	InstructionsForEveryTeamLead string `json:"instructionsForEveryTeamLead"`
-	BackgroundChatLimit      int    `json:"backgroundChatLimit"`
+	BackgroundChatLimit          int    `json:"backgroundChatLimit"`
 	// PersonName is the name the person chose, AccountName the operating
 	// system's name for the account, used when none was chosen, and
 	// BusHandle the person's address on the bus, which headings replace

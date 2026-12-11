@@ -35,6 +35,7 @@ type StoredPrompt struct {
 	Late      bool                  `json:"late,omitempty"`
 	LedgerID  int64                 `json:"ledgerId,omitempty"`
 	SteerID   int64                 `json:"steerId,omitempty"`
+	LeadCopy  *LeadCopyIntent       `json:"leadCopy,omitempty"`
 }
 
 type queueFile struct {

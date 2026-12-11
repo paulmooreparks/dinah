@@ -1,0 +1,189 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"sync"
+	"unicode"
+
+	"studio/internal/bus"
+	"studio/internal/foundation"
+	"studio/internal/sessionhost"
+)
+
+type scopedLeadPrompt struct {
+	ref    sessionhost.TurnMessageRef
+	intent sessionhost.LeadCopyIntent
+}
+type scopedLeadCopy struct {
+	mu      sync.Mutex
+	prompts []scopedLeadPrompt
+}
+
+func sameLeadTurn(a, b sessionhost.TurnMessageRef) bool {
+	return a.Key.ChatID == b.Key.ChatID && a.Session == b.Session &&
+		a.Generation == b.Generation && a.Turn == b.Turn
+}
+
+// Bind only a person prompt that actually made a persisted row. Queued and
+// unconfirmed steers cannot enter this turn's copy before they are recorded.
+func (a *App) bindLeadCopy(s *Session, p *prompt, ref *sessionhost.TurnMessageRef) {
+	intent := p.LeadCopy()
+	if intent == nil || ref == nil || ref.Turn == 0 {
+		return
+	}
+	v, _ := a.scopedLeadCopies.LoadOrStore(s, &scopedLeadCopy{})
+	pending := v.(*scopedLeadCopy)
+	pending.mu.Lock()
+	defer pending.mu.Unlock()
+	if len(pending.prompts) > 0 && !sameLeadTurn(pending.prompts[0].ref, *ref) {
+		pending.prompts = nil
+	}
+	for _, prior := range pending.prompts {
+		if prior.ref.Key == ref.Key {
+			return
+		}
+	}
+	pending.prompts = append(pending.prompts, scopedLeadPrompt{*ref, *intent})
+}
+
+// The terminal row closes the captured range. Remove intent before posting,
+// so repeated completion in this process cannot produce a second copy.
+func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef) {
+	v, ok := a.scopedLeadCopies.Load(s)
+	if !ok {
+		return
+	}
+	pending := v.(*scopedLeadCopy)
+	pending.mu.Lock()
+	if end == nil || len(pending.prompts) == 0 {
+		a.scopedLeadCopies.CompareAndDelete(s, pending)
+		pending.mu.Unlock()
+		return
+	}
+	if !sameLeadTurn(pending.prompts[0].ref, *end) {
+		pending.mu.Unlock()
+		return
+	}
+	if !a.scopedLeadCopies.CompareAndDelete(s, pending) {
+		pending.mu.Unlock()
+		return
+	}
+	prompts := append([]scopedLeadPrompt(nil), pending.prompts...)
+	pending.mu.Unlock()
+	sort.Slice(prompts, func(i, j int) bool { return prompts[i].ref.Key.Seq < prompts[j].ref.Key.Seq })
+	first := prompts[0]
+	if !sameLeadTurn(first.ref, *end) || first.ref.Key.Seq >= end.Key.Seq {
+		logf("bus", "warning", "lead copy for chat %s has mismatched turn boundaries", s.ID())
+		return
+	}
+	intent := first.intent
+	copy := pendingLeadCopy{group: intent.Group, lead: intent.Lead, leadTitle: intent.LeadTitle, member: intent.Member}
+	for _, p := range prompts {
+		if sameLeadTurn(p.ref, *end) && p.ref.Key.Seq < end.Key.Seq {
+			copy.wrote = append(copy.wrote, p.intent.Wrote)
+		}
+	}
+	answer, err := readScopedLeadAnswer(context.Background(), a.foundation, first.ref, *end, intent.Member)
+	if err == nil {
+		err = a.busHost().With(func(b *bus.Bus) error {
+			_, err := b.SendPassiveToRecipients(context.Background(), bus.Sender{}, "#"+copy.group,
+				leadCopyTextWithAnswer(copy, b.PersonName(), answer), []string{copy.lead})
+			return err
+		})
+	}
+	if err != nil {
+		logf("bus", "warning", "the copy for %s of the person's exchange with %s could not be posted: %v", copy.leadTitle, copy.member, err)
+	}
+}
+
+var errLeadPrefixComplete = errors.New("lead copy prefix complete")
+
+// The former transcript copy trimmed each nonempty agent row, joined rows
+// with two newlines, and clipped by Unicode scalar count. Retain that exact
+// prefix while reading bounded text chunks, including whitespace across chunk
+// and row boundaries. Memory usage does not grow with the response length.
+func readScopedLeadAnswer(ctx context.Context, store *foundation.Store, first, end sessionhost.TurnMessageRef, member string) (string, error) {
+	if !sameLeadTurn(first, end) || first.Key.Seq <= 0 || first.Key.Seq >= end.Key.Seq {
+		return "", errors.New("invalid lead copy turn boundaries")
+	}
+	chat, err := store.Chat(ctx, first.Key.ChatID)
+	if err != nil {
+		return "", err
+	}
+	if chat.Generation != first.Generation || chat.ActiveSessionID != first.Session {
+		return "", errors.New("lead copy provider attachment changed")
+	}
+	const capRunes = leadCopyLimit + 1
+	prefix := make([]rune, 0, capRunes)
+	appendRune := func(r rune) {
+		if len(prefix) < capRunes {
+			prefix = append(prefix, r)
+		}
+	}
+	err = store.WalkMessageRange(ctx, first.Key.ChatID, first.Key.Seq, end.Key.Seq, func(m foundation.Message) error {
+		if m.Role != "agent" || m.SessionID != first.Session {
+			return nil
+		}
+		// Capture stamps text rows; picture-only rows may lack metadata.
+		if len(m.Metadata) > 0 {
+			var meta struct {
+				HostTurn uint64 `json:"hostTurn"`
+			}
+			if err := json.Unmarshal(m.Metadata, &meta); err != nil {
+				return err
+			}
+			if meta.HostTurn != 0 && meta.HostTurn != first.Turn {
+				return nil
+			}
+		}
+		started := false
+		whitespace := make([]rune, 0, capRunes)
+		offset := int64(0)
+		for {
+			part, err := store.ReadText(ctx, m.MessageKey, "text", offset)
+			if err != nil {
+				return err
+			}
+			for _, r := range part.Text {
+				if unicode.IsSpace(r) {
+					if started && len(whitespace) < capRunes {
+						whitespace = append(whitespace, r)
+					}
+					continue
+				}
+				if !started {
+					if len(prefix) > 0 {
+						appendRune('\n')
+						appendRune('\n')
+					}
+					started = true
+				}
+				for _, w := range whitespace {
+					appendRune(w)
+				}
+				whitespace = whitespace[:0]
+				appendRune(r)
+				if len(prefix) == capRunes {
+					return errLeadPrefixComplete
+				}
+			}
+			if part.Done {
+				return nil
+			}
+			if part.Next <= offset {
+				return errors.New("lead copy text read did not advance")
+			}
+			offset = part.Next
+		}
+	})
+	if err != nil && !errors.Is(err, errLeadPrefixComplete) {
+		return "", err
+	}
+	if len(prefix) > leadCopyLimit {
+		return string(prefix[:leadCopyLimit]) + "\n\n(The rest is in " + member + "'s chat.)", nil
+	}
+	return string(prefix), nil
+}

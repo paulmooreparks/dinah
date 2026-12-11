@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"studio/internal/bus"
+	"studio/internal/sessionhost"
 )
 
 // When the person writes directly to a chat that reports to a lead, the lead
@@ -51,29 +52,11 @@ func clipForLead(text, member string) string {
 // copyToLead notes what the person wrote to chat id, when the chat reports to
 // a lead, for the copy copyAnswerToLead posts once the chat has answered.
 func (a *App) copyToLead(id, text string, attachments int) {
-	text = strings.TrimSpace(text)
-	if text == "" && attachments == 0 {
+	intent := a.leadCopyIntent(id, text, attachments)
+	if intent == nil {
 		return
 	}
-	lead, err := a.ChatLead(id)
-	if err != nil {
-		logf("bus", "warning", "chat %s's lead could not be read to copy the person's message: %v", id, err)
-		return
-	}
-	if lead == nil || lead.Group == "" {
-		return
-	}
-	// The member is named by the name its chat has, which the chat store keeps; the judged title is only a fallback.
-	a.mu.Lock()
-	stored := a.chatTitleLocked(id)
-	a.mu.Unlock()
-	member := a.sessionTitle(id, stored)
-	if member == "" {
-		member = "a chat that reports to you"
-	}
-	if attachments > 0 {
-		text += fmt.Sprintf("\n\n(With %d attachment(s), which stay in %s's chat.)", attachments, member)
-	}
+	text = intent.Wrote
 	if value, ok := a.leadCopies.Load(id); ok {
 		pending := value.(pendingLeadCopy)
 		pending.wrote = append(pending.wrote, text)
@@ -84,7 +67,7 @@ func (a *App) copyToLead(id, text string, attachments int) {
 	if tr, err := a.readTranscript(id); err == nil {
 		from = len(tr.Messages)
 	}
-	a.leadCopies.Store(id, pendingLeadCopy{group: lead.Group, lead: lead.Bus, leadTitle: lead.Title, member: member, from: from, wrote: []string{text}})
+	a.leadCopies.Store(id, pendingLeadCopy{group: intent.Group, lead: intent.Lead, leadTitle: intent.LeadTitle, member: intent.Member, from: from, wrote: []string{text}})
 }
 
 // copyAnswerToLead posts the one copy of the person's exchange with a member,
@@ -130,11 +113,51 @@ func (a *App) copyAnswerToLead(s *Session) {
 // leadCopyText is the one copy of an exchange: what the person wrote, and the
 // member's answer or that its turn ended without one.
 func leadCopyText(pending pendingLeadCopy, person string, answer []string) string {
+	return leadCopyTextWithAnswer(pending, person, clipForLead(strings.Join(answer, "\n\n"), pending.member))
+}
+
+func leadCopyTextWithAnswer(pending pendingLeadCopy, person, answer string) string {
 	wrote := clipForLead(strings.Join(pending.wrote, "\n\n"), pending.member)
-	if len(answer) == 0 {
+	if answer == "" {
 		return fmt.Sprintf("Copy for %s: %s wrote to %s directly, and %s's turn ended without an answer to %s. No reply is needed.\n\n%s wrote:\n%s",
 			pending.leadTitle, person, pending.member, pending.member, person, person, wrote)
 	}
 	return fmt.Sprintf("Copy for %s: %s wrote to %s directly, and %s answered. No reply is needed.\n\n%s wrote:\n%s\n\n%s answered:\n%s",
-		pending.leadTitle, person, pending.member, pending.member, person, wrote, pending.member, clipForLead(strings.Join(answer, "\n\n"), pending.member))
+		pending.leadTitle, person, pending.member, pending.member, person, wrote, pending.member, answer)
+}
+
+// leadCopyIntent captures the route and original person text without reading
+// the conversation history or starting any work.
+func (a *App) leadCopyIntent(id, text string, attachments int) *sessionhost.LeadCopyIntent {
+	text = strings.TrimSpace(text)
+	if text == "" && attachments == 0 {
+		return nil
+	}
+	lead, err := a.ChatLead(id)
+	if err != nil {
+		logf("bus", "warning", "chat %s's lead could not be read to copy the person's message: %v", id, err)
+		return nil
+	}
+	if lead == nil || lead.Group == "" {
+		return nil
+	}
+	// The member is named by the name its chat has, which the chat store keeps; the judged title is only a fallback.
+	a.mu.Lock()
+	stored := a.chatTitleLocked(id)
+	a.mu.Unlock()
+	member := a.sessionTitle(id, stored)
+	if member == "" {
+		member = "a chat that reports to you"
+	}
+	if attachments > 0 {
+		text += fmt.Sprintf("\n\n(With %d attachment(s), which stay in %s's chat.)", attachments, member)
+	}
+	return &sessionhost.LeadCopyIntent{Group: lead.Group, Lead: lead.Bus, LeadTitle: lead.Title, Member: member, Wrote: text}
+}
+
+func (a *App) prepareScopedLeadCopy(s *Session, text string, attachments int) *sessionhost.LeadCopyIntent {
+	if a.foundation == nil {
+		return nil
+	}
+	return a.leadCopyIntent(s.ID(), text, attachments)
 }

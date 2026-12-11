@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"studio/internal/acp"
+	"studio/internal/foundation"
 	"studio/internal/providers"
 )
 
@@ -356,17 +357,22 @@ func (c *TranscriptCapture) ConsumeHandoff(s *Conversation) {
 	s.HistoryConsumeHandoffLocked(c.host.StateDir())
 }
 
-func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
+func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) *TurnMessageRef {
 	if c.host.Foundation != nil {
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		c.freshError(s, c.host.Foundation.prompt(s, p, c.host.VisibleText))
+		key, err := c.host.Foundation.prompt(s, p, c.host.VisibleText)
+		c.freshError(s, err)
+		var ref *TurnMessageRef
+		if err == nil && key.Seq != 0 {
+			ref = turnMessageRef(s, key)
+		}
 		AppendChat(s, EventUpdate, map[string]any{"sessionId": s.ID(), "update": map[string]string{"sessionUpdate": "foundation_changed"}}).Emit(c.host.Emit)
-		return
+		return ref
 	}
 	release, err := c.pinHistory(s)
 	if err != nil {
-		return
+		return nil
 	}
 	defer release()
 	unsupported := false
@@ -393,6 +399,7 @@ func (c *TranscriptCapture) RecordPrompt(s *Conversation, p *Prompt) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	s.HistoryFinishPromptLocked(c.host.StateDir(), p.Blocks(), p.qid)
+	return nil
 }
 
 // FinishTurn ends a turn in the saved history: it records how the turn ended
@@ -416,13 +423,25 @@ func (c *TranscriptCapture) FinishTurn(s *Conversation, err error, reason string
 
 // RecordTurnEnd records how a turn ended without writing the saved copy yet.
 // The turn loop writes it with CommitTurn, once the turn's event is known.
-func (c *TranscriptCapture) RecordTurnEnd(s *Conversation, err error, reason string) {
+func (c *TranscriptCapture) RecordTurnEnd(s *Conversation, err error, reason string) *TurnMessageRef {
 	status := "Turn ended: " + reason
 	if err != nil {
 		status = "Turn failed; its effects may need verification before retry: " + err.Error()
 	}
-	c.RecordMessage(s, "status", status, false, false)
+	var ref *TurnMessageRef
+	if c.host.Foundation != nil && s != nil {
+		c.mu.Lock()
+		key, captureErr := c.host.Foundation.turnStatus(s, c.host.VisibleText(status))
+		c.freshError(s, captureErr)
+		if captureErr == nil {
+			ref = turnMessageRef(s, key)
+		}
+		c.mu.Unlock()
+	} else {
+		c.RecordMessage(s, "status", status, false, false)
+	}
 	c.host.TurnEnd(s.ID(), reason, err)
+	return ref
 }
 
 // CommitTurn appends the turn's agent:turn event to the chat's log and writes
@@ -627,4 +646,17 @@ func metadataOnlyUpdate(kind string) bool {
 		return true
 	}
 	return false
+}
+
+// TurnMessageRef is the persisted row and the owner identity of its turn.
+type TurnMessageRef struct {
+	Key        foundation.MessageKey
+	Session    string
+	Generation int64
+	Turn       uint64
+}
+
+func turnMessageRef(s *Conversation, key foundation.MessageKey) *TurnMessageRef {
+	_, turn, generation := s.foundationReplyState()
+	return &TurnMessageRef{Key: key, Session: s.ProviderSessionID(), Generation: generation, Turn: turn}
 }
