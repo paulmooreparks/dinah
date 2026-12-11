@@ -10,7 +10,7 @@ These are compiled into the programs.
 
 | Component | Version | Licence |
 | --- | --- | --- |
-| The Go runtime and standard library | 1.26.11 | BSD-3-Clause |
+| The Go runtime and standard library | 1.26.12 | BSD-3-Clause |
 | git.sr.ht/~jackmordaunt/go-toast/v2 | v2.0.3 | MIT |
 | github.com/99designs/go-keychain | v0.0.0-20191008050251-8e49817e8af4 | MIT |
 | github.com/99designs/keyring | v1.2.2 | MIT |
@@ -113,7 +113,7 @@ These are served by the programs as part of the window's page. A component that 
 
 ## The notices
 
-### The Go runtime and standard library 1.26.11
+### The Go runtime and standard library 1.26.12
 
 Go toolchain.
 
