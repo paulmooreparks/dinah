@@ -569,17 +569,28 @@ func (b *Bus) stamp() string { return b.now().UTC().Format(time.RFC3339Nano) }
 
 // tx runs f in an immediate transaction and records a change for the page.
 func (b *Bus) tx(ctx context.Context, f func(*sql.Tx) error) error {
+	return b.txChanged(ctx, func(t *sql.Tx) (bool, error) {
+		return true, f(t)
+	})
+}
+
+// txChanged lets a check and its conditional write share the same immediate
+// transaction. Only a committed change advances the page's legacy counter.
+func (b *Bus) txChanged(ctx context.Context, f func(*sql.Tx) (bool, error)) error {
 	t, err := b.db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	if err := f(t); err != nil {
+	changed, err := f(t)
+	if err != nil {
 		t.Rollback()
 		return err
 	}
-	if _, err := t.Exec(`UPDATE changes SET counter = counter + 1 WHERE id = 1`); err != nil {
-		t.Rollback()
-		return err
+	if changed {
+		if _, err := t.Exec(`UPDATE changes SET counter = counter + 1 WHERE id = 1`); err != nil {
+			t.Rollback()
+			return err
+		}
 	}
 	return t.Commit()
 }

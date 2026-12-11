@@ -170,30 +170,30 @@ func (b *Bus) HandleTakenRelaysBy(ctx context.Context, lead string, running []in
 // which the group's window does as it shows the messages (MarkRoomRead).
 func (b *Bus) HandleReadRelays(ctx context.Context) ([]int64, error) {
 	var handled []int64
-	err := b.tx(ctx, func(t *sql.Tx) error {
+	err := b.txChanged(ctx, func(t *sql.Tx) (bool, error) {
 		rows, err := t.Query(`SELECT r.message_id FROM relays r WHERE r.state = 'pending' AND EXISTS
-			(SELECT 1 FROM deliveries d WHERE d.message_id = r.message_id AND d.recipient_kind = ? AND d.delivered_at IS NOT NULL AND d.cancelled_at IS NULL)`, humanRoom)
+			(SELECT 1 FROM deliveries d WHERE d.message_id = r.message_id AND d.recipient_kind = ? AND d.delivered_at IS NOT NULL AND d.cancelled_at IS NULL) ORDER BY r.message_id`, humanRoom)
 		if err != nil {
-			return err
+			return false, err
 		}
 		for rows.Next() {
 			var id int64
 			if err := rows.Scan(&id); err != nil {
 				rows.Close()
-				return err
+				return false, err
 			}
 			handled = append(handled, id)
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return false, err
 		}
 		for _, id := range handled {
 			if _, err := t.Exec(`UPDATE relays SET state = 'handled' WHERE message_id = ? AND state = 'pending'`, id); err != nil {
-				return err
+				return false, err
 			}
 		}
-		return nil
+		return len(handled) != 0, nil
 	})
 	return handled, err
 }
@@ -206,17 +206,17 @@ func (b *Bus) handleTakenRelays(ctx context.Context, lead string, running []int6
 		skip[id] = true
 	}
 	var handled []int64
-	err := b.tx(ctx, func(t *sql.Tx) error {
+	err := b.txChanged(ctx, func(t *sql.Tx) (bool, error) {
 		rows, err := t.Query(`SELECT r.message_id FROM relays r WHERE r.state = 'pending' AND (? = '' OR r.lead = ?) AND EXISTS
-			(SELECT 1 FROM deliveries d WHERE d.message_id = r.message_id AND d.recipient_kind = 'session' AND d.recipient = r.lead AND d.delivered_at IS NOT NULL)`, lead, lead)
+			(SELECT 1 FROM deliveries d WHERE d.message_id = r.message_id AND d.recipient_kind = 'session' AND d.recipient = r.lead AND d.delivered_at IS NOT NULL) ORDER BY r.message_id`, lead, lead)
 		if err != nil {
-			return err
+			return false, err
 		}
 		for rows.Next() {
 			var id int64
 			if err := rows.Scan(&id); err != nil {
 				rows.Close()
-				return err
+				return false, err
 			}
 			if !skip[id] {
 				handled = append(handled, id)
@@ -224,14 +224,14 @@ func (b *Bus) handleTakenRelays(ctx context.Context, lead string, running []int6
 		}
 		rows.Close()
 		if err := rows.Err(); err != nil {
-			return err
+			return false, err
 		}
 		for _, id := range handled {
 			if _, err := t.Exec(`UPDATE relays SET state = 'handled' WHERE message_id = ? AND state = 'pending'`, id); err != nil {
-				return err
+				return false, err
 			}
 		}
-		return nil
+		return len(handled) != 0, nil
 	})
 	return handled, err
 }
