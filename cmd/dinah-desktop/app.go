@@ -106,6 +106,7 @@ type App struct {
 	// answers are still to be copied to their leads (lead_copies.go).
 	leadCopies                 sync.Map
 	scopedLeadCopies           sync.Map
+	leadCopyRetries            scopedLeadRetryContext
 	startupErr                 error
 	terminalShutdownIncomplete atomic.Bool
 	// judging is the set of judges and the person's choices for them

@@ -115,11 +115,13 @@ func (a *App) startFoundationServices(ctx context.Context) {
 	}
 }
 func (a *App) stopFoundation(ctx context.Context) {
+	a.stopScopedLeadRetries()
 	a.turnIO().StopNativeAdmissions()
 	a.lifecycle().StopAll()
 	if !a.turnIO().Close(5 * time.Second) {
 		return
 	}
+	a.scopedLeadCopies.Clear()
 	a.foundationServices.close()
 	if !a.closeTaskServices() && !a.closeTaskServices() {
 		return

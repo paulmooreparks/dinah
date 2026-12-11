@@ -18,10 +18,11 @@ type scopedLeadPrompt struct {
 	intent sessionhost.LeadCopyIntent
 }
 type scopedLeadCopy struct {
-	mu       sync.Mutex
-	prompts  []scopedLeadPrompt
-	terminal *sessionhost.TurnMessageRef
-	reading  bool
+	mu             sync.Mutex
+	attempt        sync.Mutex
+	prompts        []scopedLeadPrompt
+	terminal       *sessionhost.TurnMessageRef
+	retryScheduled bool
 }
 type scopedLeadTurnKey struct {
 	owner      *Session
@@ -64,41 +65,50 @@ func (a *App) bindLeadCopy(s *Session, p *prompt, ref *sessionhost.TurnMessageRe
 // A known failure before posting leaves this exact completed turn retryable.
 // The map entry is consumed immediately before the bus send, whose result
 // may be ambiguous if its commit succeeded but hydrating the message failed.
-func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef) {
+func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef) bool {
+	return a.attemptScopedLeadCopy(context.Background(), s, end)
+}
+
+func (a *App) attemptScopedLeadCopy(ctx context.Context, s *Session, end *sessionhost.TurnMessageRef) bool {
 	if end == nil {
-		return
+		return false
 	}
 	key := scopedLeadKey(s, *end)
 	v, ok := a.scopedLeadCopies.Load(key)
 	if !ok {
-		return
+		return false
 	}
 	pending := v.(*scopedLeadCopy)
+	// Only attempts for this exact completed turn serialize. The binding
+	// mutex is never held during a store read or bus operation.
+	pending.attempt.Lock()
+	defer pending.attempt.Unlock()
+	if current, ok := a.scopedLeadCopies.Load(key); !ok || current != pending {
+		return false
+	}
+	if end.Key.Seq <= 0 {
+		a.scopedLeadCopies.CompareAndDelete(key, pending)
+		return false
+	}
 	pending.mu.Lock()
-	if pending.reading || len(pending.prompts) == 0 {
+	if len(pending.prompts) == 0 {
 		pending.mu.Unlock()
-		return
+		return false
 	}
 	if pending.terminal != nil && *pending.terminal != *end {
 		pending.mu.Unlock()
-		return
+		return false
 	}
 	terminal := *end
 	pending.terminal = &terminal
-	pending.reading = true
 	prompts := append([]scopedLeadPrompt(nil), pending.prompts...)
 	pending.mu.Unlock()
-	defer func() {
-		pending.mu.Lock()
-		pending.reading = false
-		pending.mu.Unlock()
-	}()
 	sort.Slice(prompts, func(i, j int) bool { return prompts[i].ref.Key.Seq < prompts[j].ref.Key.Seq })
 	first := prompts[0]
 	if !sameLeadTurn(first.ref, terminal) || first.ref.Key.Seq >= terminal.Key.Seq {
 		a.scopedLeadCopies.CompareAndDelete(key, pending)
 		logf("bus", "warning", "lead copy for chat %s has mismatched turn boundaries", s.ID())
-		return
+		return false
 	}
 	intent := first.intent
 	copy := pendingLeadCopy{group: intent.Group, lead: intent.Lead, leadTitle: intent.LeadTitle, member: intent.Member}
@@ -108,22 +118,28 @@ func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef
 		if !sameLeadTurn(p.ref, terminal) || p.ref.Key.Seq >= terminal.Key.Seq ||
 			p.intent.Group != intent.Group || p.intent.Lead != intent.Lead {
 			a.scopedLeadCopies.CompareAndDelete(key, pending)
-			return
+			return false
 		}
 		copy.wrote = append(copy.wrote, p.intent.Wrote)
 	}
 	if copy.group == "" || copy.lead == "" {
 		a.scopedLeadCopies.CompareAndDelete(key, pending)
-		return
+		return false
 	}
-	answer, err := readScopedLeadAnswer(context.Background(), a.foundation, first.ref, terminal, intent.Member)
+	if ctx.Err() != nil {
+		return true
+	}
+	answer, err := readScopedLeadAnswer(ctx, a.foundation, first.ref, terminal, intent.Member)
 	if err == nil {
 		err = a.busHost().With(func(b *bus.Bus) error {
 			// Only consume once the send is about to be attempted.
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			if !a.scopedLeadCopies.CompareAndDelete(key, pending) {
 				return nil
 			}
-			_, err := b.SendPassiveToRecipients(context.Background(), bus.Sender{}, "#"+copy.group,
+			_, err := b.SendPassiveToRecipients(ctx, bus.Sender{}, "#"+copy.group,
 				leadCopyTextWithAnswer(copy, b.PersonName(), answer), []string{copy.lead})
 			return err
 		})
@@ -131,6 +147,10 @@ func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef
 	if err != nil {
 		logf("bus", "warning", "the copy for %s of the person's exchange with %s could not be posted: %v", copy.leadTitle, copy.member, err)
 	}
+	// An error is retryable only while the exact pending entry survived.
+	// It is gone before any possibly committed send.
+	current, retained := a.scopedLeadCopies.Load(key)
+	return err != nil && retained && current == pending
 }
 
 var errLeadPrefixComplete = errors.New("lead copy prefix complete")

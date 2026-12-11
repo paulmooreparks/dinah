@@ -433,9 +433,12 @@ func (c *TranscriptCapture) RecordTurnEnd(s *Conversation, err error, reason str
 		c.mu.Lock()
 		key, captureErr := c.host.Foundation.turnStatus(s, c.host.VisibleText(status))
 		c.freshError(s, captureErr)
-		if captureErr == nil {
-			ref = turnMessageRef(s, key)
+		if captureErr != nil {
+			// Give the owner its exact turn identity for cleanup, without
+			// claiming a persisted terminal key that could fence a copy.
+			key = foundation.MessageKey{ChatID: s.ID()}
 		}
+		ref = turnMessageRef(s, key)
 		c.mu.Unlock()
 	} else {
 		c.RecordMessage(s, "status", status, false, false)

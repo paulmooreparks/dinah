@@ -30,7 +30,7 @@ func (a *App) turnIO() *sessionhost.TurnIO {
 				a.relayTurnEnded(s, err)
 				ref := a.transcriptCapture().RecordTurnEnd(s, err, reason)
 				if a.foundation != nil {
-					a.copyScopedAnswerToLead(s, ref)
+					a.finishScopedLeadCopy(s, ref)
 				} else {
 					a.copyAnswerToLead(s)
 				}
