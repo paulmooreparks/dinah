@@ -35,5 +35,8 @@ func Redact(text string) string {
 // in JSON leaves the document valid.
 func RedactBytes(b []byte) []byte { return pattern.ReplaceAll(b, []byte(Redacted)) }
 
+// Spans gives the matches recognized by Redact for bounded streaming callers.
+func Spans(text string) [][]int { return pattern.FindAllStringIndex(text, -1) }
+
 // Contains reports whether text holds a context.
 func Contains(text string) bool { return pattern.MatchString(text) }

@@ -52,6 +52,11 @@ func StripMarkers(text string) string {
 	return text
 }
 
+// ChatMarkerSpans and TurnMarkerSpans expose the same bounded grammar for
+// streaming display redaction without copying the marker expressions.
+func ChatMarkerSpans(text string) [][]int { return steerMarkerRE.FindAllStringIndex(text, -1) }
+func TurnMarkerSpans(text string) [][]int { return turnMarkerRE.FindAllStringIndex(text, -1) }
+
 // MarkedSession returns the chat's bus session a prompt's marker gives, or
 // "". The last marker wins, since the window's own context comes last.
 func MarkedSession(prompt string) string {

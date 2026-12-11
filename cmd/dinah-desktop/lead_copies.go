@@ -127,7 +127,7 @@ func leadCopyTextWithAnswer(pending pendingLeadCopy, person, answer string) stri
 }
 
 // leadCopyIntent captures the route and original person text without reading
-// the conversation history or starting any work.
+// unrelated history or starting any work.
 func (a *App) leadCopyIntent(id, text string, attachments int) *sessionhost.LeadCopyIntent {
 	text = strings.TrimSpace(text)
 	if text == "" && attachments == 0 {
@@ -142,22 +142,32 @@ func (a *App) leadCopyIntent(id, text string, attachments int) *sessionhost.Lead
 		return nil
 	}
 	// The member is named by the name its chat has, which the chat store keeps; the judged title is only a fallback.
-	a.mu.Lock()
-	stored := a.chatTitleLocked(id)
-	a.mu.Unlock()
-	member := a.sessionTitle(id, stored)
+	member := a.leadCopyMemberTitle(id)
 	if member == "" {
 		member = "a chat that reports to you"
 	}
 	if attachments > 0 {
 		text += fmt.Sprintf("\n\n(With %d attachment(s), which stay in %s's chat.)", attachments, member)
 	}
-	return &sessionhost.LeadCopyIntent{Group: lead.Group, Lead: lead.Bus, LeadTitle: lead.Title, Member: member, Wrote: text}
+	leadTitle := lead.Title
+	if fromAppletContext(leadTitle) {
+		leadTitle = a.leadCopyMemberTitle(lead.Chat)
+		if leadTitle == "" {
+			leadTitle = "your lead"
+		}
+	}
+	return &sessionhost.LeadCopyIntent{Group: lead.Group, Lead: lead.Bus, LeadTitle: leadTitle, Member: member, Wrote: text}
 }
 
 func (a *App) prepareScopedLeadCopy(s *Session, text string, attachments int) *sessionhost.LeadCopyIntent {
 	if a.foundation == nil {
 		return nil
 	}
-	return a.leadCopyIntent(s.ID(), text, attachments)
+	intent := a.leadCopyIntent(s.ID(), text, attachments)
+	if intent == nil {
+		// A person submission without an eligible lead is still an audience
+		// boundary if it is actually injected into a running turn.
+		return &sessionhost.LeadCopyIntent{}
+	}
+	return intent
 }

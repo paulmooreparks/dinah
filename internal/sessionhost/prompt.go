@@ -32,6 +32,7 @@ type Prompt struct {
 }
 
 // LeadCopyIntent travels with an accepted person prompt until it is recorded.
+// An empty route represents a person submission with no eligible lead.
 type LeadCopyIntent struct {
 	Group     string `json:"group"`
 	Lead      string `json:"lead"`

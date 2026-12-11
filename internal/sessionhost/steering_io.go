@@ -242,6 +242,12 @@ func (t *TurnIO) SteerActive(id, text string, doc *DocRef, atts []Attachment) er
 	if s == nil {
 		return errors.New("that session is not open")
 	}
+	// Resolve the person's copy audience before taking submission ownership.
+	// A marker-title lookup may need a bounded series of store reads.
+	var intent *LeadCopyIntent
+	if t.host.PrepareLeadCopy != nil {
+		intent = t.host.PrepareLeadCopy(s, text, len(atts))
+	}
 	submission := s.BeginSubmission()
 	defer submission.Release()
 
@@ -253,13 +259,14 @@ func (t *TurnIO) SteerActive(id, text string, doc *DocRef, atts []Attachment) er
 		return errors.New("wait for the provider change to finish")
 	}
 	if !working {
+		submission.Release()
 		return t.Send(id, text, doc, atts)
 	}
-	p, err := t.personPrompt(s, text, doc, atts)
+	p, err := t.host.MakePrompt(s, text, doc, atts)
 	if err != nil {
 		return err
 	}
-	return t.SubmitSteer(s, submission, p, text, doc, atts)
+	return t.SubmitSteer(s, submission, p.WithLeadCopy(intent), text, doc, atts)
 }
 
 // submitSteerLocked shares delivery and recovery for prepared user and chat

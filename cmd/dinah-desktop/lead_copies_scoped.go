@@ -18,10 +18,21 @@ type scopedLeadPrompt struct {
 	intent sessionhost.LeadCopyIntent
 }
 type scopedLeadCopy struct {
-	mu      sync.Mutex
-	prompts []scopedLeadPrompt
+	mu       sync.Mutex
+	prompts  []scopedLeadPrompt
+	terminal *sessionhost.TurnMessageRef
+	reading  bool
+}
+type scopedLeadTurnKey struct {
+	owner      *Session
+	attachment string
+	generation int64
+	turn       uint64
 }
 
+func scopedLeadKey(s *Session, ref sessionhost.TurnMessageRef) scopedLeadTurnKey {
+	return scopedLeadTurnKey{s, ref.Session, ref.Generation, ref.Turn}
+}
 func sameLeadTurn(a, b sessionhost.TurnMessageRef) bool {
 	return a.Key.ChatID == b.Key.ChatID && a.Session == b.Session &&
 		a.Generation == b.Generation && a.Turn == b.Turn
@@ -34,12 +45,13 @@ func (a *App) bindLeadCopy(s *Session, p *prompt, ref *sessionhost.TurnMessageRe
 	if intent == nil || ref == nil || ref.Turn == 0 {
 		return
 	}
-	v, _ := a.scopedLeadCopies.LoadOrStore(s, &scopedLeadCopy{})
+	key := scopedLeadKey(s, *ref)
+	v, _ := a.scopedLeadCopies.LoadOrStore(key, &scopedLeadCopy{})
 	pending := v.(*scopedLeadCopy)
 	pending.mu.Lock()
 	defer pending.mu.Unlock()
-	if len(pending.prompts) > 0 && !sameLeadTurn(pending.prompts[0].ref, *ref) {
-		pending.prompts = nil
+	if pending.terminal != nil {
+		return
 	}
 	for _, prior := range pending.prompts {
 		if prior.ref.Key == ref.Key {
@@ -49,46 +61,68 @@ func (a *App) bindLeadCopy(s *Session, p *prompt, ref *sessionhost.TurnMessageRe
 	pending.prompts = append(pending.prompts, scopedLeadPrompt{*ref, *intent})
 }
 
-// The terminal row closes the captured range. Remove intent before posting,
-// so repeated completion in this process cannot produce a second copy.
+// A known failure before posting leaves this exact completed turn retryable.
+// The map entry is consumed immediately before the bus send, whose result
+// may be ambiguous if its commit succeeded but hydrating the message failed.
 func (a *App) copyScopedAnswerToLead(s *Session, end *sessionhost.TurnMessageRef) {
-	v, ok := a.scopedLeadCopies.Load(s)
+	if end == nil {
+		return
+	}
+	key := scopedLeadKey(s, *end)
+	v, ok := a.scopedLeadCopies.Load(key)
 	if !ok {
 		return
 	}
 	pending := v.(*scopedLeadCopy)
 	pending.mu.Lock()
-	if end == nil || len(pending.prompts) == 0 {
-		a.scopedLeadCopies.CompareAndDelete(s, pending)
+	if pending.reading || len(pending.prompts) == 0 {
 		pending.mu.Unlock()
 		return
 	}
-	if !sameLeadTurn(pending.prompts[0].ref, *end) {
+	if pending.terminal != nil && *pending.terminal != *end {
 		pending.mu.Unlock()
 		return
 	}
-	if !a.scopedLeadCopies.CompareAndDelete(s, pending) {
-		pending.mu.Unlock()
-		return
-	}
+	terminal := *end
+	pending.terminal = &terminal
+	pending.reading = true
 	prompts := append([]scopedLeadPrompt(nil), pending.prompts...)
 	pending.mu.Unlock()
+	defer func() {
+		pending.mu.Lock()
+		pending.reading = false
+		pending.mu.Unlock()
+	}()
 	sort.Slice(prompts, func(i, j int) bool { return prompts[i].ref.Key.Seq < prompts[j].ref.Key.Seq })
 	first := prompts[0]
-	if !sameLeadTurn(first.ref, *end) || first.ref.Key.Seq >= end.Key.Seq {
+	if !sameLeadTurn(first.ref, terminal) || first.ref.Key.Seq >= terminal.Key.Seq {
+		a.scopedLeadCopies.CompareAndDelete(key, pending)
 		logf("bus", "warning", "lead copy for chat %s has mismatched turn boundaries", s.ID())
 		return
 	}
 	intent := first.intent
 	copy := pendingLeadCopy{group: intent.Group, lead: intent.Lead, leadTitle: intent.LeadTitle, member: intent.Member}
 	for _, p := range prompts {
-		if sameLeadTurn(p.ref, *end) && p.ref.Key.Seq < end.Key.Seq {
-			copy.wrote = append(copy.wrote, p.intent.Wrote)
+		// No recipient is also an audience change. A mixed-audience answer
+		// cannot be partitioned reliably, so suppress the whole passive copy.
+		if !sameLeadTurn(p.ref, terminal) || p.ref.Key.Seq >= terminal.Key.Seq ||
+			p.intent.Group != intent.Group || p.intent.Lead != intent.Lead {
+			a.scopedLeadCopies.CompareAndDelete(key, pending)
+			return
 		}
+		copy.wrote = append(copy.wrote, p.intent.Wrote)
 	}
-	answer, err := readScopedLeadAnswer(context.Background(), a.foundation, first.ref, *end, intent.Member)
+	if copy.group == "" || copy.lead == "" {
+		a.scopedLeadCopies.CompareAndDelete(key, pending)
+		return
+	}
+	answer, err := readScopedLeadAnswer(context.Background(), a.foundation, first.ref, terminal, intent.Member)
 	if err == nil {
 		err = a.busHost().With(func(b *bus.Bus) error {
+			// Only consume once the send is about to be attempted.
+			if !a.scopedLeadCopies.CompareAndDelete(key, pending) {
+				return nil
+			}
 			_, err := b.SendPassiveToRecipients(context.Background(), bus.Sender{}, "#"+copy.group,
 				leadCopyTextWithAnswer(copy, b.PersonName(), answer), []string{copy.lead})
 			return err
