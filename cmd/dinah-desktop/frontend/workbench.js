@@ -224,7 +224,9 @@
       '<button type="button" class="win-btn" data-win-action="minimize" aria-label="Minimize"></button>' +
       '<button type="button" class="win-btn" data-win-action="maximize" aria-label="Maximize or Restore"></button>' +
       '<button type="button" class="win-btn" data-win-action="close" aria-label="Close"></button></nav></header>' +
-      '<div class="win-body dinah-applet" data-applet-fit="fill"></div>';
+      (item.kind === 'chat-session'
+        ? '<div class="win-body"><div class="dinah-applet" data-applet-fit="fill"></div></div>'
+        : '<div class="win-body dinah-applet" data-applet-fit="fill"></div>');
     var kept = cfg.singleton ? null : savedTitles()[key];
     setHostTitle(win, (cfg.titleOf && cfg.titleOf(item)) || (kept && kept.title) || item.title || cfg.title, kept && kept.detail || '');
     var root = win.querySelector('.dinah-applet');

@@ -4,7 +4,11 @@
    the foot of the pane where the person types. */
 .shell-main { display: flex; flex-direction: column; min-height: 0; overflow: hidden; flex: 1; }
 .dinah-workbench, .dinah-workbench-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-.dinah-window:is([data-win-kind="chat"], [data-win-kind="chat-session"]) > .dinah-applet { display: flex; overflow: hidden; }
+.dinah-window[data-win-kind="chat"] > .dinah-applet { display: flex; overflow: hidden; }
+/* The saved chat's outer body retains its geometry while PUDL parks or
+   starts the nested applet. PUDL owns the waiting mount's display state. */
+.dinah-window[data-win-kind="chat-session"] > .win-body { display: flex; flex-direction: column; overflow: hidden; padding: 0; min-width: 0; }
+.dinah-window[data-win-kind="chat-session"] > .win-body > .dinah-applet:not([data-applet-state="waiting"]) { display: flex; flex: 1; min-width: 0; min-height: 0; overflow: hidden; }
 .chat-instance { --decision-answer-height: 20rem; --host-result-height: 12rem; display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; }
 .dinah-window .chat-pane { flex: 1; min-width: 0; }
 .dinah-window .shell-sidebar, .browser-applet { min-width: 0; }
