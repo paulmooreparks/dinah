@@ -1132,7 +1132,7 @@
       });
       document.querySelectorAll('li.delivered-row').forEach(function (li) {
         var el = li.querySelector('.delivered-heading');
-        if (el && li._delivered) el.textContent = deliveredHeading(li._delivered);
+        if (el && li._delivered) window.dinahHelpers.setText(el, deliveredHeading(li._delivered));
       });
     }
     document.addEventListener('dinah:person-name', redrawDeliveredHeadings);
