@@ -415,6 +415,8 @@
       };
       function stop() {
         clearTimeout(loadTimer);
+        // A live frame can settle its pending promises before its connection is lost.
+        port?.postMessage({ version: 1, event: 'bridge-closed' });
         port?.close();
         port = null;
         focusToken = '';
