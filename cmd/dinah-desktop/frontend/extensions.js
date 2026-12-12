@@ -415,10 +415,11 @@
       };
       function stop() {
         clearTimeout(loadTimer);
-        // A live frame can settle its pending promises before its connection is lost.
-        port?.postMessage({ version: 1, event: 'bridge-closed' });
-        port?.close();
+        const connection = port;
         port = null;
+        // A live frame can settle its pending promises before its connection is lost.
+        connection?.postMessage({ version: 1, event: 'bridge-closed' });
+        connection?.close();
         focusToken = '';
         for (const [id, ws] of running)
           app()
@@ -475,8 +476,8 @@
         document.dispatchEvent(new Event('dinah:commands-change'));
         return setWorkspace();
       }
-      async function receive(message) {
-        if (disposed || message?.version !== 1) return;
+      async function receive(message, connection) {
+        if (disposed || port !== connection || message?.version !== 1) return;
         if (message.method === 'ready') {
           clearTimeout(loadTimer);
           iframe.style.visibility = '';
@@ -606,9 +607,9 @@
             default:
               throw Error('Unsupported extension message.');
           }
-          if (port && !disposed) port.postMessage({ version: 1, reply: id, result });
+          if (port === connection && !disposed) connection.postMessage({ version: 1, reply: id, result });
         } catch (error) {
-          if (port && !disposed) port.postMessage({ version: 1, reply: id, error: String(error.message || error) });
+          if (port === connection && !disposed) connection.postMessage({ version: 1, reply: id, error: String(error.message || error) });
         }
       }
       const returnFocus = event => {
@@ -688,10 +689,11 @@
             status.textContent = 'Extension navigation closed its host connection. Close and reopen the window.';
             return;
           }
-          const channel = new MessageChannel();
-          port = channel.port1;
-          port.onmessage = e => receive(e.data);
-          port.start();
+          const channel = new MessageChannel(),
+            connection = channel.port1;
+          port = connection;
+          connection.onmessage = e => receive(e.data, connection);
+          connection.start();
           loadTimer = setTimeout(() => {
             if (!disposed) {
               stop();
