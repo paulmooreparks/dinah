@@ -5,12 +5,30 @@
 const { launch } = require('./lib/page');
 (async () => {
   const t = await launch({
-    viewport: { width: 1440, height: 900 },
+    viewport: { width: Number(process.argv[2]) || 1440, height: Number(process.argv[4]) || 900 },
     app: () => {
       const offer = { provider: 'codex', providerName: 'Codex', billing: 'plan', callsPerDay: 200, limit: 14000000, unit: 'tokens', shown: false };
       window.__j = { calls: [], state: { stateGen: 1, stateVer: 1, state: 'setup', why: 'not set up', calls: 0, fallbacks: 0, streak: 0, warnStreak: 3, latest: '', provider: 'codex', model: '', warnings: [], unseen: 0, setup: offer } };
       const next = change => { window.__j.state = Object.assign({}, window.__j.state, change, { stateVer: window.__j.state.stateVer + 1 }); };
+      window.__spend = { answers: [], preferences: [] };
       return {
+        AnswerPage: async (id, result, error) => {
+          const notice = document.querySelector('.extension-spend');
+          const ownsCenter = node => {
+            const r = node.getBoundingClientRect();
+            const hit = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+            return { hit: hit?.closest('[popover]')?.id || hit?.className, reachable: !!hit && node.contains(hit), rect: r.toJSON() };
+          };
+          window.__spend.answers.push({
+            id, result, error,
+            flyout: document.querySelector('#judgements-status-menu').matches(':popover-open'),
+            text: ownsCenter(notice),
+            checkbox: ownsCenter(notice.querySelector('input')),
+            dismiss: ownsCenter(notice.closest('.toast').querySelector('.toast-close')),
+            notNow: ownsCenter(document.querySelector('#judgements-ask-later')),
+          });
+        },
+        SetExtensionSpendNotice: async (id, show) => { window.__spend.preferences.push([id, show]); },
         JudgementState: async () => window.__j.state,
         JudgementSummary: async () => ({ calls: 0, fallbacks: 0, groups: [] }),
         JudgementRecords: async () => ({ records: [], next: 0 }),
@@ -44,6 +62,70 @@ const { launch } = require('./lib/page');
     ok('its answers are Judgement Settings, Not Now and Turn On', asked.buttons.join('|') === 'Judgement Settings…|Not Now|Turn On', asked.buttons.join('|'));
     const sizeAsking = await flyout.boundingBox();
     await t.shot('judgements-setup');
+    await p.evaluate(() => window.__emit('page:ask', {
+      id: 'scheduled-overlap', op: 'extension-first-spend',
+      args: { id: 'invented.cards', name: 'Invented Cards', provider: 'Codex' },
+    }));
+    await p.waitForFunction(() => window.__spend.answers.length === 1);
+    const answer = await p.evaluate(() => window.__spend.answers[0]);
+    const reached = answer.flyout && !answer.error && JSON.parse(answer.result).ready === true &&
+      answer.text.reachable && answer.checkbox.reachable && answer.dismiss.reachable;
+    ok('the notice and both controls win hit testing when the scheduled flyout is open at acknowledgement', reached, JSON.stringify(answer));
+    ok('the toast layer leaves the Judgements action reachable', answer.notNow.reachable, JSON.stringify(answer.notNow));
+    await t.shot('judgements-setup-with-spend-notice');
+    if (reached) {
+      const notice = p.locator('.toast').filter({ hasText: 'Invented Cards is using your models' });
+      await notice.getByRole('checkbox').click();
+      await notice.locator('.toast-close').focus();
+      await p.keyboard.press('Enter');
+      await p.waitForFunction(() => window.__spend.preferences.length > 0);
+      ok('the opt-out remains reachable and scoped to the extension', await p.evaluate(() =>
+        JSON.stringify(__spend.preferences) === '[["invented.cards",false]]'));
+      ok('the toast region leaves the top layer after dismissal', await p.locator('body > .toast-region').evaluate(el =>
+        !el.hasAttribute('popover') && !el.matches(':popover-open')));
+      await notice.waitFor({ state: 'detached' });
+      // Drive the readiness callbacks one at a time so the flyout opens
+      // between them, independently of timer and rendering cadence.
+      await p.evaluate(() => {
+        const flyout = document.querySelector('#judgements-status-menu');
+        flyout.hidePopover();
+        const firstSpend = dinahExtensions.firstSpend;
+        function holdFrame(run) {
+          const raf = window.requestAnimationFrame;
+          window.requestAnimationFrame = callback => {
+            window.__nextSpendFrame = () => {
+              delete window.__nextSpendFrame;
+              return holdFrame(callback);
+            };
+            return 0;
+          };
+          try { return run(); }
+          finally { window.requestAnimationFrame = raf; }
+        }
+        dinahExtensions.firstSpend = detail => {
+          dinahExtensions.firstSpend = firstSpend;
+          return holdFrame(() => firstSpend(detail));
+        };
+        window.__emit('page:ask', {
+          id: 'flyout-between-frames', op: 'extension-first-spend',
+          args: { id: 'invented.dice', name: 'Invented Dice', provider: 'Codex' },
+        });
+      });
+      await p.waitForFunction(() => !!window.__nextSpendFrame);
+      await p.evaluate(() => window.__nextSpendFrame());
+      await p.evaluate(() => document.querySelector('#judgements-status-menu').showPopover());
+      await p.evaluate(() => window.__nextSpendFrame());
+      ok('opening the flyout resets the readiness frame count', await p.evaluate(() =>
+        !!window.__nextSpendFrame && !__spend.answers.some(a => a.id === 'flyout-between-frames')));
+      if (await p.evaluate(() => !!window.__nextSpendFrame)) await p.evaluate(() => window.__nextSpendFrame());
+      await p.waitForFunction(() => __spend.answers.some(a => a.id === 'flyout-between-frames'));
+      ok('the answer after the new rendering opportunity has reachable controls', await p.evaluate(() => {
+        const a = __spend.answers.find(a => a.id === 'flyout-between-frames');
+        return a.flyout && !a.error && JSON.parse(a.result).ready === true &&
+          a.text.reachable && a.checkbox.reachable && a.dismiss.reachable;
+      }));
+      await p.locator('.toast').filter({ hasText: 'Invented Dice is using your models' }).locator('.toast-close').press('Enter');
+    }
     // Not Now closes it and leaves the item at Set Up.
     await p.locator('#judgements-ask-later').click();
     await p.waitForFunction(() => !document.getElementById('judgements-status-menu').matches(':popover-open'));

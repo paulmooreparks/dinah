@@ -798,6 +798,23 @@
      extension (the Games mockup Paul approved on 9 December 2026). It is a
      toast, not a Notifications card. */
   const spendToasts = new Map();
+  const judgementsFlyout = document.getElementById('judgements-status-menu');
+  const shellToasts = document.querySelector('body > .toast-region');
+  function syncSpendLayer() {
+    if (!shellToasts) return;
+    const raise = judgementsFlyout?.matches(':popover-open') &&
+      [...spendToasts.values()].some(({ toast }) => toast.parentElement === shellToasts);
+    if (raise && !shellToasts.matches(':popover-open')) {
+      shellToasts.setAttribute('data-spend-top-layer', '');
+      shellToasts.setAttribute('popover', 'manual');
+      shellToasts.showPopover();
+    } else if (!raise && shellToasts.hasAttribute('data-spend-top-layer')) {
+      shellToasts.hidePopover();
+      shellToasts.removeAttribute('popover');
+      shellToasts.removeAttribute('data-spend-top-layer');
+    }
+  }
+  judgementsFlyout?.addEventListener('toggle', syncSpendLayer);
   function firstSpend(detail) {
     if (!detail || !detail.id || !detail.name || !detail.provider || !window.pudlToast) throw Error('The model usage notice is unavailable.');
     // A failed acknowledgement can be retried with a fresh page question.
@@ -820,15 +837,23 @@
       Object.assign(notice, { name: detail.name, provider: detail.provider, text, quiet });
       toast.querySelector('.toast-close').onclick = () => {
         if (spendToasts.get(detail.id) === notice) spendToasts.delete(detail.id);
+        syncSpendLayer();
         if (quiet.checked) Promise.resolve().then(() => app().SetExtensionSpendNotice(detail.id, false)).catch(dinahHost.fail);
       };
     }
-    const text = notice.text;
-    // Two successive animation callbacks with a mounted, visible notice
-    // give the shell a rendering opportunity before answering. This does
-    // not certify physical display presentation or that a person read it.
+    syncSpendLayer();
+    const targets = [notice.text, notice.quiet, toast.querySelector('.toast-close')];
+    // Check hit testing as well as visibility. A top-layer popover can
+    // cover a connected toast without changing its box or computed style.
+    // Two consecutive checks give the shell a rendering opportunity.
+    function reachable(target) {
+      const rect = target.getBoundingClientRect();
+      if (!rect.width || !rect.height) return false;
+      const hit = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2);
+      return !!hit && target.contains(hit);
+    }
     return new Promise((resolve, reject) => {
-      let frame, ready = false;
+      let frame, readyLayer = null;
       const timeout = setTimeout(() => {
         cancelAnimationFrame(frame);
         if (!toast.isConnected && spendToasts.get(detail.id) === notice) spendToasts.delete(detail.id);
@@ -837,15 +862,15 @@
       function check() {
         try {
           if (toast.isConnected) notice.mounted = true;
-          const rect = text.getBoundingClientRect();
-          const visible = toast.isConnected && text.isConnected && rect.width > 0 && rect.height > 0 &&
-            rect.bottom > 0 && rect.top < innerHeight && rect.right > 0 && rect.left < innerWidth &&
-            toast.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
-          if (visible && ready) {
+          syncSpendLayer();
+          const visible = toast.isConnected && !toast.classList.contains('leaving') &&
+            toast.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true }) && targets.every(reachable);
+          const layer = toast.parentElement?.matches('[data-spend-top-layer]') ? 'top' : 'normal';
+          if (visible && readyLayer === layer) {
             clearTimeout(timeout);
             resolve({ ready: true });
           } else {
-            ready = visible;
+            readyLayer = visible ? layer : null;
             frame = requestAnimationFrame(check);
           }
         } catch (error) {
