@@ -48,14 +48,14 @@ const { launch } = require('./lib/page');
       const trace = await p.evaluate(async () => {
         const host = document.querySelector('#sessions'), anchor = host.querySelector('[data-session-row="alpha"] a');
         const sample = () => [...host.querySelectorAll('.browser-group-head, [data-session-row], .session-title, .session-reason, .session-badge, .session-attention-slot')].map((el, i) => ({ key: el.dataset.sessionRow || el.className + '/' + i, ...el.getBoundingClientRect().toJSON() }));
-        const before = sample(), samples = [], failures = [], parent = anchor.closest('.browser-group');
+        const before = sample(), samples = [], failures = [], parent = anchor.closest('[data-session-row]');
         for (const state of ['working', 'waiting', 'stuck', 'idle', 'closed', 'retired', 'elsewhere', 'unknown']) {
           __listStep(state);
           for (let frame = 0; frame < 8; frame++) {
             await new Promise(requestAnimationFrame);
             const now = sample(); samples.push({ state, frame, rectangles: now });
             now.forEach((r, i) => { const b = before[i]; if (!b || ['x','y','width','height'].some(k => Math.abs(r[k] - b[k]) > .02)) failures.push({ state, frame, before: b, after: r }); });
-            if (document.activeElement !== anchor || anchor.closest('.browser-group') !== parent) failures.push({ state, frame, lostFocusOrGroup: true });
+            if (document.activeElement !== anchor || anchor.closest('[data-session-row]') !== parent) failures.push({ state, frame, lostFocusOrRow: true });
           }
           const reason = anchor.querySelector('.session-reason');
           const expected = ['closed','retired','elsewhere'].includes(state) ? 'chat-lifecycle' : 'chat-state-' + state;
@@ -84,14 +84,14 @@ const { launch } = require('./lib/page');
       });
       t.ok('a pressed pointer holds geometry and focus through every state ' + [theme,width,scale].join('/'), trace.failures.length === 0, JSON.stringify(trace.failures.slice(0, 2)));
       await p.mouse.move(1, 1); await p.mouse.up();
-      // A pointer holds regrouping even after focus leaves.
+      // An idle pointer does not prevent status repaint or move an unchanged activity rank.
       await row.hover();
+      const beforeStatus = await row.boundingBox();
       await p.evaluate(() => { document.activeElement.blur(); __listStep('waiting'); });
-      await frames();
-      t.ok('pointer keeps the changing row in its old group ' + [theme,width,scale].join('/'), await row.evaluate(el => el.closest('.browser-group').dataset.section === 'chats-Chats'));
-      await p.mouse.move(1, 1);
-      await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="alpha"]').closest('.browser-group').dataset.section === 'chats-Needs You');
-      t.ok('regrouping applies after pointer and focus leave ' + [theme,width,scale].join('/'), true);
+      await row.locator('.session-badge > :first-child.chat-state-waiting').waitFor();
+      const afterStatus = await row.boundingBox();
+      t.ok('a status change keeps the same activity position ' + [theme,width,scale].join('/'),
+        ['x','y','width','height'].every(key => Math.abs(beforeStatus[key] - afterStatus[key]) < .02));
       await t.shot('list-stability-' + theme + '-' + width + '-' + scale);
       // The team surface uses the same reason and lifecycle states.
       await p.evaluate(key => pudlWindows.raise(key), teamKey);

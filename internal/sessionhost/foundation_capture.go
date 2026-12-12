@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"studio/internal/acp"
 	"studio/internal/foundation"
@@ -24,8 +25,34 @@ var FoundationCaptureSource []byte
 // It retains only an active row key per chat, never completed transcript text.
 type FoundationCapture struct {
 	Store  *foundation.Store
+	Emit   func(string, any)
 	mu     sync.Mutex
 	active map[string]foundationActive
+}
+
+// Publish the same microsecond instant the directory persists for a new row.
+func (f *FoundationCapture) startMessage(s *Conversation, input foundation.MessageInput) (foundation.MessageKey, bool, error) {
+	input.Time = time.Now().UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
+	key, existing, err := f.Store.StartMessage(context.Background(), input)
+	if err == nil && !existing {
+		f.publishActivity(s, input.Time)
+	}
+	return key, existing, err
+}
+
+func (f *FoundationCapture) appendMessage(s *Conversation, input foundation.MessageInput) (foundation.MessageKey, error) {
+	input.Time = time.Now().UTC().Truncate(time.Microsecond).Format(time.RFC3339Nano)
+	key, err := f.Store.AppendMessage(context.Background(), input)
+	if err == nil {
+		f.publishActivity(s, input.Time)
+	}
+	return key, err
+}
+
+func (f *FoundationCapture) publishActivity(s *Conversation, at string) {
+	if s.AdvanceActivity(at) && f.Emit != nil {
+		EmitSession(f.Emit, s)
+	}
 }
 
 func (f *FoundationCapture) prompt(s *Conversation, p *Prompt, visible func(string) string) (foundation.MessageKey, error) {
@@ -73,7 +100,7 @@ func (f *FoundationCapture) prompt(s *Conversation, p *Prompt, visible func(stri
 		}
 		metadata, _ = json.Marshal(map[string]string{"steerId": strconv.FormatInt(p.SteerID(), 10), "steerState": state})
 	}
-	key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "you", Metadata: metadata})
+	key, _, err := f.startMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "you", Metadata: metadata})
 	if err != nil {
 		return foundation.MessageKey{}, err
 	}
@@ -108,7 +135,7 @@ func (f *FoundationCapture) recordLocked(s *Conversation, m ConversationMessage)
 			return err
 		}
 	}
-	_, err := f.Store.AppendMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: m.Role, Kind: m.Kind, Metadata: metadata, Text: strings.NewReader(m.Text)})
+	_, err := f.appendMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: m.Role, Kind: m.Kind, Metadata: metadata, Text: strings.NewReader(m.Text)})
 	return err
 }
 func (f *FoundationCapture) picture(s *Conversation, p acp.ContentBlock) error {
@@ -116,7 +143,7 @@ func (f *FoundationCapture) picture(s *Conversation, p acp.ContentBlock) error {
 	defer f.mu.Unlock()
 	v, ok := f.active[s.ID()]
 	if !ok {
-		key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "agent"})
+		key, _, err := f.startMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "agent"})
 		if err != nil {
 			return err
 		}
@@ -184,7 +211,7 @@ func (f *FoundationCapture) identifiedMessageLocked(s *Conversation, role, text 
 			meta["nativeTurn"], meta["nativeItem"], meta["operation"] = native.TurnID, native.ItemID, "append"
 		}
 		metadata, _ := json.Marshal(meta)
-		key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: role, Metadata: metadata})
+		key, _, err := f.startMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: role, Metadata: metadata})
 		if err != nil {
 			return foundation.MessageKey{}, err
 		}
@@ -275,7 +302,7 @@ func (f *FoundationCapture) update(s *Conversation, raw json.RawMessage, visible
 			if role == "agent" && capturing && len(refs) > 0 {
 				content["ask_reply"] = strings.NewReader(b.Text)
 			}
-			key, err := f.Store.AppendMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: role, Kind: "correction", Metadata: meta, Text: strings.NewReader(text), Content: content})
+			key, err := f.appendMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: role, Kind: "correction", Metadata: meta, Text: strings.NewReader(text), Content: content})
 			if err == nil && len(content) > 0 {
 				*refs[0] = foundationReplyReference{MessageKey: key, session: s.ProviderSessionID(), generation: generation, turn: turn, end: int64(len(b.Text))}
 			}
@@ -369,7 +396,7 @@ func (f *FoundationCapture) toolLocked(s *Conversation, updateKind, title, statu
 		delete(facts, "toolTitle")
 		header, _ = json.Marshal(facts)
 	}
-	key, _, err := f.Store.StartMessage(context.Background(), foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "tool", Kind: "provider-update", Metadata: header})
+	key, _, err := f.startMessage(s, foundation.MessageInput{ChatID: s.ID(), SessionID: s.ProviderSessionID(), EventID: foundation.NewID(), Role: "tool", Kind: "provider-update", Metadata: header})
 	if err != nil {
 		return err
 	}

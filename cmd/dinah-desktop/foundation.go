@@ -268,6 +268,7 @@ func (a *App) ReadChatDirectory(q foundation.DirectoryQuery) (SavedChatInventory
 		info := SessionInfo{ID: c.ID, Cwd: c.Workspace, Title: c.Title, Provider: c.Provider, Model: model, UpdatedAt: c.UpdatedAt, State: &ChatState{Life: lifeClosed}}
 		if live := a.session(c.ID); live != nil {
 			info = live.InfoVersioned()
+			info.UpdatedAt = sessionhost.LatestActivity(info.UpdatedAt, c.UpdatedAt)
 		}
 		out.Chats = append(out.Chats, SavedChatInfo{SessionInfo: info, ChatID: info.ID, Resolution: "ready", ObservationSource: "foundation", Freshness: "current"})
 	}

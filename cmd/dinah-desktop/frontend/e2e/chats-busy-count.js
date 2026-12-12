@@ -40,7 +40,7 @@ const path = require('node:path');
     const w = dinahHelpers.windowOf('chat-browser');
     return { has: w.hasAttribute('data-win-count'), count: w.getAttribute('data-win-count'), label: w.getAttribute('data-win-count-label'),
       rows: [...document.querySelectorAll('#sessions [data-session-row]')].map(r => r.dataset.sessionRow),
-      groupOf: Object.fromEntries([...document.querySelectorAll('#sessions [data-session-row]')].map(r => [r.dataset.sessionRow, r.closest('[data-section]').dataset.section])) };
+      stateOf: Object.fromEntries([...document.querySelectorAll('#sessions [data-session-row]')].map(r => [r.dataset.sessionRow, r.querySelector('.session-badge > :first-child').textContent])) };
   });
   // What PUDL draws for the count on the Chats window's tab, and where the
   // tab, its neighbours, its strip and the window's panel are, so that the
@@ -132,16 +132,16 @@ const path = require('node:path');
     ok('a chat with only a background task counts', s.count === '2', JSON.stringify(s));
 
     s = await step({ asks: exec('waiting', { subagents: 1 }) }, '3');
-    ok('a Needs You chat with a subagent still running counts', s.count === '3' && s.groupOf.asks === 'chats-Needs You', JSON.stringify(s));
+    ok('a Needs You chat with a subagent still running counts', s.count === '3' && s.stateOf.asks === 'Waiting', JSON.stringify(s));
     s = await step({ asks: exec('waiting', { tasks: 1 }) }, '3');
-    ok('a Needs You chat with a background task counts', s.count === '3' && s.groupOf.asks === 'chats-Needs You', JSON.stringify(s));
+    ok('a Needs You chat with a background task counts', s.count === '3' && s.stateOf.asks === 'Waiting', JSON.stringify(s));
     s = await step({ asks: exec('waiting') }, '2');
     ok('a Needs You chat with nothing running does not count', s.count === '2', JSON.stringify(s));
     s = await step({ asks: exec('stuck', { tasks: 2 }) }, '3');
     ok('a stuck chat with tasks still running counts once', s.count === '3', JSON.stringify(s));
 
     s = await step({ quiet: exec('idle') }, '3');
-    ok('an idle chat does not count', s.count === '3' && s.groupOf.quiet === 'chats-Chats', JSON.stringify(s));
+    ok('an idle chat does not count', s.count === '3' && s.stateOf.quiet === 'Idle', JSON.stringify(s));
 
     s = await step({ 'far-turn': exec('working', { tasks: 1 }) }, '4');
     ok('a chat in another workspace counts while the list shows one workspace', s.count === '4' && !s.rows.includes('far-turn'), JSON.stringify(s));
@@ -179,23 +179,23 @@ const path = require('node:path');
     await settle();
     const ids = ['turn', 'task', 'asks', 'far-turn'];
     await step(Object.fromEntries(ids.map(id => [id, exec('working')])), '4');
-    await p.waitForFunction(() => document.querySelectorAll('#sessions [data-section="chats-Working"] [data-session-row]').length === 4);
+    await p.waitForFunction(() => document.querySelectorAll('#sessions [data-session-row] .session-badge > :first-child[data-state="working"]').length === 4);
     const observe = async name => {
       const state = await read(), tab = await drawn();
-      const working = Object.entries(state.groupOf).filter(([, group]) => group === 'chats-Working').map(([id]) => id).sort();
-      const result = { name, count: state.count, badge: tab.badge && !tab.badge.hidden ? tab.badge.text : null, working, groups: state.groupOf };
+      const working = Object.entries(state.stateOf).filter(([, group]) => ['Working','Background'].includes(group)).map(([id]) => id).sort();
+      const result = { name, count: state.count, badge: tab.badge && !tab.badge.hidden ? tab.badge.text : null, working, states: state.stateOf };
       console.log('OBSERVATION', JSON.stringify(result));
       await t.shot(name);
       return result;
     };
     let observed = await observe('all-four-working');
     ok('four working chats are shown and counted', observed.badge === '4' && observed.working.length === 4);
-    const sessionState = async (id, version, state, group, more = {}, extra = {}) => {
+    const sessionState = async (id, version, state, badge, more = {}, extra = {}) => {
       await p.evaluate(({ id, version, state, more, extra }) => {
         __emit('agent:session', { sessionId: id, stateGen: 'session-observation-' + id, stateEpoch: '1', stateVer: version,
           open: true, working: state === 'working', chatState: { life: 'open', window: true, exec: { state, why: state, ...more } }, ...extra });
       }, { id, version, state, more, extra });
-      await p.waitForFunction(({ id, group }) => { const row = document.querySelector('#sessions [data-session-row="' + id + '"]'); return group ? row && row.closest('[data-section]').dataset.section === 'chats-' + group : !row; }, { id, group });
+      await p.waitForFunction(({ id, badge }) => { const row = document.querySelector('#sessions [data-session-row="' + id + '"]'); return badge ? row?.querySelector('.session-badge > :first-child')?.textContent === badge : !row; }, { id, badge });
       await settle();
     };
     // Sample each animation frame, without waiting for either surface to settle.
@@ -204,7 +204,7 @@ const path = require('node:path');
         const tab = document.querySelector('[data-dock-key="chat-browser"], .win-bar [data-win-tab="chat-browser"]');
         const badge = tab && tab.querySelector('.win-item-count');
         return { count: badge && !badge.hidden ? Number(badge.textContent) : 0,
-          rows: document.querySelectorAll('#sessions [data-section="chats-Working"] [data-session-row]').length };
+          rows: document.querySelectorAll('#sessions [data-session-row] .session-badge > :first-child[data-state="working"]').length };
       };
       const result = [sample()];
       await new Promise(resolve => {
@@ -216,7 +216,7 @@ const path = require('node:path');
     });
     console.log('FRAME OBSERVATIONS', JSON.stringify(frames));
     ok('each rendered finish frame agrees between badge and all-scope Working rows', frames.every(f => f.count === f.rows) && frames[0].count === 4 && frames.at(-1).count === 3, JSON.stringify(frames));
-    await sessionState('turn', 1, 'idle', 'Chats');
+    await sessionState('turn', 1, 'idle', 'Idle');
     observed = await observe('session-end-before-aggregate');
     ok('a finished session drops the global badge before the delayed aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
     await p.evaluate(() => pudlWindows.close('chat-browser'));
@@ -226,7 +226,7 @@ const path = require('node:path');
     await settle();
     observed = await observe('hidden-start-revealed');
     ok('a hidden pane reveals the current rows and badge together', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
-    await sessionState('turn', 3, 'idle', 'Chats');
+    await sessionState('turn', 3, 'idle', 'Idle');
     // A newer aggregate publication number is not a newer session observation.
     await p.evaluate(() => __busy({turn:{state:'working',why:'working'}}));
     await settle();
@@ -239,10 +239,10 @@ const path = require('node:path');
     observed = await observe('session-start-before-aggregate');
     ok('a newly working session counts before aggregate publication', observed.badge === '4' && observed.working.length === 4, JSON.stringify(observed));
     await step({turn:exec('working')}, '4');
-    await sessionState('turn', 5, 'waiting', 'Needs You', { tasks: 1 });
+    await sessionState('turn', 5, 'waiting', 'Waiting', { tasks: 1 });
     observed = await observe('waiting-with-background');
-    ok('waiting with a background task remains globally busy outside Working', observed.badge === '4' && observed.working.length === 3 && observed.groups.turn === 'chats-Needs You', JSON.stringify(observed));
-    await sessionState('turn', 6, 'waiting', 'Needs You');
+    ok('waiting with a background task remains globally busy while its row says Waiting', observed.badge === '4' && observed.working.length === 3 && observed.states.turn === 'Waiting', JSON.stringify(observed));
+    await sessionState('turn', 6, 'waiting', 'Waiting');
     observed = await observe('waiting-without-background');
     ok('waiting without running work drops the count independently of aggregate', observed.badge === '3' && observed.working.length === 3, JSON.stringify(observed));
     await p.locator('#chat-filter').fill('far-turn');
@@ -269,7 +269,7 @@ const path = require('node:path');
     await p.evaluate(() => __emit('chat:removed', {sessionId:'wake',retiredThroughEpoch:'1'}));
     await settle();
     observed = await observe('removed-before-aggregate');
-    ok('deleting the closed chat cannot resurrect its stale aggregate busy entry', observed.badge === '3' && !Object.hasOwn(observed.groups,'wake'), JSON.stringify(observed));
+    ok('deleting the closed chat cannot resurrect its stale aggregate busy entry', observed.badge === '3' && !Object.hasOwn(observed.states,'wake'), JSON.stringify(observed));
     await p.evaluate(() => __busy({wake:{state:'working',why:'working'}}));
     await settle();
     observed = await observe('removed-stale-aggregate');
@@ -285,15 +285,15 @@ const path = require('node:path');
     await p.waitForFunction(() => dinahChats.ref('wake') && document.querySelector('#sessions [data-session-row="wake"]'));
     await settle();
     observed = await observe('explicit-restore');
-    ok('explicit restoration returns the chat closed without changing unrelated busy chats', observed.badge === '3' && observed.groups.wake === 'chats-Chats', JSON.stringify(observed));
+    ok('explicit restoration returns the chat closed without changing unrelated busy chats', observed.badge === '3' && observed.states.wake === 'Closed', JSON.stringify(observed));
     await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'session-observation-wake',stateEpoch:'1',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
     await settle();
     observed = await observe('restore-rejects-old-owner');
-    ok('restored chat rejects the old owner', observed.badge === '3' && observed.groups.wake === 'chats-Chats', JSON.stringify(observed));
+    ok('restored chat rejects the old owner', observed.badge === '3' && observed.states.wake === 'Closed', JSON.stringify(observed));
     await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'session-observation-wake',stateEpoch:'1',stateVer:3,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
     await settle();
     observed = await observe('restore-rejects-unseen-old-version');
-    ok('restored chat rejects an unseen higher version from its removed owner', observed.badge === '3' && observed.groups.wake === 'chats-Chats', JSON.stringify(observed));
+    ok('restored chat rejects an unseen higher version from its removed owner', observed.badge === '3' && observed.states.wake === 'Closed', JSON.stringify(observed));
     await p.evaluate(() => __emit('agent:session', {sessionId:'wake',stateGen:'new-wake',stateEpoch:'2',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
     await settle();
     observed = await observe('restored-new-owner');
@@ -307,7 +307,7 @@ const path = require('node:path');
     await p.evaluate(() => __busy({unloaded:{state:'working',why:'working'}}));
     await settle();
     observed = await observe('aggregate-only-local');
-    ok('an aggregate-only local busy chat counts before its directory row is loaded', observed.badge === '4' && !Object.hasOwn(observed.groups,'unloaded'), JSON.stringify(observed));
+    ok('an aggregate-only local busy chat counts before its directory row is loaded', observed.badge === '4' && !Object.hasOwn(observed.states,'unloaded'), JSON.stringify(observed));
     await p.evaluate(() => {
       __busy({unseen:{state:'working',why:'working'}});
       __emit('chat:removed', {sessionId:'unloaded',retiredThroughEpoch:'9007199254740993'});
@@ -331,7 +331,7 @@ const path = require('node:path');
     });
     await settle();
     observed = await observe('aggregate-only-restore-old-owners');
-    ok('aggregate-only restored chats reject owner epochs below and equal to the host cutoff even if first seen after restore', observed.badge === '3' && observed.groups.unloaded === 'chats-Chats' && observed.groups.unseen === 'chats-Chats', JSON.stringify(observed));
+    ok('aggregate-only restored chats reject owner epochs below and equal to the host cutoff even if first seen after restore', observed.badge === '3' && observed.states.unloaded === 'Closed' && observed.states.unseen === 'Closed', JSON.stringify(observed));
     await p.evaluate(() => {
       __emit('agent:session',{sessionId:'unseen',stateGen:'new-unseen',stateEpoch:'9007199254740994',stateVer:1,open:true,working:true,chatState:{life:'open',exec:{state:'working'}}});
       __emit('chat:removed',{sessionId:'unseen',retiredThroughEpoch:'9007199254740993'});
@@ -344,20 +344,20 @@ const path = require('node:path');
       __emit('agent:session',{sessionId:'unseen',stateGen:'old-unseen',stateEpoch:'9007199254740993',stateVer:999,open:false,working:false,chatState:{life:'closed'}});
     });
     await settle();
-    ok('late old owner cannot close the new owner', (await read()).groupOf.unseen === 'chats-Working');
+    ok('late old owner cannot close the new owner', (await read()).stateOf.unseen === 'Working');
     await p.evaluate(() => __emit('agent:session',{sessionId:'unseen',stateGen:'new-unseen',stateEpoch:'9007199254740994',stateVer:2,open:false,working:false,chatState:{life:'closed'}}));
     await settle();
-    await sessionState('task', 1, 'background', 'Working', { subagents: 1 });
+    await sessionState('task', 1, 'background', 'Background', { subagents: 1 });
     observed = await observe('session-background-after-turn');
     ok('background work remains in Working and in the global count without a turn', observed.badge === '3' && observed.working.includes('task'), JSON.stringify(observed));
-    await sessionState('task', 2, 'idle', 'Chats');
+    await sessionState('task', 2, 'idle', 'Idle');
     observed = await observe('background-finished-before-aggregate');
     ok('the last background task finishing drops its busy count immediately', observed.badge === '2' && !observed.working.includes('task'), JSON.stringify(observed));
-    await sessionState('far-turn', 1, 'idle', 'Chats', {}, {open: false, chatState: {life:'retired'}});
+    await sessionState('far-turn', 1, 'idle', 'Retired', {}, {open: false, chatState: {life:'retired'}});
     observed = await observe('retired-before-aggregate');
     ok('an explicit retired state is not counted even when the aggregate is old', observed.badge === '1' && !observed.working.includes('far-turn'), JSON.stringify(observed));
     await p.evaluate(() => __emit('agent:session', {sessionId:'far-turn',stateGen:'replacement-far-turn',stateEpoch:'2',stateVer:1,open:true,working:true,chatState:{life:'open',window:true,exec:{state:'working',why:'working'}}}));
-    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="far-turn"]').closest('[data-section]').dataset.section === 'chats-Working');
+    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="far-turn"]').querySelector('.session-badge > :first-child').textContent === 'Working');
     await settle();
     observed = await observe('replacement-epoch-working');
     ok('a replacement session epoch counts its current work', observed.badge === '2' && observed.working.includes('far-turn'), JSON.stringify(observed));
@@ -366,7 +366,7 @@ const path = require('node:path');
     observed = await observe('replacement-rejects-old-epoch');
     ok('a late old session epoch cannot retire the new owner', observed.badge === '2' && observed.working.includes('far-turn'), JSON.stringify(observed));
     await p.evaluate(() => __emit('agent:session', {sessionId:'task',stateGen:'session-observation-task',stateEpoch:'1',stateVer:3,open:true,working:false}));
-    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="task"]').closest('[data-section]').dataset.section === 'chats-Working');
+    await p.waitForFunction(() => document.querySelector('#sessions [data-session-row="task"]').querySelector('.session-badge > :first-child').textContent === 'Working');
     await settle();
     observed = await observe('session-without-projection');
     ok('a session with no explicit projection uses the same aggregate fallback as its row', observed.badge === '3' && observed.working.includes('task'), JSON.stringify(observed));

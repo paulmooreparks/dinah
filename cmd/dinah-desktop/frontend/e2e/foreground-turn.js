@@ -44,7 +44,7 @@ const { launch } = require('./lib/page');
       const row = [...document.querySelectorAll('#sessions .md-item')].find(a => /Team Lead/.test(a.textContent));
       const rowChip = row && row.querySelector('.chat-state-slot .badge:not(.chat-state-reserve)');
       const tools = w.querySelectorAll('.tool-row .badge'), tool = tools[tools.length - 1];
-      return { title: chip.textContent.trim() + '|' + (chip.dataset.state || ''), win: w.dataset.winState, list: rowChip ? rowChip.textContent.trim() : '', listGroup: row && row.closest('.browser-group') ? row.closest('.browser-group').querySelector('.browser-group-title').textContent.trim() : '', tool: tool ? tool.textContent.trim() : '' };
+      return { title: chip.textContent.trim() + '|' + (chip.dataset.state || ''), win: w.dataset.winState, list: rowChip ? rowChip.textContent.trim() : '', tool: tool ? tool.textContent.trim() : '' };
     }, leadKey);
     const members = async () => {
       const g = p.locator('.win.active[data-win-kind="bus-room"]');
@@ -80,7 +80,7 @@ const { launch } = require('./lib/page');
     s = await read();
     ok('the title shows Working with the PUDL working chip', s.title === 'Working|working', JSON.stringify(s));
     ok('the window gives the taskbar PUDL\'s working state', s.win === 'working', JSON.stringify(s));
-    ok('the Chats list shows Working in the Working group', s.list === 'Working' && s.listGroup === 'Working', JSON.stringify(s));
+    ok('the Chats list shows the Working badge', s.list === 'Working', JSON.stringify(s));
     ok('the long call keeps its own status chip', s.tool === 'running', JSON.stringify(s));
     ok('the taskbar stack row shows Working', await stackRow() === 'Working|working');
     ok('the team group\'s Members dropdown shows Working', await members() === 'Working');
@@ -96,7 +96,7 @@ const { launch } = require('./lib/page');
     await win.locator('.chat-working-chip .chat-state-idle').waitFor({ state: 'attached' });
     await settle();
     s = await read();
-    ok('when the turn ends the chat is Idle everywhere, and the call shows done', /^Idle\|idle$/.test(s.title) && s.win === 'idle' && s.list === 'Idle' && s.listGroup !== 'Working' && s.tool === 'finished', JSON.stringify(s));
+    ok('when the turn ends the chat is Idle everywhere, and the call shows done', /^Idle\|idle$/.test(s.title) && s.win === 'idle' && s.list === 'Idle' && s.tool === 'finished', JSON.stringify(s));
     ok('the stack row and Members show Idle', await stackRow() === 'Idle|idle' && await members() === 'Idle');
   } finally { await t.close(); }
 })().catch(e => { console.error(e); process.exitCode = 1; });

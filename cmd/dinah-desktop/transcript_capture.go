@@ -25,5 +25,5 @@ func (a *App) foundationCapture() *sessionhost.FoundationCapture {
 	if a.foundation == nil {
 		return nil
 	}
-	return &sessionhost.FoundationCapture{Store: a.foundation}
+	return &sessionhost.FoundationCapture{Store: a.foundation, Emit: a.emit}
 }

@@ -324,6 +324,16 @@
       });
     }
     var listViews = new WeakMap();
+    var chatsOrderInterval = 2000;
+    document.addEventListener('pudl:window-close', function (event) {
+      if (event.detail.key !== 'chat-browser') return;
+      var view = listViews.get($('sessions'));
+      if (!view) return;
+      clearTimeout(view.orderTimer);
+      view.orderTimer = 0;
+      view.orderAt = null;
+      releaseChatPresses(view);
+    });
     function directoryQuery(host) {
       var workspaceList = host === $('workspace-chats');
       return { workspace: workspaceList || $('chat-scope').value !== 'all' ? adapter.workspace() || '' : '', filter: workspaceList ? '' : $('chat-filter').value.trim(), after: '' };
@@ -371,18 +381,59 @@
         if (bounds.bottom > clip.top && bounds.bottom <= Math.min(innerHeight, clip.bottom) + 160) readDirectory(host, false);
       });
     }, true);
-    /* A list holds still while the person is in it: for as long as the pointer is over it, moving or
+    /* The Workspace list holds still while the person is in it: for as long as the pointer is over it, moving or
        not, while a pointer button pressed in it is down, for two seconds after a key pressed in it, and
        while a row menu is open. Leaving the list releases the pointer's hold (Paul, 6 December 2026,
        docs/plans/layout-stability.md). */
     function listBusy(host) {
       var view = listViews.get(host);
+      if (host === $('sessions')) return !!view.chatsPress.size || !!host.querySelector('[data-menu-for]');
       return !!(view && (view.pressed.size || host.matches(':hover') || performance.now() < view.keyUntil)) || !!host.querySelector('[data-menu-for]');
+    }
+    function releaseChatPresses(view) {
+      view.chatsPress.forEach(function (press) { clearTimeout(press.timer); });
+      view.chatsPress.clear();
+    }
+    function protectChatClicks(host, view, flush) {
+      var pressed = view.chatsPress;
+      function release(id, press) {
+        if (!press || pressed.get(id) !== press) return;
+        clearTimeout(press.timer);
+        pressed.delete(id);
+        flush();
+      }
+      function clear() { releaseChatPresses(view); flush(); }
+      function link(event) { return event.target.closest?.('a[data-session]'); }
+      host.addEventListener('pointerdown', function (event) {
+        var anchor = link(event), id = event.pointerId;
+        if (!event.isPrimary || event.button !== 0 || !anchor) return;
+        release(id, pressed.get(id));
+        pressed.set(id, { anchor: anchor, timer: 0 });
+      }, true);
+      document.addEventListener('pointerup', function (event) {
+        var id = event.pointerId, press = pressed.get(id);
+        if (!press) return;
+        if (event.button !== 0 || press.anchor !== link(event)) release(id, press);
+        // A browser may suppress click after pointerup. Bound the hold in
+        // that case. A later click still has the same down/up anchor.
+        else press.timer = setTimeout(function () { release(id, press); }, chatsOrderInterval);
+      }, true);
+      document.addEventListener('pointercancel', function (event) { release(event.pointerId, pressed.get(event.pointerId)); }, true);
+      document.addEventListener('click', function (event) {
+        // The row must still be under the click when its normal opener runs.
+        var id = event.pointerId, press = pressed.get(id);
+        if (press) setTimeout(function () { release(id, press); }, 0);
+      }, true);
+      host.addEventListener('contextmenu', clear);
+      host.addEventListener('dragstart', clear);
+      window.addEventListener('blur', clear);
     }
     function listView(host) {
       var view = listViews.get(host);
       if (view) return view;
-      view = { pending: false, signature: '', pressed: new Set(), keyUntil: 0, keyTimer: 0 }; listViews.set(host, view);
+      view = { pending: false, signature: '', pressed: new Set(), keyUntil: 0, keyTimer: 0,
+        chatsPress: new Map(), order: [], orderAt: null, orderTimer: 0 };
+      listViews.set(host, view);
       function flush() { if (view.pending && !listBusy(host)) drawSessions(); }
       function expireKey() {
         view.keyTimer = 0;
@@ -390,24 +441,27 @@
         if (remaining > 0) { view.keyTimer = setTimeout(expireKey, Math.ceil(remaining)); return; }
         view.keyUntil = 0; flush();
       }
-      host.addEventListener('keydown', function () {
-        clearTimeout(view.keyTimer);
-        view.keyUntil = performance.now() + 2000;
-        view.keyTimer = setTimeout(expireKey, 2000);
-      }, true);
-      function trackPointer(event) {
-        if (event.buttons) view.pressed.add(event.pointerId); else view.pressed.delete(event.pointerId);
+      if (host === $('sessions')) protectChatClicks(host, view, flush);
+      else {
+        host.addEventListener('keydown', function () {
+          clearTimeout(view.keyTimer);
+          view.keyUntil = performance.now() + 2000;
+          view.keyTimer = setTimeout(expireKey, 2000);
+        }, true);
+        function trackPointer(event) {
+          if (event.buttons) view.pressed.add(event.pointerId); else view.pressed.delete(event.pointerId);
+        }
+        host.addEventListener('pointerenter', trackPointer);
+        host.addEventListener('pointermove', trackPointer);
+        host.addEventListener('pointerdown', function (event) { view.pressed.add(event.pointerId); });
+        host.addEventListener('pointerleave', function () { flush(); });
+        function releasedPointer(event) {
+          if (!view.pressed.delete(event.pointerId)) return;
+          flush();
+        }
+        document.addEventListener('pointerup', releasedPointer, true);
+        document.addEventListener('pointercancel', releasedPointer, true);
       }
-      host.addEventListener('pointerenter', trackPointer);
-      host.addEventListener('pointermove', trackPointer);
-      host.addEventListener('pointerdown', function (event) { view.pressed.add(event.pointerId); });
-      host.addEventListener('pointerleave', function () { flush(); });
-      function releasedPointer(event) {
-        if (!view.pressed.delete(event.pointerId)) return;
-        flush();
-      }
-      document.addEventListener('pointerup', releasedPointer, true);
-      document.addEventListener('pointercancel', releasedPointer, true);
       host.addEventListener('focusout', function () { queueMicrotask(flush); });
       // PUDL marks an open context-menu anchor with data-menu-for.
       new MutationObserver(flush).observe(host, { subtree: true, attributes: true, attributeFilter: ['data-menu-for'] });
@@ -440,6 +494,8 @@
     function drawSessionList(host, scope, query, empty, prefix) {
       if (host.querySelector('input.session-rename')) return;
       var view = listView(host), signature = [scope, query, adapter.workspace()].join('|');
+      var chatsPane = host === $('sessions');
+      var sameQuery = view.signature === signature;
       var directoryIds = null;
       if (app().ReadChatDirectory) {
         var request = directoryQuery(host), key = JSON.stringify([request.workspace, request.filter]);
@@ -452,7 +508,7 @@
           if (!directoryIds.length) return;
         }
       }
-      var hold = view.signature === signature && host.childElementCount > 0 && listBusy(host);
+      var hold = host.childElementCount > 0 && (chatsPane || sameQuery) && listBusy(host);
       view.signature = signature;
       var rows = new Map();
       host.querySelectorAll('.md-row[data-session-row]').forEach(function (row) { rows.set(row.dataset.sessionRow, row); });
@@ -466,7 +522,19 @@
         var left = activity.get(a), right = activity.get(b);
         return left === right ? app().ReadChatDirectory ? a < b ? -1 : a > b ? 1 : 0 : 0 : left > right ? -1 : 1;
       });
-      var groups = {};
+      var orderChanged = ids.length !== view.order.length || ids.some(function (id, i) { return id !== view.order[i]; });
+      var paneOpen = chatsPane && window.pudlWindows.state?.().open.includes('chat-browser');
+      if (paneOpen && orderChanged && sameQuery && view.orderAt !== null) {
+        var remaining = view.orderAt + chatsOrderInterval - performance.now();
+        if (remaining > 0) {
+          hold = true;
+          if (!view.orderTimer) view.orderTimer = setTimeout(function () {
+            view.orderTimer = 0;
+            drawSessions();
+          }, Math.ceil(remaining));
+        }
+      }
+      var groups = {}, ordered = [];
       ids.forEach(function (id) {
         var s = sessions[id];
         var row = rows.get(id);
@@ -478,10 +546,10 @@
         var rowSignature = JSON.stringify([title(s), providerName(sessionProvider(s)), s.info.model || '', when(s.info.updatedAt),
           scope === 'all' ? workspaceLabel(s.info.cwd) : '', state, window.dinahChatState.describe(s.info),
           needsCount(id), earlier, id === adapter.active(), s.info.resolution, s.info.reason]);
-        if (!groups[groupName]) groups[groupName] = [];
+        var target = chatsPane ? ordered : (groups[groupName] || (groups[groupName] = []));
         if (row && row._chatRowSignature === rowSignature) {
-          groups[groupName].push(row);
-          if (earlier && row._subagents) groups[groupName].push(row._subagents);
+          target.push(row);
+          if (earlier && row._subagents) target.push(row._subagents);
           return;
         }
         if (!row) {
@@ -538,7 +606,7 @@
         a.title = [title(s), window.dinahChatState.describe(s.info).label, meta.join(' · ')].filter(Boolean).join('. ');
         a.setAttribute('aria-label', a.title);
         if (id === adapter.active()) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
-        groups[groupName].push(row);
+        target.push(row);
         // A chat with subagents from earlier runs has a Subagents part under
         // its entry, which opens them in the Earlier Subagents window. It is
         // absent until the chat's agent has sent them, which it does when the
@@ -550,11 +618,11 @@
           part.classList.add('browser-row-part', 'chat-subagents-part');
           row._subagents = part;
           part.querySelector('.md-meta').textContent = earlier === 1 ? '1 from an earlier run' : earlier + ' from earlier runs';
-          groups[groupName].push(part);
+          target.push(part);
         }
         row._chatRowSignature = rowSignature;
       });
-      var sections = [], flat = [], active = document.activeElement;
+      var active = document.activeElement;
       /* The scroll positions around the list are kept across a rearrangement
          and put back after it. Reading them makes the browser lay the page
          out, so they are read only when rows are about to move: most draws
@@ -569,24 +637,11 @@
         if (!scrolls) { scrolls = []; for (var ancestor = host; ancestor; ancestor = ancestor.parentElement) scrolls.push([ancestor, ancestor.scrollTop, ancestor.scrollLeft]); }
         arrange(container, elements);
       }
-      ['Needs You', 'Working', 'Chats'].forEach(function (name) {
-        var wanted = groups[name] || [];
-        var section = Array.from(host.children).find(function (el) { return el.dataset.section === prefix + 'chats-' + name; });
-        if (section) groupCount(section, wanted.filter(function (row) { return !row.classList.contains('browser-row-part'); }).length);
-        if (hold) return;
-        if (prefix === 'workspace-') { flat.push.apply(flat, wanted); return; }
-        if (!wanted.length) return;
-        if (!section) {
-          browserSection(host, prefix + 'chats-' + name, name, []);
-          section = host.lastElementChild;
-        }
-        if (!section.classList.contains('session-browser-group')) section.classList.add('session-browser-group');
-        groupCount(section, wanted.filter(function (row) { return !row.classList.contains('browser-row-part'); }).length);
-        place(section.querySelector('.browser-group-body'), wanted); sections.push(section);
-      });
       view.pending = hold;
       if (!hold) {
-        place(host, prefix === 'workspace-' ? flat : sections);
+        place(host, chatsPane ? ordered : [].concat(groups['Needs You'] || [], groups.Working || [], groups.Chats || []));
+        if (paneOpen && (orderChanged || view.orderAt === null)) view.orderAt = performance.now();
+        if (chatsPane) view.order = ids;
         if (host.contains(active) && document.activeElement !== active) active.focus({ preventScroll: true });
         if (scrolls) scrolls.forEach(function (saved) { saved[0].scrollTop = saved[1]; saved[0].scrollLeft = saved[2]; });
       }

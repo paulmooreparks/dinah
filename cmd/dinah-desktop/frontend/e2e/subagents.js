@@ -394,7 +394,7 @@ const { launch } = require('./lib/page');
   await p.evaluate(() => dinahWorkbench.open('chat-browser'));
   parts = await t.until(chatsPart, parts => parts.length === 1 && /2 from earlier runs/.test(parts[0].text));
   ok('the chat\'s entry in the Chats pane has a Subagents part for its earlier subagents', parts.length === 1 && parts[0].id === 'sa' && /Subagents/.test(parts[0].text) && /2 from earlier runs/.test(parts[0].text) && parts[0].nested, JSON.stringify(parts));
-  ok('the part sits right under the chat\'s own entry and is not counted as a chat', await p.evaluate(() => { const part = document.querySelector('#sessions [data-earlier-subagents="sa"]').closest('.browser-row'); const prev = part.previousElementSibling; const group = part.closest('.browser-group'); return !!prev && prev.dataset.sessionRow === 'sa' && group.querySelector('.browser-group-count').textContent === String(group.querySelectorAll('[data-session-row]').length); }));
+  ok('the part sits right under the chat\'s own entry and is not counted as a chat', await p.evaluate(() => { const part = document.querySelector('#sessions [data-earlier-subagents="sa"]').closest('.browser-row'); const prev = part.previousElementSibling; return !!prev && prev.dataset.sessionRow === 'sa' && !part.hasAttribute('data-session-row') && document.querySelectorAll('#sessions [data-session-row="sa"]').length === 1; }));
   await p.click('#sessions [data-earlier-subagents="sa"]');
   await p.waitForSelector('.win[data-win-kind=subagent-archive] .subagent-node');
   arc = await archive();

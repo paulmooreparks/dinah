@@ -121,6 +121,18 @@ func (c *Conversation) UpdateDisplay(title, updated *string) {
 	}
 }
 
+// AdvanceActivity records a newer committed activity instant.
+func (c *Conversation) AdvanceActivity(at string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	next := LatestActivity(c.identity.UpdatedAt, at)
+	if next == c.identity.UpdatedAt {
+		return false
+	}
+	c.identity.UpdatedAt = next
+	return true
+}
+
 // LatestActivity keeps the latest valid instant across provider and host records.
 func LatestActivity(current, incoming string) string {
 	next, err := time.Parse(time.RFC3339Nano, incoming)
